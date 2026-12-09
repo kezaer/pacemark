@@ -627,7 +627,7 @@ struct PreferencesTests {
         #expect(UsageSurface.api(for: .opencode) == nil)
         #expect(UsageSurface.antigravitySubscription.providerID == .antigravity)
         #expect(UsageSurface.antigravitySubscription.isSubscription)
-        #expect(UsageSurface.antigravitySubscription.displayName == "Google AI Ultra")
+        #expect(UsageSurface.antigravitySubscription.displayName == "Google AI")
         #expect(UsageSurface.subscription(for: .antigravity) == .antigravitySubscription)
         #expect(UsageSurface.api(for: .antigravity) == nil)
     }

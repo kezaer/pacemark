@@ -296,6 +296,87 @@ struct ClaudeProviderTests {
         #expect(snap.planLabel == "Max 20x")
     }
 
+    /// `.claude.json` as the CLI writes it, with fixture values only.
+    private func accountFile(organizationType: Any?, rateLimitTier: String? = nil) -> Data {
+        var block: [String: Any] = [
+            "accountUuid": "aaaaaaaa-1111-4111-8111-000000000001",
+            "organizationUuid": "0a0a0a0a-3333-4333-8333-000000000003",
+            "emailAddress": "fixture@example.com",
+        ]
+        if let organizationType { block["organizationType"] = organizationType }
+        if let rateLimitTier { block["organizationRateLimitTier"] = rateLimitTier }
+        return try! JSONSerialization.data(withJSONObject: ["oauthAccount": block])
+    }
+
+    private func provider(_ result: ClaudePanelResult, accountFile data: Data) -> ClaudeProvider {
+        ClaudeProvider(
+            source: MockClaudeSource(result: result),
+            emailSource: ClaudeAccountEmailFileReader(
+                path: URL(fileURLWithPath: "/fixture/.claude.json"), readData: { _ in data }
+            ),
+            now: { Date(timeIntervalSince1970: 1_000_000) }
+        )
+    }
+
+    @Test func printReportWithoutTierReadsPlanFromAccountMetadata() async {
+        // Claude 2.1.332's print report names no tier (the owner's account showed no chip).
+        // The CLI's own account block does, so the chip reads it there.
+        let snap = await provider(
+            .panel(text: printUsageReportFixture, planHint: nil),
+            accountFile: accountFile(organizationType: "claude_max", rateLimitTier: "default_claude_max_5x")
+        ).fetchSnapshot()
+        #expect(snap.freshness == .live)
+        #expect(snap.planLabel == "Max 5x")
+    }
+
+    @Test func maxMultipleComesFromTheRateLimitTier() {
+        #expect(ClaudeAccountBlob.planLabel(in: accountFile(organizationType: "claude_max",
+                                                             rateLimitTier: "default_claude_max_20x")) == "Max 20x")
+        #expect(ClaudeAccountBlob.planLabel(in: accountFile(organizationType: "claude_max")) == "Max")
+        // An unrecognised tier keeps the plain plan rather than guessing a multiple.
+        #expect(ClaudeAccountBlob.planLabel(in: accountFile(organizationType: "claude_max",
+                                                             rateLimitTier: "default_claude_ai")) == "Max")
+        // Only Max carries a multiple.
+        #expect(ClaudeAccountBlob.planLabel(in: accountFile(organizationType: "claude_pro",
+                                                             rateLimitTier: "default_claude_max_5x")) == "Pro")
+    }
+
+    @Test func reportAndBannerTiersWinOverAccountMetadata() async {
+        let header = "Opus 4.8 · Claude Max 20x\nCurrent session: 6% used · resets Jul 31 at 5:20pm (America/Los_Angeles)"
+        let fromReport = await provider(
+            .panel(text: header, planHint: nil), accountFile: accountFile(organizationType: "claude_pro")
+        ).fetchSnapshot()
+        #expect(fromReport.planLabel == "Max 20x")
+        let fromBanner = await provider(
+            .panel(text: printUsageReportFixture, planHint: "Max"), accountFile: accountFile(organizationType: "claude_pro")
+        ).fetchSnapshot()
+        #expect(fromBanner.planLabel == "Max")
+    }
+
+    @Test func accountMetadataPlanNamesAreMappedAndUnknownOnesHide() {
+        for (type, label) in [("claude_max", "Max"), ("claude_pro", "Pro"), ("claude_team", "Team"),
+                              ("claude_enterprise", "Enterprise"), ("claude_free", "Free"), ("CLAUDE_MAX", "Max")] {
+            #expect(ClaudeAccountBlob.planLabel(in: accountFile(organizationType: type)) == label)
+        }
+        for type: Any? in ["claude_new_tier", "", 7, nil] {
+            #expect(ClaudeAccountBlob.planLabel(in: accountFile(organizationType: type)) == nil)
+        }
+        #expect(ClaudeAccountBlob.planLabel(in: Data("not json".utf8)) == nil)
+    }
+
+    @Test func missingAccountFileLeavesThePlanHidden() async {
+        let provider = ClaudeProvider(
+            source: MockClaudeSource(result: .panel(text: printUsageReportFixture, planHint: nil)),
+            emailSource: ClaudeAccountEmailFileReader(
+                path: URL(fileURLWithPath: "/fixture/.claude.json"), readData: { _ in throw CocoaError(.fileNoSuchFile) }
+            ),
+            now: { Date(timeIntervalSince1970: 1_000_000) }
+        )
+        let snap = await provider.fetchSnapshot()
+        #expect(snap.freshness == .live)
+        #expect(snap.planLabel == nil)
+    }
+
     @Test func printUsageVersionGate() {
         // 2.1.217 is the oldest CLI verified to dispatch /usage locally in print mode.
         #expect(ClaudeUsageCLIProbe.printUsageSupported(versionOutput: "2.1.217 (Claude Code)"))

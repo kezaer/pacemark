@@ -248,7 +248,7 @@ struct SettingsCardContainmentTests {
 
         @discardableResult
         func checkTableColumns(_ names: [String], state: String,
-                               cardTitles: Set<String> = ["Claude", "ChatGPT", "Google AI Ultra"],
+                               cardTitles: Set<String> = ["Claude", "ChatGPT", "Google AI"],
                                cellCounts: [String: Int] = [:]) throws -> [String: CGRect] {
             let tolerance: CGFloat = 0.5
             let tables = cards.values.compactMap { card -> (Card, [(name: String, frame: CGRect)])? in

@@ -26,7 +26,7 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   The card uses the X Subscription name and X logo for every plan. Plan chips show the tier
   the source reports. A shared allowance can include Grok chat usage.
   See [the evidence Pacemark requires](../BEHAVIOR.md#accounts).
-- **Google AI Ultra** (Antigravity) is off by default; turn it on in Settings → Accounts. The official `agy` CLI
+- **Google AI** (Antigravity) is off by default; turn it on in Settings → Accounts. The official `agy` CLI
   1.5.9 or newer reports the Gemini and Claude & GPT quota pools, each with 5-hour and weekly
   windows, plus any AI-credits balance. Pacemark reads only `/usage` and `/credits` and checks
   that each answer used no model turn or tokens. “Show 5-hour windows” in Settings → Appearance

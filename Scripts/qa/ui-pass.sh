@@ -564,7 +564,7 @@ PYTHON
     "$qa" ax tree --window settings > "$tree"
     [[ $(grep -c 'AXCheckBox popoverSettings.show.* 1$' "$tree") == 7 ]]
     grep -Fq 'pds.cell.text.account  Claude, Main' "$tree"
-    grep -Fq 'pds.cell.text.account  Google AI Ultra, Main' "$tree"
+    grep -Fq 'pds.cell.text.account  Google AI, Main' "$tree"
     grep -F "$fable" "$tree" | grep -Eq ' 1$'
     "$qa" ax press "$fable" --window settings
     "$qa" ax tree --window settings > "$tree"

@@ -17,7 +17,7 @@ public enum ProviderStyle {
         }
     }
 
-    /// Claude and Google AI Ultra keep their brand colours. Ink marks follow the surface appearance.
+    /// Claude and Google AI keep their brand colours. Ink marks follow the surface appearance.
     public static func svgResourceName(for id: ProviderID, scheme: ColorScheme) -> String? {
         switch id {
         case .claude: return "claude-color"

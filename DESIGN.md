@@ -101,9 +101,9 @@ Add a token when an existing role cannot express a need shared by multiple views
    drop per 1.8s while waiting on the user, with a 0.45s fall and 0.6s ripple; no scale or
    opacity pulse. Slosh, end hold and drain durations live in
    `PacemarkCore/Models/LoadingMotion.swift` (loading-language KTD21).
-7. **Provider parity** (AGENTS.md): styling reaches Claude, ChatGPT, X Subscription, Google AI Ultra, Copilot, and OpenCode alike.
+7. **Provider parity** (AGENTS.md): styling reaches Claude, ChatGPT, X Subscription, Google AI, Copilot, and OpenCode alike.
    Per-provider values go through `ProviderStyle`. The X Subscription card uses the X logo
-   for both CLI sources and every plan. The ChatGPT card keeps the OpenAI mark. The Google AI Ultra
+   for both CLI sources and every plan. The ChatGPT card keeps the OpenAI mark. The Google AI
    card uses the four-colour Gemini mark, drawn as a silhouette in the menu bar. Never special-case
    one provider's look inline.
 8. **Chrome is restrained and layered.** Low-alpha fill + faint ring + 1pt inset lip + 1pt
