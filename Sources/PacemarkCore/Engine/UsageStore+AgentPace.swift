@@ -29,7 +29,13 @@ extension UsageStore: AgentPaceSource {
                 )
             }
         }
-        return AgentPaceInput(accounts: rows, now: now, trackedHomes: trackedHomes)
+        let readT3Instances: @Sendable () -> T3InstanceIndex?
+        if let borrowedHomes {
+            readT3Instances = borrowedHomes.readT3Instances
+        } else {
+            readT3Instances = { nil }
+        }
+        return AgentPaceInput(accounts: rows, now: now, trackedHomes: trackedHomes, readT3Instances: readT3Instances)
     }
 
     private func agentHome(for account: ProviderAccount, userHome: URL) -> URL? {

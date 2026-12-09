@@ -47,8 +47,11 @@ public enum AgentPaceTool {
         determines the room left for Fable. Antigravity reports gemini and claude_gpt entries under pool.
         An unused pool shows a weekly period and 0 used. A missing pool shows unreadable with its pool name.
 
-        An account without a usable reading returns only provider, account, home and unreadable.
-        The reason is signed_out or unavailable.
+        T3_instances lists the T3 Code provider instance IDs signed in with this home, sorted. It is
+        omitted when none match or T3 Code settings can't be read, and disabled instances never appear.
+
+        An account without a usable reading returns provider, account, home, unreadable and any
+        t3_instances. The reason is signed_out or unavailable.
         """
 
     public static let inputSchemaJSON = Data("""
@@ -77,6 +80,7 @@ public enum AgentPaceTool {
                   "provider": { "enum": ["claude", "codex", "grok", "copilot", "opencode", "antigravity"] },
                   "account": { "type": "string" },
                   "home": { "type": "string" },
+                  "t3_instances": { "type": "array", "minItems": 1, "items": { "type": "string" } },
                   "observed_at": { "type": "string", "format": "date-time" },
                   "main": { "$ref": "#/$defs/longWindow" },
                   "fable": { "$ref": "#/$defs/longWindow" },
