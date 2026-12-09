@@ -143,14 +143,20 @@ def snapshot(nodes, fixture):
                 ink = identity.get("inkX", identity["x"])
                 column_names[column].append((prefix, ink, row["id"] == "ledger.spend.row"))
                 if row["id"] == "ledger.spend.row":
-                    # The action sits on a help line beneath the name, never on the name line.
+                    # Like an account awaiting sign-in, the action sits at the trailing edge,
+                    # centred on the whole row (name line plus its explanation).
                     action = next((node for node in row_children if node["role"] == "AXButton"), None)
+                    help_text = next((node for node in items if node["id"] == "ledger.account.helpLine"), None)
+                    if help_text:
+                        record(f"{prefix}: help line leading edge relative to name ink",
+                               help_text.get("inkX", help_text["x"]) - ink)
                     if action:
-                        if action["y"] < bottom(identity) - 0.5:
-                            raise ValueError(f"{prefix}: spend action shares the name line")
-                        help_text = next((node for node in items if node["id"] == "ledger.account.helpLine"), None)
-                        lead = min(node.get("inkX", node["x"]) for node in (help_text, action) if node)
-                        record(f"{prefix}: help line leading edge relative to name ink", lead - ink)
+                        offset = action["y"] + action["h"] / 2 - (row["y"] + row["h"] / 2)
+                        record(f"{prefix}: action centre relative to row centre", offset)
+                        if abs(offset) > 1:
+                            raise ValueError(f"{prefix}: spend action is {offset:g} pt off the row centre")
+                        if help_text and action["x"] < help_text["x"] + help_text["w"] - 0.5:
+                            raise ValueError(f"{prefix}: spend action overlaps its explanation")
                         spend_actions += 1
                 record(f"{prefix}: row top → name centre", identity["y"] + identity["h"] / 2 - row["y"])
                 last_line = identity

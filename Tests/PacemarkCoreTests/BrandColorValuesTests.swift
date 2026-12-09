@@ -313,7 +313,7 @@ struct BrandColorValuesTests {
         #expect(PacemarkBrandMark.inkFraction == 13.0 / 15.0)
         let corrections: [(ProviderID, Double)] = [
             (.claude, 1.00), (.codex, 1.08), (.grok, 1.20), (.cursor, 1.20), (.copilot, 1.00),
-            (.opencode, 1.00), (.antigravity, 1.12),
+            (.opencode, 1.00), (.antigravity, 1.06),
         ]
         for (id, correction) in corrections {
             #expect(PacemarkBrandMark.massCorrection(for: id.raw) == correction, "\(id.raw) mass")

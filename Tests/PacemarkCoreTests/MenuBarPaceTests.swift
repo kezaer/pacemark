@@ -152,7 +152,7 @@ struct MenuBarPaceTests {
         let claude = MenuBarGlyph.ringLogoSize(of: .providerMark(.claude), preferredSize: 8, innerRadius: 9)
         let antigravity = MenuBarGlyph.ringLogoSize(of: .providerMark(.antigravity), preferredSize: 8, innerRadius: 9)
         #expect(claude.width == 8)
-        #expect(abs(antigravity.width - 8 * 1.1) < 0.000_001)
+        #expect(abs(antigravity.width - 8 * 1.04) < 0.000_001)
         #expect(abs(antigravity.width / antigravity.height - PacemarkBrandMark.inkAspect(for: ProviderID.antigravity.raw)) < 0.000_001)
 
         let clamped = MenuBarGlyph.ringLogoSize(of: .providerMark(.claude), preferredSize: 20, innerRadius: 8)

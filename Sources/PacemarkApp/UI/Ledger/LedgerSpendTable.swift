@@ -41,46 +41,55 @@ struct LedgerSpendTable: View {
     private func row(_ snapshot: APISpendSnapshot) -> some View {
         let rowID = "spend:\(snapshot.providerID.raw)"
         let (status, amount, ctaLabel) = Self.rowPresentation(snapshot)
-        return VStack(spacing: LedgerMetrics.detailGap) {
-            HStack(spacing: LedgerMetrics.rowGap) {
-                LedgerIdentityNameLine(
-                    title: snapshot.displayName,
-                    accessibilityLabel: amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName,
-                    badge: status.shortBadge.map { .init(title: $0) },
-                    frameID: rowID,
-                    namePart: .spendName
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if let amount {
-                    let value = snapshot.kind == .balance ? "\(amount) left" : amount
-                    Text(value)
-                        .font(PopoverLedgerType.value)
-                        .foregroundStyle(snapshot.isLive ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
-                        .fixedSize()
-                        .offset(y: LedgerMetrics.nameBaselineOffset)
-                        .ledgerTrailingInk(value, size: PDS.Typography.rowTitleSize)
-                        .layoutPriority(1)
+        let message = Self.helpMessage(status, ctaLabel: ctaLabel)
+        // Like an account that needs sign-in: the name and its explanation stack on the left,
+        // and the action sits at the trailing edge, centred on the whole block.
+        return HStack(alignment: .center, spacing: LedgerMetrics.rowGap) {
+            VStack(alignment: .leading, spacing: LedgerMetrics.detailGap) {
+                HStack(spacing: LedgerMetrics.rowGap) {
+                    LedgerIdentityNameLine(
+                        title: snapshot.displayName,
+                        accessibilityLabel: amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName,
+                        badge: status.shortBadge.map { .init(title: $0) },
+                        frameID: rowID,
+                        namePart: .spendName
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let amount {
+                        let value = snapshot.kind == .balance ? "\(amount) left" : amount
+                        Text(value)
+                            .font(PopoverLedgerType.value)
+                            .foregroundStyle(snapshot.isLive ? Color.primary : ProviderStyle.tertiaryText(scheme: scheme))
+                            .fixedSize()
+                            .offset(y: LedgerMetrics.nameBaselineOffset)
+                            .ledgerTrailingInk(value, size: PDS.Typography.rowTitleSize)
+                            .layoutPriority(1)
+                    }
                 }
-            }
-            .frame(height: LedgerMetrics.accountContentHeight)
-            .ledgerFrame(.spendLine, in: rowID)
+                .frame(height: LedgerMetrics.accountContentHeight)
+                .ledgerFrame(.spendLine, in: rowID)
 
-            if let ctaLabel {
-                LedgerHelpLine(frameID: rowID) {
-                    HStack(spacing: PDS.Space.xs) {
-                        if let message = status.message, !message.isEmpty {
-                            LedgerHelpLineText(message: message, frameID: rowID)
-                        }
-                        Button(ctaLabel, action: onOpenSettings)
-                            .buttonStyle(SetupChipButtonStyle(size: .small))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .ledgerFrame(.spendAction, in: rowID)
+                if let message {
+                    LedgerHelpLine(frameID: rowID) {
+                        LedgerHelpLineText(message: message, frameID: rowID)
                     }
                 }
             }
+            if let ctaLabel {
+                Button(ctaLabel, action: onOpenSettings)
+                    .buttonStyle(SetupChipButtonStyle(size: .small))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .ledgerFrame(.spendAction, in: rowID)
+            }
         }
         .pdsHoverTip([snapshot.displayName, amount, status.message].compactMap { $0 }.joined(separator: "\n"))
+    }
+
+    /// The help line under the name appears only with an action that has words to explain it.
+    private static func helpMessage(_ status: APISpendRowStatus, ctaLabel: String?) -> String? {
+        guard ctaLabel != nil, let message = status.message, !message.isEmpty else { return nil }
+        return message
     }
 
     private static func rowPresentation(
@@ -96,32 +105,31 @@ struct LedgerSpendTable: View {
     }
 
     private static func rhythm(snapshots: [APISpendSnapshot]) -> PDSCardRhythm {
-        let lastRow: PDSOpticalLayout.Band
-        if let snapshot = snapshots.last {
-            let (status, _, ctaLabel) = rowPresentation(snapshot)
-            if ctaLabel != nil {
-                let hasMessage = status.message.map { !$0.isEmpty } ?? false
-                lastRow = LedgerMetrics.helpLineOptics(
-                    hasMessage: hasMessage, controlHeight: LedgerMetrics.setupChipHeight
-                )
-            } else {
-                lastRow = LedgerMetrics.nameLineOptics(
-                    chipHeight: status.shortBadge == nil ? nil : PDS.Metrics.metadataChipHeight
-                )
-            }
-        } else {
-            lastRow = LedgerMetrics.nameLineOptics()
+        guard let snapshot = snapshots.last else { return LedgerMetrics.cardRhythm(lastRow: LedgerMetrics.nameLineOptics()) }
+        let (status, _, ctaLabel) = rowPresentation(snapshot)
+        let chipHeight = status.shortBadge == nil ? nil : PDS.Metrics.metadataChipHeight
+        let height = rowHeight(status, ctaLabel: ctaLabel)
+        var edges = LedgerMetrics.nameLineEdges(chipHeight: chipHeight)
+        if helpMessage(status, ctaLabel: ctaLabel) != nil {
+            let lineTop = LedgerMetrics.accountContentHeight + LedgerMetrics.detailGap
+            edges.append(.textBaseline(lineTop + LedgerMetrics.statusText.baseline(in: LedgerMetrics.detailRowHeight)))
         }
-        return LedgerMetrics.cardRhythm(lastRow: lastRow)
+        if ctaLabel != nil {
+            edges.append(PDSOpticalLayout.centeredControl(height: LedgerMetrics.setupChipHeight, in: height))
+        }
+        return LedgerMetrics.cardRhythm(lastRow: .init(height: height, edges: edges))
+    }
+
+    private static func rowHeight(_ status: APISpendRowStatus, ctaLabel: String?) -> CGFloat {
+        LedgerMetrics.accountContentHeight
+            + (helpMessage(status, ctaLabel: ctaLabel) == nil ? .zero : LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
     }
 
     static func slot(snapshots: [APISpendSnapshot]) -> PopoverColumnSlot {
         let rhythm = rhythm(snapshots: snapshots)
         let rowsHeight = snapshots.reduce(CGFloat.zero) { total, snapshot in
-            let (_, _, ctaLabel) = rowPresentation(snapshot)
-            let rowHeight = LedgerMetrics.accountContentHeight
-                + (ctaLabel == nil ? .zero : LedgerMetrics.detailGap + LedgerMetrics.detailRowHeight)
-            return total + rowHeight
+            let (status, _, ctaLabel) = rowPresentation(snapshot)
+            return total + rowHeight(status, ctaLabel: ctaLabel)
         }
         return PopoverColumnSlot(
             id: PopoverColumnSlot.spendID, providerID: nil,
