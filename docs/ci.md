@@ -106,3 +106,8 @@ with the + button, or add the app that launches the runner). Restart the runner 
 permission was added while it ran, then rerun `Scripts/ci.sh local --pr N`.
 `Scripts/qa/test-require-live.sh` covers this behaviour and also fails if a workflow step
 handles exit 77 on its own again.
+
+## What runs on a pull request
+
+- **Screen QA only for UI changes.** `Scripts/ci-ui-changed.sh` decides. The `QA display and rendered layout` job is skipped when every changed file is on its non-UI list (docs, CI and release tooling, data providers, agent access, core tests). Anything else runs it, and pushes to main always do. GitHub's `changes` job, `ci-local.sh` and `ci.sh local` all ask the same script; `ci.sh` posts `skipped: no UI paths changed` as a green status. Force the job locally with `PACEMARK_CI_FORCE_UI=1`.
+- **2x on PRs, 1x nightly.** PRs render the smoke fixtures at 2x. The nightly `Full rendered layout` workflow renders every fixture at 1x and 2x and reruns the app layout suites at a 1x backing scale.
