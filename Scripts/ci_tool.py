@@ -117,14 +117,32 @@ def short(sha):
     return (sha or "")[:7]
 
 
-def describe_status(state, *, job_id, runner, tested, base, seconds=None):
-    """The commit status description. `tested` and `base` are SHAs; base may be None for --rev runs."""
+def describe_status(state, *, job_id, runner, tested, base, seconds=None, note=None):
+    """The commit status description. `tested` and `base` are SHAs; base may be None for --rev runs.
+
+    `note` replaces the generic word for a failure ("live QA could not run: ...") and is
+    trimmed so the fields `status` parses always fit in GitHub's 140 characters."""
     words = {"pending": "queued or running", "success": "passed", "failure": "failed", "error": "did not finish"}
     where = f"merge {short(tested)} on {short(base)}" if base else f"rev {short(tested)}"
-    parts = [f"Xiabo #{job_id} on {runner or 'pending runner'}", words[state], where]
-    if seconds is not None:
-        parts.append(f"{int(seconds // 60)}m{int(seconds % 60):02d}s")
-    return (" · ".join(parts))[:140]
+    tail = [where] + ([f"{int(seconds // 60)}m{int(seconds % 60):02d}s"] if seconds is not None else [])
+    head = f"Xiabo #{job_id} on {runner or 'pending runner'}"
+    word = words[state]
+    if note and state != "success":
+        note = " ".join(note.replace("·", "-").split())
+        room = 140 - len(" · ".join([head, "", *tail])) - len("failed: ")
+        word = "failed: " + (note if len(note) <= room else note[:max(room - 1, 0)].rstrip() + "…")
+    return " · ".join([head, word, *tail])[:140]
+
+
+LIVE_QA_MARKER = re.compile(r"live QA could not run: (?P<label>[^:\n]*): (?P<reason>[^\n]*)")
+
+
+def live_qa_note(log_text):
+    """If a job's log says live QA could not run (Scripts/qa/require-live.sh), the status note, else None."""
+    found = None
+    for found in LIVE_QA_MARKER.finditer(log_text or ""):
+        pass
+    return f"live QA could not run: {found.group('reason').strip()}" if found else None
 
 
 STATUS_PATTERN = re.compile(r"^Xiabo #(\d+) on (\S+) · .*? · (?:merge (\w+) on (\w+)|rev (\w+))")
@@ -355,6 +373,15 @@ def wait_for_jobs(ids, timeout):
         time.sleep(POLL_SECONDS)
 
 
+def job_log(ident):
+    path = os.path.join(STATE_ROOT, str(ident), "output.log")
+    try:
+        with open(path, errors="replace") as handle:
+            return path, handle.read()
+    except OSError:
+        return path, ""
+
+
 def log_tail(ident, lines=40):
     path = os.path.join(STATE_ROOT, str(ident), "output.log")
     try:
@@ -433,9 +460,9 @@ def command_local(args):
     say()
     for key in selected:
         ident = submitted[key]
-        state, runner, seconds = summarize_job(ident, finished[ident], names[key])
+        state, runner, seconds, note = summarize_job(ident, finished[ident], names[key])
         post_status(slug, head, names[key], state,
-                    describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds),
+                    describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds, note=note),
                     dry_run=False)
         failed = failed or state != "success"
     if args.pr:
@@ -453,12 +480,16 @@ def summarize_job(ident, job, label):
     seconds = (job["ended"] - job["started"]) if job.get("ended") and job.get("started") else None
     state = state_for(job["state"])
     say(f"{state.upper():8} {label}  xiabo #{ident} on {runner or '?'}  ({job['state']}: {job.get('detail')})")
+    note = None
     if state != "success":
         path, tail = log_tail(ident)
+        note = live_qa_note(job_log(ident)[1])
+        if note:
+            say(f"         {note}  (not a code failure: grant Accessibility and Screen Recording to the runner process, see docs/ci.md)")
         say(f"         log: {path}")
         for line in tail:
             say(f"         | {line}")
-    return state, runner, seconds
+    return state, runner, seconds, note
 
 
 def command_run(args):
@@ -489,7 +520,7 @@ def command_run(args):
     ident = result["id"]
     say(f"  submitted as xiabo #{ident}" + (" (already queued, attached)" if result.get("reused") else ""))
     job = wait_for_jobs({ident}, args.timeout)[ident]
-    state, _, _ = summarize_job(ident, job, label)
+    state, _, _, _ = summarize_job(ident, job, label)
     say(f"  receipt: xiabo receipt {ident}")
     return 0 if state == "success" else 1
 

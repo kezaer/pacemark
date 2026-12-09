@@ -57,6 +57,19 @@ class Statuses(unittest.TestCase):
         self.assertEqual(ci.parse_status_description(rev)["rev"], "aaaaaaa")
         self.assertIsNone(ci.parse_status_description("Build succeeded"))
 
+    def test_live_qa_that_could_not_run_is_named_in_the_status(self):
+        log = "x\nlive QA could not run: Ledger rhythm geometry: Accessibility permission required for python3.14 (/Users/me/Library/Application Support/Xiabo/Runner/python/bin/python3.14)\n"
+        note = ci.live_qa_note(log)
+        self.assertEqual(note, "live QA could not run: Accessibility permission required for python3.14 (/Users/me/Library/Application Support/Xiabo/Runner/python/bin/python3.14)")
+        text = ci.describe_status("failure", job_id=32, runner="local", tested="1" * 40, base="2" * 40, seconds=754, note=note)
+        self.assertLessEqual(len(text), 140)
+        self.assertIn("failed: live QA could not run", text)
+        self.assertEqual(ci.parse_status_description(text), {"job": 32, "runner": "local", "merge": "1111111", "base": "2222222", "rev": None})
+        self.assertTrue(text.endswith("12m34s"))
+        self.assertIsNone(ci.live_qa_note("ordinary failure\n"))
+        self.assertIn("failed", ci.describe_status("failure", job_id=1, runner="local", tested="1" * 40, base=None))
+        self.assertNotIn("live QA", ci.describe_status("success", job_id=1, runner="local", tested="1" * 40, base=None, note=note))
+
     def test_xiabo_states(self):
         self.assertEqual([ci.state_for(s) for s in ("passed", "failed", "unresolved", "withdrawn")], ["success", "failure", "error", "error"])
 

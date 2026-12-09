@@ -30,14 +30,10 @@ jobs:
           PACEMARK_QA_APPEARANCE: ${{ matrix.appearance }}
         run: |
           output=".build/qa/full-${PACEMARK_QA_SCALE}x-${PACEMARK_QA_APPEARANCE}"
-          status=0
-          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/rendered-matrix.sh "$output" \
+          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/require-live.sh "full rendered layout shard" -- \
+            Scripts/qa/rendered-matrix.sh "$output" \
             --profile full --live-only --live-budget 2400 \
-            --scale "$PACEMARK_QA_SCALE" --appearance "$PACEMARK_QA_APPEARANCE" || status=$?
-          if [[ "$status" == 77 ]]; then
-            echo '**Full rendered layout unavailable.** This shard requires a graphical worker. See the QA artifact for the reason.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          exit "$status"
+            --scale "$PACEMARK_QA_SCALE" --appearance "$PACEMARK_QA_APPEARANCE"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
