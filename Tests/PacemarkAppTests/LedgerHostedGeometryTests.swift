@@ -987,7 +987,8 @@ struct LedgerHostedGeometryTests {
         let spendBlock = try #require(spendParts[.spendLine]).union(try #require(spendParts[.helpLine]))
         #expect(abs(spendAction.midY - spendBlock.midY) <= 1 / scale,
                 "API spend action is \(spendAction.midY - spendBlock.midY) pt off its row centre at \(scale)x")
-        #expect(spendAction.minX >= try #require(spendParts[.status]).maxX - 0.5, "API spend action overlaps its explanation")
+        let spendStatus = try #require(spendParts[.status])
+        #expect(spendAction.minX >= spendStatus.maxX - 0.5, "API spend action overlaps its explanation")
         let spendName = try #require(spendParts[.spendName])
         let spendBadge = try #require(spendParts[.badge])
         let spendCapCentre = spendName.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
