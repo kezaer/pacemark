@@ -89,8 +89,7 @@ struct LedgerSpendTable: View {
     /// The help line under the name explains an action, or says the first reading is still on its
     /// way ("Waiting for cost data") so a loading row never shows a bare name.
     private static func helpMessage(_ status: APISpendRowStatus, ctaLabel: String?, snapshot: APISpendSnapshot) -> String? {
-        let loading = snapshot.freshness == .pending && snapshot.amount == nil
-        guard ctaLabel != nil || loading, let message = status.message, !message.isEmpty else { return nil }
+        guard ctaLabel != nil || APISpendPresentation.isAwaitingFirstReading(snapshot), let message = status.message, !message.isEmpty else { return nil }
         return message
     }
 

@@ -180,6 +180,12 @@ public enum APISpendPresentation {
     }
 
     /// macOS popover row: the full `Freshness` still carries the typed `FailureReason`.
+    /// A row whose first reading hasn't arrived: no amount yet, still pending. Its status line
+    /// ("Waiting for cost data") shows under the name instead of a bare name.
+    public static func isAwaitingFirstReading(_ snapshot: APISpendSnapshot) -> Bool {
+        snapshot.amount == nil && snapshot.freshness == .pending
+    }
+
     public static func rowStatus(
         freshness: Freshness,
         providerID: ProviderID? = nil,
