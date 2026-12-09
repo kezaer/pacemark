@@ -44,9 +44,26 @@ the branch tip. For a hosted run it checks that the run started after the base t
 A job whose newest report is a failure or pending is not green, even if an older report
 passed.
 
+## Other local runs
+
+Local builds, tests and QA also go through Xiabo, so agents on one Mac do not collide.
+Xiabo builds the committed revision, so commit first.
+
+```sh
+Scripts/ci.sh run dev-swift-test        # also dev-mac-app-tests, dev-ui-pass, dev-ledger-rhythm
+Scripts/ci.sh run --qa -- Scripts/dev-run.sh ui-pass --pace-states
+Scripts/ci.sh run -- Scripts/check-product-lints.sh
+```
+
+A recipe's command is fixed, so a mode or argument needs the ad hoc `--` form. `--qa` pins
+the run to `local`. Underneath, `ci.sh` calls
+`xiabo submit --repo . --rev SHA --app Pacemark --platform macos --requires os=macos
+--requires xcode=27 [--worker local] [--recipe NAME | -- COMMAND]`. QA output of `dev-run.sh`
+is kept with the receipt (`xiabo receipt ID`).
+
 ## Recipes and runners
 
-`.xiabo/recipes.json` has one recipe per job. Each runs `Scripts/ci-local.sh <job>` and requires
+`.xiabo/recipes.json` has one recipe per CI job, plus `dev-*` recipes for the other runs. Each runs `Scripts/ci-local.sh <job>` and requires
 macOS with the Xcode 27 SDK. Xiabo reads the recipe from the revision it tests, so the merge
 result must contain the file. A test (`Scripts/test-ci-tool.sh`) fails if a recipe and a job
 in `ci.yml` drift apart.
