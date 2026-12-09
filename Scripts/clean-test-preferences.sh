@@ -147,7 +147,7 @@ persistent = re.escape("org.pacemark.tests.") + "(?:pace-tolerance|update|warm-u
 fixed = re.escape("org.pacemark.tests.host")
 pattern = re.compile(
     rf"(?:{known}{uuid}|{qa}(?:{uuid}|{hex_digit}{{32}})|{review}|{diagnostics}|"
-    rf"{persistent}(?:\.run-{uuid})?|{fixed})\.plist"
+    rf"{persistent}(?:\.run-{uuid}(?:\.[0-9a-f]{{8}})?)?|{fixed})\.plist"
 )
 protected = {"com.kezaer.pacemark.plist", "Pacemark.plist", "com.kylezantos.headroom.plist"}
 directory = Path.home() / "Library/Preferences"
