@@ -2523,21 +2523,9 @@ struct RememberedRowInteractionTests {
         let entries = PopoverView.accountEntries(for: .codex, in: fixture.store)
         #expect(entries.map(\.account) == fixture.store.accounts(for: .codex))
         #expect(entries.allSatisfy { !$0.isRemembered })
-        #expect(entries.allSatisfy { $0.lastReadAt == nil })
     }
 
     // MARK: U8
-
-    /// The popover entry carries the remembered row's last-read time, so the row draws its
-    /// tag without a store read of its own; the engine row carries none.
-    @Test func thePopoverEntryCarriesTheRememberedRowsLastReadTime() async {
-        let fixture = RememberedRowFixture()
-        let row = await fixture.switchAway()
-        let entries = PopoverView.accountEntries(for: .codex, in: fixture.store)
-        let summary = fixture.store.rememberedAccounts(for: .codex).first { $0.key == row.key }
-        #expect(summary?.lastReadAt != nil)
-        #expect(entries.map(\.lastReadAt) == [nil, summary?.lastReadAt])
-    }
 
     /// Rename reaches every place the row's name shows: the popover's entry, the footer
     /// receipt, and the phone path (a fresh capture is submitted; whether the phone lists

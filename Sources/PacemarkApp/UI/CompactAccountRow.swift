@@ -129,8 +129,6 @@ struct CompactAccountRow: View {
             isMenuBarAccount: isMenuBarAccount,
             bankedHelp: PlanCapsulePresentation.helpLine(count: bankedResets)
         ).map { [$0] } ?? []
-        // U8 (R7): a remembered row names when it was last read where a stale row says
-        // "Stale"; it never says both.
         if let state = recipe.rowStateLabel { lines.append(state) }
         if !recipe.tooltip.isEmpty { lines.append(recipe.tooltip) }
         return lines.joined(separator: "\n")
@@ -139,7 +137,7 @@ struct CompactAccountRow: View {
     private var accessibilityLabel: String {
         var parts = ["\(title) account"]
         if isMenuBarAccount { parts.append("main account") }
-        if let state = recipe.rowStateLabel { parts.append(recipe.isRemembered ? state : state.lowercased()) }
+        if let state = recipe.rowStateLabel { parts.append(state.lowercased()) }
         if recipe.content == .skeleton { parts.append("loading") }
         return parts.joined(separator: ", ")
     }

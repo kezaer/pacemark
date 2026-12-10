@@ -105,7 +105,6 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
     card = with_id(f"popover.card.codex#{fragment}")
     card_children = descendants_of(card)
     named_chips = []
-    status_starts = []
     words = capture_words(path.with_name(path.name.replace(".check.json", ".png"))) if name_widths else []
     for title, identity, count in expected:
         rows = [n for n in card_children if n["title"] == f"{title} account"]
@@ -113,11 +112,8 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
         if len(rows) != 1:
             continue
         children = descendants_of(rows[0])
-        status = [n for n in children if n["title"].startswith("Last read")]
-        if remembered:
-            check(f"{title} last-read label", len(status), 1)
-            if status:
-                status_starts.append(status[0]["x"])
+        # A remembered row shows only its cached reading, never when it was read.
+        check(f"{title} read-age label", sum("last read" in n["title"].lower() for n in children), 0)
         if status_titles and title in status_titles:
             check(f"{title} status message", sum(n["title"] == status_titles[title] for n in children), 1)
         names = [n for n in children if n["title"] == identity]
@@ -140,12 +136,8 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
         reading = next((n for n in children if " percent " in n["title"]), None)
         if reading is not None:
             check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 12, 0.5)
-        elif remembered and status:
-            check(f"{title} chip-to-status gap (pt)", min(status[0]["x"] - right(chip), 8), 8, 0.5)
-        else:
+        elif not remembered:
             check(f"{title} reading", 0, 1)
-    if status_starts:
-        check("Difference between Last read leading edges (pt)", max(status_starts) - min(status_starts), 0, 0.5)
     if named_chips:
         edges = [right(chip) for chip in named_chips]
         check(f"Difference between fragment {fragment} chip trailing edges (pt)", max(edges) - min(edges), 0, 0.5)

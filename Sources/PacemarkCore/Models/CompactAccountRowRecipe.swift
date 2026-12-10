@@ -49,9 +49,6 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     /// R12/R13: every window with its value, state and reset text. Empty when the row draws
     /// no meters.
     public let accessibilityValue: String
-    /// Default-login plan U8 (R7): set only on a remembered account's row, where it takes the
-    /// place of "Stale" in the tooltip and VoiceOver label. Nil on every engine row.
-    public let lastReadLabel: String?
     /// U8: true for a remembered account's row, whatever its freshness.
     public let isRemembered: Bool
 
@@ -71,12 +68,11 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         return window.withFreshness(.unavailable(since: deadline))
     }
 
-    /// The row's one state word for its tooltip and VoiceOver label: "Last read …" on a
-    /// remembered row (U8, R7), "Stale" on a dimmed engine row, nil otherwise. A remembered
-    /// row never says "Stale".
+    /// The row's one state word for its tooltip and VoiceOver label: "Stale" on a dimmed
+    /// engine row, nil otherwise. A remembered row shows only its cached reading, so it
+    /// carries no state word.
     public var rowStateLabel: String? {
-        guard content == .meters else { return nil }
-        if isRemembered { return lastReadLabel }
+        guard content == .meters, !isRemembered else { return nil }
         return isDimmed ? AccountHealth.staleLabel : nil
     }
 
@@ -88,9 +84,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     ///   - showsAntigravityFiveHourWindows: the compatibility flag, the
     ///     other switch `appDisplaySnapshot(for:)` filters with.
     ///   - isRemembered: U8, the row is an account the default login left. Its tooltip
-    ///     names when it was last read and, per window, its reset (`ResetPresentation`).
-    ///   - lastReadAt: U8, when a remembered account was last read; the snapshot's capture
-    ///     time stands in when absent.
+    ///     gives each window's cached reset (`ResetPresentation`).
     public init(
         snapshot: UsageSnapshot,
         meterStyle: MeterStyle,
@@ -100,7 +94,6 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         showsCodexSparkCounters: Bool,
         showsAntigravityFiveHourWindows: Bool = true,
         isRemembered: Bool = false,
-        lastReadAt: Date? = nil,
         timeZone: TimeZone = .current,
         locale: Locale = .current
     ) {
@@ -108,9 +101,6 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
         self.meterStyle = Self.microTwin(of: meterStyle)
         self.isDimmed = !reading.isLive
         self.isRemembered = isRemembered
-        self.lastReadLabel = isRemembered
-            ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now)
-            : nil
 
         var windows = Self.visibleWindows(
             in: snapshot,

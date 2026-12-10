@@ -39,7 +39,6 @@ extension IdentityRow where Mark == ProviderLogoView, Accessory == IdentityLoadi
         bankedResets: Int? = nil,
         isCritical: Bool = false,
         isRevealing: Bool = false,
-        lastReadLabel: String? = nil,
         providerGlyph: MenuBarGlyphKind? = nil,
         loadingAccessory: (() -> AccountLoadingState)? = nil
     ) {
@@ -56,7 +55,6 @@ extension IdentityRow where Mark == ProviderLogoView, Accessory == IdentityLoadi
             bankedResets: bankedResets,
             isCritical: isCritical,
             isRevealing: isRevealing,
-            lastReadLabel: lastReadLabel,
             mark: { ProviderLogoView(providerID: providerID, size: $0, glyph: providerGlyph) },
             accessory: { IdentityLoadingAccessory(readLoading: loadingAccessory) }
         )
@@ -68,15 +66,13 @@ extension IdentityRow where Mark == ProviderLogoView, Accessory == IdentityLoadi
 /// U8 (R7, R8, R16): what an account section draws because of its row's kind, on top of
 /// its snapshot. Keyed on kind, never on freshness: an engine row that is stale or has an
 /// unavailable window keeps the "Stale" capsule, its gauges and its retry, exactly as before.
-/// A remembered row carries "Last read …" where "Stale" would be, draws a window past its
+/// A remembered row shows only its cached reading: no state chip, a window past its
 /// reset as one line (`ResetPresentation`), dims its whole meter stack (mock dl-a2), and
 /// offers no retry: it is never probed (`DisplayAccountKind.offersRetry`). No kind carries a
 /// default-login marker (R16).
 struct AccountRowKindPresentation: Equatable {
     /// The "Stale" capsule.
     let isStale: Bool
-    /// The remembered row's tag; nil on engine rows.
-    let lastReadLabel: String?
     /// Full's per-window "· Last known …" label.
     let showsWindowState: Bool
     /// The whole stack reads as secondary: gauges and numbers dimmed whatever the
@@ -84,19 +80,14 @@ struct AccountRowKindPresentation: Equatable {
     /// dimming follows freshness alone.
     let dimsWholeRow: Bool
 
-    init(
-        entry: ProviderAccountEntry,
-        now: Date
-    ) {
+    init(entry: ProviderAccountEntry) {
         switch entry.kind {
         case .engine:
             isStale = providerCardHasTransientStaleState(entry.snapshot)
-            lastReadLabel = nil
             showsWindowState = true
             dimsWholeRow = false
         case .remembered:
             isStale = false
-            lastReadLabel = Countdown.lastReadLabel(capturedAt: entry.lastReadAt ?? entry.snapshot.capturedAt, now: now)
             showsWindowState = false
             dimsWholeRow = true
         }
@@ -228,9 +219,9 @@ struct AccountSectionView: View {
 
     private var snapshot: UsageSnapshot { entry.snapshot }
     private var account: ProviderAccount { entry.account }
-    /// U8: computed per body from the entry and `now` alone; an engine row does no formatting.
+    /// U8: computed per body from the entry alone.
     private var kindPresentation: AccountRowKindPresentation {
-        AccountRowKindPresentation(entry: entry, now: now)
+        AccountRowKindPresentation(entry: entry)
     }
 
     var body: some View {
@@ -338,7 +329,6 @@ struct AccountSectionView: View {
             bankedResets: snapshot.bankedResets,
             isCritical: snapshot.hasLiveCriticalResettableWindow,
             isRevealing: isRevealingBankedResets,
-            lastReadLabel: kind.lastReadLabel,
             providerGlyph: providerGlyph,
             loadingAccessory: readLoading
         )

@@ -603,7 +603,7 @@ struct RememberedResetPresentationTests {
     }
 
     private func resetLine(_ resetIn: TimeInterval) -> String {
-        Countdown.resetNotReadLine(resetAt: now.addingTimeInterval(resetIn), now: now, timeZone: utc, locale: locale)
+        "Reset \(ResetClockFormatter.pastPhrase(for: now.addingTimeInterval(resetIn), now: now, timeZone: utc, locale: locale))"
     }
 
     /// The aged snapshot KTD10 serves: a window before its reset is stale with its own
@@ -621,26 +621,26 @@ struct RememberedResetPresentationTests {
         )
     }
 
-    private func compact(_ snapshot: UsageSnapshot, remembered: Bool, lastReadAt: Date?) -> CompactAccountRowRecipe {
+    private func compact(_ snapshot: UsageSnapshot, remembered: Bool) -> CompactAccountRowRecipe {
         CompactAccountRowRecipe(
             snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
             requiresStandardSection: false, showsCodexSparkCounters: true,
-            isRemembered: remembered, lastReadAt: lastReadAt, timeZone: utc, locale: locale
+            isRemembered: remembered, timeZone: utc, locale: locale
         )
     }
 
     @Test func oneUnavailableWindowYieldsOneMeterAndOneResetLine() {
         let snapshot = agedSnapshot(readAgo: 2 * 60)
-        let recipe = compact(snapshot, remembered: true, lastReadAt: snapshot.capturedAt)
+        let recipe = compact(snapshot, remembered: true)
         let reset = recipe.placedWindows(columns: [.fiveHour, .weekly]).compactMap { $0?.reset }
         #expect(reset.map(\.isMissed) == [true, false])
         #expect(reset.first?.help == resetLine(-3 * hour))
-        #expect(recipe.lastReadLabel == "Last read 2m ago")
+        #expect(recipe.rowStateLabel == nil)
     }
 
     @Test func theResetLineIsTheSharedWordingAndCarriesNoValue() {
         let line = resetLine(-3 * hour)
-        #expect(line.hasPrefix("Not read since reset "))
+        #expect(line.hasPrefix("Reset "))
         #expect(!line.contains("%"))
     }
 
@@ -663,19 +663,18 @@ struct RememberedResetPresentationTests {
         )
         let snapshot = UsageSnapshot(providerID: .codex, windows: [unscheduled], planLabel: nil,
                                      capturedAt: nil, freshness: .live)
-        let recipe = compact(snapshot, remembered: true, lastReadAt: nil)
+        let recipe = compact(snapshot, remembered: true)
         #expect(recipe.placedWindows(columns: [.weekly]).compactMap { $0?.reset.isMissed } == [false])
-        #expect(recipe.lastReadLabel == nil)
     }
 
-    @Test func theCompactTooltipNamesTheLastReadTimeAndEachResetDate() throws {
+    /// A remembered row's tooltip gives only its cached reading: each window's reset, no
+    /// state word and no read age.
+    @Test func theCompactTooltipNamesEachResetDateAndNoReadAge() throws {
         let snapshot = agedSnapshot(readAgo: 2 * day)
-        let lastReadAt = now.addingTimeInterval(-2 * day)
-        let recipe = compact(snapshot, remembered: true, lastReadAt: lastReadAt)
+        let recipe = compact(snapshot, remembered: true)
 
         #expect(recipe.content == .meters)
-        #expect(recipe.rowStateLabel == "Last read 2d ago")
-        #expect(recipe.lastReadLabel == Countdown.lastReadLabel(capturedAt: lastReadAt, now: now))
+        #expect(recipe.rowStateLabel == nil)
         let weeklyReset = try #require(ResetPresentation(
             window: snapshot.windows[1], now: now, health: ReadingHealth(snapshot: snapshot, isRemembered: true),
             timeZone: utc, locale: locale).help)
@@ -687,6 +686,7 @@ struct RememberedResetPresentationTests {
         #expect(recipe.accessibilityValue.contains(resetLine(-3 * hour)))
         #expect(!recipe.tooltip.contains("Last known"))
         #expect(!recipe.tooltip.contains("Stale"))
+        #expect(!recipe.tooltip.localizedCaseInsensitiveContains("read"))
     }
 
     /// The cell past its reset prints no number, even before aging turns it unavailable.
@@ -697,22 +697,20 @@ struct RememberedResetPresentationTests {
                              freshness: .stale(observedAt: now.addingTimeInterval(-day)))],
             planLabel: nil, capturedAt: now.addingTimeInterval(-day), freshness: .stale(.transient("x"))
         )
-        let recipe = compact(snapshot, remembered: true, lastReadAt: nil)
+        let recipe = compact(snapshot, remembered: true)
         #expect(recipe.shownWindows.map(\.displayedPercentage) == [nil])
-        #expect(recipe.lastReadLabel == "Last read 1d ago")
     }
 
     /// An engine row that is stale and has an unavailable window reads exactly as before.
     @Test func anEngineRowKeepsItsStaleWordingAndNumbers() {
         let snapshot = agedSnapshot(readAgo: 2 * 60)
-        let engine = compact(snapshot, remembered: false, lastReadAt: nil)
+        let engine = compact(snapshot, remembered: false)
         let before = CompactAccountRowRecipe(
             snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
             requiresStandardSection: false, showsCodexSparkCounters: true, timeZone: utc, locale: locale
         )
         #expect(engine == before)
         #expect(engine.rowStateLabel == "Stale")
-        #expect(engine.lastReadLabel == nil)
         #expect(engine.shownWindows.map(\.displayedPercentage) == [nil, 10])
         // Its 5-hour window is past its cached reset: no number, and the reset it last reported.
         #expect(engine.tooltip.contains(": Reset "))
@@ -727,6 +725,6 @@ struct RememberedResetPresentationTests {
             windows: [window(.weekly, used: 10, resetIn: day, freshness: .live)],
             planLabel: nil, capturedAt: now, freshness: .live
         )
-        #expect(compact(live, remembered: false, lastReadAt: nil).rowStateLabel == nil)
+        #expect(compact(live, remembered: false).rowStateLabel == nil)
     }
 }

@@ -310,7 +310,7 @@ struct LedgerSectionView: View {
     ) -> LedgerRowRecipe {
         LedgerRowRecipe(
             snapshot: entry.snapshot, percentageMode: percentageMode, now: now, paceTolerance: paceTolerance,
-            isRemembered: entry.isRemembered, lastReadAt: entry.lastReadAt
+            isRemembered: entry.isRemembered
         )
     }
 

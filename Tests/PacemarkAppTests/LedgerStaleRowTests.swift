@@ -28,8 +28,7 @@ struct LedgerStaleRowTests {
             : ProviderAccount(id: AccountID(label.lowercased()), providerID: provider, label: label)
         let snapshot = UsageSnapshot(providerID: provider, windows: windows, planLabel: nil,
                                      capturedAt: capturedAt, freshness: freshness)
-        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind,
-                                    lastReadAt: kind == .remembered ? capturedAt : nil)
+        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind)
     }
 
     private func presentation(_ entry: ProviderAccountEntry, hidden: Set<String> = []) -> LedgerAccountPresentation {

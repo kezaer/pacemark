@@ -40,9 +40,9 @@ public struct ResetPresentation: Sendable, Equatable {
             // The cached reset has passed, so the cached amount no longer holds. Checked before
             // the hidden-value case: a failed refresh can keep the deadline of a window whose
             // value it has already hidden, and the cell still says when it reset.
-            let short = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale, compact: true))"
-            let sentence = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale))"
-            self.init(text: short, spoken: sentence, help: "\(sentence)\n\(tip)", isRetained: true, isMissed: true)
+            let passed = Self.passedReset(deadline, now: now, timeZone: timeZone, locale: locale)
+            self.init(text: passed.short, spoken: passed.sentence, help: "\(passed.sentence)\n\(tip)",
+                      isRetained: true, isMissed: true)
         } else if UsageMeterReading(window: window).hidesValue {
             self.init(spoken: "reset time unavailable")
         } else if retained {
@@ -67,11 +67,19 @@ public struct ResetPresentation: Sendable, Equatable {
     private static func missedReset(for window: UsageWindow, now: Date, timeZone: TimeZone, locale: Locale) -> Self? {
         guard let deadline = PaceEligibility.effectiveDeadline(for: window, now: now),
               deadline.timeIntervalSinceReferenceDate.isFinite, !(deadline > now) else { return nil }
-        let short = Countdown.resetNotReadLine(
-            resetAt: deadline, now: now, timeZone: timeZone, locale: locale, compact: true)
-        let sentence = Countdown.resetNotReadLine(
-            resetAt: deadline, now: now, timeZone: timeZone, locale: locale)
-        return Self(text: short, spoken: sentence, help: sentence, isMissed: true)
+        let passed = passedReset(deadline, now: now, timeZone: timeZone, locale: locale)
+        return Self(text: passed.short, spoken: passed.sentence, help: passed.sentence, isMissed: true)
+    }
+
+    /// A cached reset that has passed: "Reset Wed 10:00" in a cell, the full phrase in tips
+    /// and VoiceOver. Stale and remembered rows say it the same way.
+    private static func passedReset(
+        _ deadline: Date, now: Date, timeZone: TimeZone, locale: Locale
+    ) -> (short: String, sentence: String) {
+        func phrase(compact: Bool) -> String {
+            "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale, compact: compact))"
+        }
+        return (phrase(compact: true), phrase(compact: false))
     }
 
     private init(
@@ -221,21 +229,5 @@ public enum Countdown {
 
     public static func lastReadLabel(capturedAt: Date?, now: Date) -> String? {
         updatedLabel(capturedAt: capturedAt, now: now).map { "Last read \($0)" }
-    }
-
-    /// The line a remembered account shows for a window whose reset has passed (R8): when
-    /// it reset, and that Pacemark has not read it since. It never states a value.
-    public static func resetNotReadLine(
-        resetAt: Date,
-        now: Date,
-        timeZone: TimeZone = .current,
-        locale: Locale = .current,
-        compact: Bool = false
-    ) -> String {
-        // `compact` is what a row draws, since the sentence does not fit one:
-        // "Not read since reset Wed 10:00 AM". Tooltips and VoiceOver keep the sentence.
-        let when = ResetClockFormatter.pastPhrase(
-            for: resetAt, now: now, timeZone: timeZone, locale: locale, compact: compact)
-        return "Not read since reset \(when)"
     }
 }

@@ -97,7 +97,7 @@ struct LedgerRecipeTests {
         #expect(stale.isDimmed)
         #expect(stale.primary?.value.displayedPercentage == 20)
         #expect(stale.accessibilityHint == nil)
-        #expect(row([critical], freshness: .stale(.transient("Offline")), remembered: true).message == "Last read 42m ago")
+        #expect(row([critical], freshness: .stale(.transient("Offline")), remembered: true).message == nil)
         #expect(row([], freshness: .pending).message == "Checking usage…")
         #expect(row([], providerID: .copilot).message == "No reading yet this month")
         let noPlan = UsageSnapshot(providerID: .opencode, windows: [], planLabel: nil, capturedAt: now,
@@ -340,7 +340,7 @@ struct LedgerRecipeTests {
         #expect(recipe.windows.first?.pace == nil)
         let remembered = row([window(used: 70, resetsIn: -100)], remembered: true)
         #expect(remembered.windows.first?.value.displayedPercentage == nil)
-        #expect(remembered.windows.first?.reset.text?.hasPrefix("Not read since reset") == true)
+        #expect(remembered.windows.first?.reset.text?.hasPrefix("Reset ") == true)
     }
 
     @Test func tightestPrioritizesRunoutAndNextResetUsesTheSoonestDeadline() {
