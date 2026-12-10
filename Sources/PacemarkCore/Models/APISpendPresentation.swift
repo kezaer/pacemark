@@ -122,6 +122,9 @@ public struct APISpendRowStatus: Sendable, Equatable {
     public let callToAction: String?
     /// The stored (or absent) key is itself the problem — see `APISpendAttention.isKeyProblem`.
     public let keyNeedsAttention: Bool
+    /// The provider's own words for refusing the key, when it gave any — see
+    /// `APISpendProviderDetail`. The fixed `message` stays the headline.
+    public let detail: String?
 
     public init(
         badge: String?,
@@ -129,7 +132,8 @@ public struct APISpendRowStatus: Sendable, Equatable {
         tone: Tone,
         message: String?,
         callToAction: String?,
-        keyNeedsAttention: Bool = false
+        keyNeedsAttention: Bool = false,
+        detail: String? = nil
     ) {
         self.badge = badge
         self.shortBadge = shortBadge
@@ -137,6 +141,7 @@ public struct APISpendRowStatus: Sendable, Equatable {
         self.message = message
         self.callToAction = callToAction
         self.keyNeedsAttention = keyNeedsAttention
+        self.detail = detail
     }
 
     /// Whether the row renders its button. A row with an amount normally stays a plain
@@ -260,7 +265,8 @@ public enum APISpendPresentation {
                 tone: .critical,
                 message: "\(vendor) didn’t accept the saved \(credential.noun)",
                 callToAction: "Replace Key",
-                keyNeedsAttention: true
+                keyNeedsAttention: true,
+                detail: APISpendProviderDetail.detail(in: sourceMessage)
             )
         case .keyLacksAccess:
             APISpendRowStatus(
@@ -270,7 +276,8 @@ public enum APISpendPresentation {
                 message: "Key can’t read \(credential.reportNoun)",
                 // PA3: the pane offers Replace and Remove — there is no "fix" to press.
                 callToAction: "Replace Key",
-                keyNeedsAttention: true
+                keyNeedsAttention: true,
+                detail: APISpendProviderDetail.detail(in: sourceMessage)
             )
         case .setupRequired:
             APISpendRowStatus(
@@ -344,5 +351,30 @@ public enum APISpendPresentation {
         default:
             nil
         }
+    }
+}
+
+/// A refused key is fixed in the provider's console, and only the provider's error says
+/// why (a service account without the needed role, a workspace-scoped key). Its message
+/// rides in the failure reason as `<Vendor> said: “…”`, redacted and bounded, and the
+/// Settings pane shows it under the row's fixed headline.
+public enum APISpendProviderDetail {
+    static let maximumLength = 240
+
+    /// The failure text for a refusal whose JSON body carries `error.message`
+    /// (Anthropic and OpenAI both answer that shape), else nil.
+    public static func reason(vendor: String, body: Data) -> String? {
+        guard let envelope = try? JSONDecoder().decode(APIErrorEnvelopeDTO.self, from: body),
+              let raw = envelope.error?.message else { return nil }
+        var text = Redaction.redact(raw.split(whereSeparator: \.isNewline).joined(separator: " "))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if text.count > maximumLength { text = String(text.prefix(maximumLength - 1)) + "…" }
+        return "\(vendor) said: “\(text)”"
+    }
+
+    /// The provider's words when `message` came from `reason(vendor:body:)`.
+    public static func detail(in message: String) -> String? {
+        message.contains(" said: “") && message.hasSuffix("”") ? message : nil
     }
 }

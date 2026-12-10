@@ -59,9 +59,11 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
                     else { return stale(range, .decode("Couldn’t read OpenAI cost response")) }
                     url = url.withPage(nextPage)
                 case 401:
-                    return stale(range, .needsReauth("OpenAI admin key rejected"))
+                    return stale(range, .needsReauth(APISpendProviderDetail.reason(vendor: "OpenAI", body: result.body)
+                        ?? "OpenAI admin key rejected"))
                 case 403:
-                    return stale(range, .scopeDenied("OpenAI key lacks organization cost access"))
+                    return stale(range, .scopeDenied(APISpendProviderDetail.reason(vendor: "OpenAI", body: result.body)
+                        ?? "OpenAI key lacks organization cost access"))
                 default:
                     return stale(range, reportingFailure(for: result.status))
                 }
@@ -97,7 +99,8 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
 public struct AnthropicAPISpendProvider: APISpendProvider {
     public let id = ProviderID.claude
     public let displayName = "Anthropic API"
-    /// `/v1/organizations/cost_report` only answers an admin key (`sk-ant-admin…`).
+    /// `/v1/organizations/cost_report` answers an admin key (`sk-ant-admin…`) or a personal or
+    /// service account key scoped to the organization, with that account's permissions.
     public let credential = APISpendCredentialDescriptor.anthropicAdminKey
 
     private let credentials: CredentialStore
@@ -157,9 +160,11 @@ public struct AnthropicAPISpendProvider: APISpendProvider {
                     else { return stale(range, .decode("Couldn’t read Anthropic cost response")) }
                     url = url.withPage(nextPage)
                 case 401:
-                    return stale(range, .needsReauth("Anthropic admin key rejected"))
+                    return stale(range, .needsReauth(APISpendProviderDetail.reason(vendor: "Anthropic", body: result.body)
+                        ?? "Anthropic admin key rejected"))
                 case 403:
-                    return stale(range, .scopeDenied("Anthropic key lacks cost report access"))
+                    return stale(range, .scopeDenied(APISpendProviderDetail.reason(vendor: "Anthropic", body: result.body)
+                        ?? "Anthropic key lacks cost report access"))
                 default:
                     return stale(range, reportingFailure(for: result.status))
                 }

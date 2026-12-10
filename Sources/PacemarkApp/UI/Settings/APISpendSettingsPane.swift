@@ -112,21 +112,28 @@ struct APISpendSettingsPane: View {
         )
         let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
         let context = snapshot.kind == .balance ? "Credit balance" : snapshot.periodLabel
-        return HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
-            if let amount {
-                Text(amount)
-                    .font(PopoverLedgerType.hero)
-                    .foregroundStyle(snapshot.isLive ? PDS.Ink.ink : PDS.Ink.inkSecondary)
+        return VStack(alignment: .leading, spacing: SettingsMetrics.labelToControl) {
+            HStack(alignment: .firstTextBaseline, spacing: PDS.Space.xs) {
+                if let amount {
+                    Text(amount)
+                        .font(PopoverLedgerType.hero)
+                        .foregroundStyle(snapshot.isLive ? PDS.Ink.ink : PDS.Ink.inkSecondary)
+                }
+                SettingsLedgerHelp(context)
+                    .accessibilityLabel(amount == nil ? "\(context), unavailable" : context)
+                if let badge = status.shortBadge {
+                    LedgerChip(text: badge, outlined: true)
+                }
+                Spacer()
             }
-            SettingsLedgerHelp(context)
-                .accessibilityLabel(amount == nil ? "\(context), unavailable" : context)
-            if let badge = status.shortBadge {
-                LedgerChip(text: badge, outlined: true)
+            .frame(minHeight: 32)
+            .help(status.message ?? "")
+            // The provider's own reason for refusing the key (role, scope), word for word.
+            if let detail = status.detail {
+                PDSStatusLine(detail, severity: status.tone == .critical ? .critical : .attention)
+                    .textSelection(.enabled)
             }
-            Spacer()
         }
-        .frame(minHeight: 32)
-        .help(status.message ?? "")
     }
 
     private func apiSurfaceBinding(_ surface: UsageSurface, provider: APIKeyProvider) -> Binding<Bool> {
@@ -183,14 +190,15 @@ struct APISpendSettingsPane: View {
         // at the exact moment the user is pasting an org-wide admin key — one of them already
         // false — and neither named an action. Real failures are reported on the row that
         // fails ("Anthropic didn't accept the saved admin key"), where they can be acted on.
-        // Anthropic only issues admin keys to Console organizations; an individual account
-        // has no Admin keys page until it sets one up.
+        // Anthropic reads spend with an admin key or an organization-scoped service account
+        // key (with that account's role). Both need a Console organization, which an
+        // individual account sets up first.
         let guidance: (text: String, linkLabel: String, url: URL) = switch provider {
         case .anthropic:
             (
-                "A regular API key can’t read organization spend. Create a dedicated admin key. Because it’s dedicated, you can revoke it without affecting other keys. An individual account must set up an organization first.",
-                "Open Anthropic Console",
-                URL(string: "https://platform.claude.com/keys/admin-keys")!
+                "A regular API key can’t read organization spend. Use an admin key, or a service account key scoped to the organization whose role can read costs. Because it’s dedicated, you can revoke it without affecting other keys. An individual account must set up an organization first.",
+                "Open Service Accounts",
+                URL(string: "https://platform.claude.com/keys/service-accounts")!
             )
         case .openAI:
             (
@@ -293,7 +301,7 @@ extension APIKeyProvider {
 
     var keyPlaceholder: String {
         switch self {
-        case .anthropic: return "sk-ant-admin…"
+        case .anthropic: return "sk-ant-…"
         case .openAI: return "sk-…"
         case .xAI: return "xai-…"
         }
