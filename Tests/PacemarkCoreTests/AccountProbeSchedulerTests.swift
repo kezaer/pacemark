@@ -924,7 +924,6 @@ struct AccountProbeSchedulerTests {
         clock.set(t0.addingTimeInterval(8 * 3600))
         awake.advance(2)
         store.dispatchDueNow()
-        await settle { provider.fetchCount == 2 }
         await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 2)
         #expect(store.pollCadence(for: .claude).effectiveInterval == 5 * 60)
@@ -943,7 +942,6 @@ struct AccountProbeSchedulerTests {
         clock.set(t0.addingTimeInterval(8 * 3600))
         awake.advance(8 * 3600)
         store.dispatchDueNow()
-        await settle { provider.fetchCount == 2 }
         await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 2)
         #expect(store.pollCadence(for: .claude).effectiveInterval == 8 * 3600)
@@ -980,7 +978,6 @@ struct AccountProbeSchedulerTests {
         clock.set(t0.addingTimeInterval(8 * 3600))
         awake.advance(2)
         primary.release()
-        await settle { extra.fetchCount == 2 }
         await store.scheduler.waitUntilLanesIdle()
         // The extra was due long ago; an eight-hour busy span would have held it back. The
         // main account's pre-sleep attempt is also an interval old by now, so it reads again.
@@ -1002,12 +999,11 @@ struct AccountProbeSchedulerTests {
         let setBack = t0.addingTimeInterval(-3 * 3600)
         clock.set(setBack)
         store.dispatchDueNow()
-        for _ in 0..<20 { await Task.yield() }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 1)
 
         clock.set(setBack.addingTimeInterval(5 * 60 + 1))
         store.dispatchDueNow()
-        await settle { provider.fetchCount == 2 }
         await store.scheduler.waitUntilLanesIdle()
         #expect(provider.fetchCount == 2)
         #expect(!store.pollCadence(for: .claude).isStretched)
