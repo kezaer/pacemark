@@ -16,7 +16,7 @@ import time
 
 BUNDLE = "org.pacemark.qa.live-smoke"
 BAR_APP = "/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar"
-CLICK_SKIP = "Enclosure Bar does not support click_item by bundle ID"
+CLICK_REQUIRED = "Enclosure Bar 1.3.7 or later is required (click_item by bundle ID)"
 
 
 def require(condition, message):
@@ -84,10 +84,7 @@ def run(stage, events, out, report):
             item = ctl(bar, "wait_for_item", "--bundle-id", BUNDLE, "--timeout-seconds", "15", timeout=20)
             report["item"] = item_frame(item)
             print("Pacemark launched and Enclosure Bar found its status item", flush=True)
-            if "bundle_id" not in commands.get("click_item", {}).get("properties", {}):
-                report["clickSkipped"] = CLICK_SKIP
-                print(f"Warning: skipping popover clicks. {CLICK_SKIP}.", file=sys.stderr, flush=True)
-                return
+            require("bundle_id" in commands.get("click_item", {}).get("properties", {}), CLICK_REQUIRED)
             ctl(bar, "click_item", "--bundle-id", BUNDLE)
             wait_event(events, "opened", process, 10)
             report["opened"] = True
@@ -116,12 +113,8 @@ def check_evidence(report):
     require(report.get("errors") == [], "The smoke reported errors")
     require(report.get("launched") is True, "The app did not launch")
     item_frame({"frame": report.get("item")})
-    if "clickSkipped" in report:
-        require(report["clickSkipped"] == CLICK_SKIP and "opened" not in report and "closed" not in report,
-                "The popover click evidence conflicts with the skip reason")
-    else:
-        require(report.get("opened") is True, "The popover did not open")
-        require(report.get("closed") is True, "The popover did not close")
+    require(report.get("opened") is True, "The popover did not open")
+    require(report.get("closed") is True, "The popover did not close")
     require(restored(report.get("sessionEnd")), "Enclosure Bar did not restore the session")
 
 

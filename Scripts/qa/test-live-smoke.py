@@ -40,15 +40,9 @@ class ReleaseGate(unittest.TestCase):
                     path.write_text(json.dumps({**evidence, **change}))
                     with self.assertRaises(ValueError):
                         smoke.verify(path, SHA, VERSION, BUILD, MACOS, now)
-
-            evidence.pop("opened")
-            evidence.pop("closed")
-            evidence["clickSkipped"] = smoke.CLICK_SKIP
-            path.write_text(json.dumps(evidence))
-            smoke.verify(path, SHA, VERSION, BUILD, MACOS, now)
-            for change in ({"item": None}, {"launched": False}, {"closed": False}, {"clickSkipped": "manual skip"}):
-                with self.subTest(skipped=change):
-                    path.write_text(json.dumps({**evidence, **change}))
+            for missing in ("opened", "closed"):
+                with self.subTest(missing=missing):
+                    path.write_text(json.dumps({key: value for key, value in evidence.items() if key != missing}))
                     with self.assertRaises(ValueError):
                         smoke.verify(path, SHA, VERSION, BUILD, MACOS, now)
 
@@ -74,12 +68,13 @@ class EnclosureBarTest(unittest.TestCase):
                 patch.object(smoke, "ctl", side_effect=bar), patch.object(smoke, "wait_event") as wait, \
                 patch.object(smoke.subprocess, "Popen", return_value=process):
             stage = Path(directory)
-            smoke.run(stage, stage, stage, evidence)
-            self.assertEqual([call.args[1] for call in wait.call_args_list],
-                             ["ready", "opened", "closed"] if click_available else ["ready"])
-            smoke.check_evidence({"errors": [], **evidence})
             if not click_available:
-                self.assertEqual(evidence["clickSkipped"], smoke.CLICK_SKIP)
+                with self.assertRaisesRegex(ValueError, "1.3.7"):
+                    smoke.run(stage, stage, stage, evidence)
+            else:
+                smoke.run(stage, stage, stage, evidence)
+                self.assertEqual([call.args[1] for call in wait.call_args_list], ["ready", "opened", "closed"])
+                smoke.check_evidence({"errors": [], **evidence})
         clicks = [call for call in calls if call[0] == "click_item"]
         self.assertEqual(clicks, [("click_item", "--bundle-id", smoke.BUNDLE)] * (2 if click_available else 0))
         self.assertEqual(calls[-1], ("test-end", "--session-id", "owned"))
@@ -88,7 +83,7 @@ class EnclosureBarTest(unittest.TestCase):
     def test_clicks_via_enclosure_bar_and_waits_for_open_and_close(self):
         self.smoke(True)
 
-    def test_missing_click_skips_the_popover_and_still_requires_launch_and_item(self):
+    def test_missing_click_fails_and_still_ends_the_session(self):
         self.smoke(False)
 
 

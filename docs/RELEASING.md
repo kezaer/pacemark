@@ -6,7 +6,7 @@
 
 - Select Xcode 27 and install XcodeGen, jq, gh and OpenSSL 3. Sign in with a GitHub account that can push release tags, create releases, dispatch Actions and push to `kezaer/homebrew-tap`.
 - Install the Developer ID Application identity for team `46DQYGR8QP`, the `pacemark-notary` notarytool Keychain profile and the existing Sparkle signing key under account `pacemark`. The preflight signs a temporary executable, checks the notary profile and compares the Sparkle public key with the one used by the app.
-- Install Enclosure Bar with Accessibility access. The smoke requires session-ID cleanup and `wait_for_item`. It reports a warning and skips the popover clicks if `click_item` by bundle ID is unavailable. The console user needs write access to `/Applications` for the temporary demo.
+- Install Enclosure Bar with Accessibility access. The smoke needs Enclosure Bar 1.3.7 or later (`wait_for_item`, `click_item` by bundle ID and session-ID cleanup): it clicks the demo's status item twice and requires the popover to open and close. The console user needs write access to `/Applications` for the temporary demo.
 - In Settings → Pages choose **GitHub Actions**. Allow trusted default-branch dispatches to deploy to the `github-pages` environment without a manual approval. Protect the default branch and the release tags. Keep the tag's complete source and licensing material public.
 
 ## What the command does
