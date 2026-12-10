@@ -616,7 +616,7 @@ struct LedgerHostedGeometryTests {
             APISpendSnapshot(providerID: .grok, displayName: "Grok API", amount: nil, currency: "usd",
                              periodLabel: APISpendPeriod.currentMonth.label, capturedAt: now,
                              freshness: .stale(.notLoggedIn("Missing key"))),
-            APISpendSnapshot(providerID: .cursor, displayName: "Grok Build on-demand", amount: nil, currency: "usd",
+            APISpendSnapshot(providerID: .cursor, displayName: "Cursor API", amount: nil, currency: "usd",
                              periodLabel: APISpendPeriod.currentMonth.label, capturedAt: now,
                              freshness: .stale(.scopeDenied("Key denied"))),
         ]
@@ -628,6 +628,22 @@ struct LedgerHostedGeometryTests {
         }
         #expect((badges.map(\.minX).max() ?? 0) - (badges.map(\.minX).min() ?? 0) <= 0.5,
                 "\(context): badge leading edges \(badges.map(\.minX))")
+        for (snapshot, chip) in zip(snapshots, badges) {
+            let parts = try #require(frames["spend:\(snapshot.providerID.raw)"])
+            let name = try #require(parts[.spendName])
+            let naturalName = LedgerIdentityNameLine.nameWidth(for: snapshot.displayName)
+                + PopoverLedgerType.nameBearing(snapshot.displayName)
+            if snapshot.providerID == .claude {
+                #expect(name.width < naturalName - 0.5, "\(context): long name frame \(name), ideal width \(naturalName)")
+            } else {
+                #expect(name.width >= naturalName - 0.5, "\(context), \(snapshot.displayName) truncated to \(name.width) pt")
+            }
+            let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: snapshot.providerID,
+                                                       displayName: snapshot.displayName, kind: snapshot.kind)
+            let badge = try #require(status.shortBadge)
+            let naturalChip = LedgerIdentityNameLine.chipWidth(badge)
+            #expect(chip.width >= naturalChip - 0.5, "\(context), \(badge) chip width \(chip.width), ideal \(naturalChip)")
+        }
         try checkInvariantRows(card: card, frames: frames, rows: snapshots.map { "spend:\($0.providerID.raw)" }, context: context)
     }
 
