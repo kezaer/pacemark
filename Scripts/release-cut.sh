@@ -40,6 +40,9 @@ gh auth status >/dev/null 2>&1 || die "gh is not signed in"
 # GitHub's API drops connections now and then; retry read-only calls.
 retry() { local n; for n in 1 2 3 4 5; do "$@" && return 0; sleep $((n * 10)); done; return 1; }
 
+# The live smoke and screen QA need an unlocked screen; keep the display awake meanwhile.
+caffeinate -dimsu -w $$ &
+
 git fetch --quiet origin main --tags
 
 # 1. Version bump and notes, through a PR that merges itself once CI passes.
@@ -78,14 +81,22 @@ if [[ $state == OPEN ]]; then
     Scripts/ci.sh local --pr "$pr" --timeout 7000
   fi
   say "Waiting for CI and auto-merge of #$pr"
-  deadline=$((SECONDS + 3 * 3600))
+  # `ci.sh status` reads the latest report per job from either source, so a hosted run
+  # cancelled for a local one (or for want of a runner) doesn't count as a failure.
+  deadline=$((SECONDS + 3 * 3600)) ready_since=
   while :; do
     state=$(retry gh pr view "$pr" --repo $repo --json state --jq .state)
     [[ $state == MERGED ]] && break
     [[ $state == CLOSED ]] && die "#$pr was closed"
-    # 1 = a required check failed, 8 = still pending, 0 = all passed (merge follows).
-    set +e; gh pr checks "$pr" --repo $repo --required >/dev/null 2>&1; checks=$?; set -e
-    [[ $checks == 1 ]] && die "a required check failed on #$pr — fix it, then rerun"
+    status=$(Scripts/ci.sh status --pr "$pr" 2>/dev/null || true)
+    if grep -Eq '^  [^:]+: (failure|error) ' <<<"$status"; then
+      grep -E '^  [^:]+: (failure|error) ' <<<"$status" >&2
+      die "CI failed on #$pr — fix it, or rerun the jobs (Scripts/ci.sh local --pr $pr), then rerun this"
+    fi
+    if grep -q 'Ready to merge on CI: yes' <<<"$status"; then
+      ready_since=${ready_since:-$SECONDS}
+      ((SECONDS - ready_since < 900)) || die "#$pr is green but auto-merge hasn't merged it in 15 minutes"
+    fi
     ((SECONDS < deadline)) || die "#$pr hasn't merged after 3 hours"
     sleep 60
   done
