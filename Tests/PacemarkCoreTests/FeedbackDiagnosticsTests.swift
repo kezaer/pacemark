@@ -178,8 +178,11 @@ struct CLIVersionReaderTests {
     }
 
     /// `yes --version` prints forever and never exits. Its output exercises the 4 KB read cap.
-    @Test func aCLIThatNeverExitsIsNilByTheDeadline() {
-        #expect(CLIVersionReader.runVersion(executablePath: "/usr/bin/yes", loginPath: "/usr/bin:/bin", deadline: 12) == nil)
+    @Test func aCLIThatNeverExitsIsNilByTheDeadline() async {
+        let output = await CLIProcessThread.run {
+            CLIVersionReader.runVersion(executablePath: "/usr/bin/yes", loginPath: "/usr/bin:/bin", deadline: 8)
+        }
+        #expect(output == nil)
     }
 
     /// System binaries rather than a script written here: running a just-written script

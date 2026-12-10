@@ -48,7 +48,7 @@ struct StdioChildProcessTests {
 
     @Test func collectingOutputDoesNotWaitForAWorkersOpenStdout() throws {
         let process = try #require(StdioChildProcess.spawn(
-            path: "/bin/sh", arguments: ["sh", "-c", "printf 'report\\n'; sleep 30 & exit 0"],
+            path: "/bin/sh", arguments: ["sh", "-c", "sleep 300 & printf 'report:%s\\n' \"$!\"; exit 0"],
             environment: ["PATH": "/usr/bin:/bin"], workingDirectory: NSTemporaryDirectory()
         ))
         defer { process.terminate() }
@@ -56,7 +56,10 @@ struct StdioChildProcessTests {
         let output = process.collectOutput(within: 30)
 
         #expect(!output.timedOut)
-        #expect(String(decoding: output.data, as: UTF8.self) == "report\n")
+        let report = String(decoding: output.data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        #expect(report.hasPrefix("report:"))
+        let worker = try #require(pid_t(report.dropFirst("report:".count)))
+        #expect(kill(worker, 0) == 0)
     }
 
     @Test func quitKillsActiveGroupsAndClosesTheLaunchGate() async throws {
@@ -101,13 +104,13 @@ struct StdioChildProcessTests {
             guard process.readOutput(into: &output, deadline: deadline) else { break }
         }
         let line = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        let worker = try #require(pid_t(line))
         // Wait for the leader without reaping it, leaving the worker in its group.
         let exited = process.exitCode(within: 30)
 
         process.terminate()
 
         #expect(exited == 0)
+        let worker = try #require(pid_t(line))
         #expect(await processHasExited(worker))
     }
 
@@ -149,12 +152,12 @@ struct StdioChildProcessTests {
         while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
             guard process.readOutput(into: &output, deadline: deadline) else { break }
         }
-        let worker = try #require(pid_t(String(decoding: output, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)))
         #expect(process.exitCode(within: 30) == 0)
 
         process.terminate()
 
+        let worker = try #require(pid_t(String(decoding: output, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
         #expect(await processHasExited(worker))
     }
 

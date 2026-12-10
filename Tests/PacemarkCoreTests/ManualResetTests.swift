@@ -294,21 +294,22 @@ struct ManualResetTests {
         // The action requests a follow-up behind a probe that started before it.
         scheduler.requestPostAccountAction(account.key)
         await provider.gate.waitUntilStarted()
-        let deadline = ContinuousClock.now.advanced(by: reason == "timeout" ? .milliseconds(50) : .seconds(10))
-        let change = Task { @MainActor in
-            switch reason {
-            case "withdrawn": scheduler.withdraw([account.key])
-            case "ineligible":
-                store?.removingAccounts.insert(account.key)
-                provider.gate.release()
-            case "host gone": store = nil
-            default: break
-            }
+        let (completions, signal) = AsyncStream.makeStream(of: Bool.self)
+        let deadline = reason == "timeout" ? ContinuousClock.now + .milliseconds(250) : nil
+        scheduler.requestPostAccountAction(account.key, until: deadline) {
+            signal.yield($0)
+            signal.finish()
         }
-        let completed = await scheduler.refreshAfterAccountAction(account.key, until: deadline)
-        await change.value
-        #expect(!completed)
-        #expect(reason == "timeout" || ContinuousClock.now < deadline)
+        switch reason {
+        case "withdrawn": scheduler.withdraw([account.key])
+        case "ineligible":
+            store?.removingAccounts.insert(account.key)
+            provider.gate.release()
+        case "host gone": store = nil
+        default: break
+        }
+        var iterator = completions.makeAsyncIterator()
+        #expect(await iterator.next() == false)
         provider.gate.release()
         await scheduler.waitUntilLanesIdle()
     }

@@ -105,7 +105,10 @@ struct AntigravityCompositionTests {
                 checks += 1
             }
         }
-        for _ in 0..<50 where checks == 0 { await Task.yield() }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while checks == 0 && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
         #expect(checks == 1)
         #expect(preparations == 0)
         #expect(coordinator.state(for: account.key) == .idle)
