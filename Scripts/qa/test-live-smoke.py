@@ -1,6 +1,7 @@
 """Exercise the shared command used by the local publisher and hosted release workflow."""
 
 from datetime import datetime, timedelta, timezone
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,18 @@ import unittest
 QA = Path(__file__).resolve().parent
 SHA = "a" * 40
 MACOS_BUILD = "26B131"
+_spec = importlib.util.spec_from_file_location("live_smoke", QA / "live-smoke.py")
+smoke = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(smoke)
+
+
+def menu_bar():
+    observed = {"frame": {"x": 900, "y": 600, "width": 420, "height": 530}, "primaryScreenHeight": 1169,
+                "texts": ["ChatGPT", "100", "Pro", "Studio", "42%"]}
+    return {"passed": True, "expectedLabels": ["100", "Studio"],
+            "item": {"x": 1366, "y": 7.5, "width": 48, "height": 24},
+            "observed": observed, "region": [900, 39, 420, 530], "screenshot": "run.test/popover.png",
+            "closed": True, "sessionEnd": {"active": False, "unrestored": []}}
 
 
 def report(now):
@@ -28,6 +41,7 @@ def report(now):
         "t3Logins": {"100": False, "200": True, "Local": False},
         "cliMergedInto100": True, "localAvailableAndUntracked": True,
         "expiringResetRows": ["Fixture Owned", "100 (T3 Code)"],
+        "menuBar": menu_bar(),
         "logs": {"file": "run.test/callout.log", "livePosts": 2, "startedExamples": True,
                  "orderedLivePanels": 2, "orderedExamples": len(examples)},
         "baselines": {
@@ -123,6 +137,30 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.record["presentations"]["live-alert"]["observed"]["panel"]["y"] = True
         self.rejected(self.invoke(), "invalid panel geometry")
 
+    def test_menu_bar_step_must_pass_or_say_why_it_was_skipped(self):
+        self.assertEqual(self.invoke().returncode, 0)
+        self.record["menuBar"] = {"skipped": "Skipped with --skip-menu-bar."}
+        self.assertEqual(self.invoke().returncode, 0)
+        for value, reason in (
+            (None, "menu bar step is missing"),
+            ({"skipped": "  "}, "must give its reason"),
+            ({"skipped": "reason", "passed": False}, "must give its reason"),
+            ({**menu_bar(), "passed": False}, "menu bar step did not pass"),
+            ({**menu_bar(), "expectedLabels": ["100", "Missing"]}, "did not show every fixture account"),
+            ({**menu_bar(), "expectedLabels": []}, "no expected accounts"),
+            ({**menu_bar(), "closed": False}, "did not close"),
+            ({**menu_bar(), "region": [0, 0, 420, 530]}, "invalid capture region"),
+            ({**menu_bar(), "sessionEnd": {"active": False, "unrestored": ["com.example"]}}, "did not restore"),
+            ({**menu_bar(), "sessionEnd": {"active": True, "unrestored": []}}, "did not restore"),
+        ):
+            with self.subTest(value=value):
+                self.record = report(self.now)
+                if value is None:
+                    self.record.pop("menuBar")
+                else:
+                    self.record["menuBar"] = value
+                self.rejected(self.invoke(), reason)
+
     def test_release_gate_blocks_invalid_evidence_and_audits_an_override(self):
         self.assertEqual(self.invoke("--gate").returncode, 0)
         self.assertFalse(self.log.exists())
@@ -135,6 +173,40 @@ class ReleaseEvidenceTests(unittest.TestCase):
         for audit in (result.stderr, self.log.read_text(), self.summary.read_text()):
             self.assertRegex(audit, r"LIVE SMOKE OVERRIDE \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
             self.assertIn(f"v1.0.0 {SHA}: Approved emergency release", audit)
+
+
+class MenuBarStepTests(unittest.TestCase):
+    def test_enclosure_bar_output_is_one_json_object(self):
+        found = smoke.ctl_output('{"bundle_id":"org.pacemark.qa.live-smoke",'
+                                 '"frame":{"height":24,"width":48,"x":1366,"y":7.5},"state":"visible"}')
+        self.assertEqual(smoke.item_frame(found), {"x": 1366, "y": 7.5, "width": 48, "height": 24})
+        for text in ("", "[]", "not json"):
+            with self.subTest(text=text), self.assertRaises(RuntimeError):
+                smoke.ctl_output(text)
+        for frame in (None, {"x": 1, "y": 2, "width": 0, "height": 24}, {"x": True, "y": 2, "width": 3, "height": 4}):
+            with self.subTest(frame=frame), self.assertRaises(RuntimeError):
+                smoke.item_frame({"frame": frame})
+
+    def test_click_lands_on_the_item_centre(self):
+        self.assertEqual(smoke.item_centre({"x": 1366, "y": 7.5, "width": 48, "height": 24}), (1390.0, 19.5))
+
+    def test_popover_region_flips_appkit_frames_to_screencapture_space(self):
+        observed = menu_bar()["observed"]
+        self.assertEqual(smoke.popover_region(observed), [900, 39, 420, 530])
+        observed["frame"]["width"] = 0
+        with self.assertRaises(RuntimeError):
+            smoke.popover_region(observed)
+
+    def test_only_an_inactive_session_with_nothing_unrestored_counts_as_restored(self):
+        self.assertTrue(smoke.session_restored({"active": False, "unrestored": []}))
+        for end in ({"active": True, "unrestored": []}, {"active": False, "unrestored": ["x"]},
+                    {"active": False}, {"error": "failed"}, None):
+            with self.subTest(end=end):
+                self.assertFalse(smoke.session_restored(end))
+
+    def test_labels_match_inside_longer_texts(self):
+        self.assertTrue(smoke.label_shown("Studio", ["Studio · Pro"]))
+        self.assertFalse(smoke.label_shown("Studio", ["Stud", "io"]))
 
 
 if __name__ == "__main__":

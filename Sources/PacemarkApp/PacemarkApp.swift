@@ -879,7 +879,8 @@ struct PacemarkApp: App {
                                 nativeItems: {
                                     guard let width = callouts.artwork?.width else { return [] }
                                     return await menuBarOverflow.calloutItems(width: width)
-                                }
+                                },
+                                popoverWindow: { appDelegate.statusItemMenu.popoverWindow }
                             )
                         } catch {
                             FileHandle.standardError.write(Data("Live smoke could not write its report.\n".utf8))

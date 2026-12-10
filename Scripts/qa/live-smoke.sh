@@ -2,11 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
+if [[ $# == 1 && $1 == --skip-menu-bar ]]; then
+    # Recorded in the report as the reason the status-item click step didn't run.
+    export PACEMARK_LIVE_SMOKE_SKIP_MENU_BAR='Skipped with --skip-menu-bar.'
+    set --
+fi
 if [[ $# == 0 ]]; then
     exec python3 -I Scripts/qa/live-smoke.py --lock-run "$PWD/Scripts/qa/live-smoke.sh"
 fi
 [[ $# == 1 && $1 == --locked && -e /dev/fd/9 ]] || {
-    echo "Usage: Scripts/qa/live-smoke.sh" >&2
+    echo "Usage: Scripts/qa/live-smoke.sh [--skip-menu-bar]" >&2
     exit 64
 }
 [[ -z $(git status --porcelain --untracked-files=normal) ]] || {

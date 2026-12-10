@@ -88,10 +88,24 @@ enum LiveSmoke {
         let expectedExamples: [String]
     }
 
+    /// The menu-bar step: the runner clicks the native item through Enclosure Bar and the
+    /// app reports what its own popover window showed. Frames use AppKit's global space;
+    /// `primaryScreenHeight` lets the runner convert them to screencapture's top-left space.
+    private struct PopoverReady: Encodable {
+        let expectedLabels: [String]
+    }
+
+    private struct PopoverOpened: Encodable {
+        let frame: Rect
+        let primaryScreenHeight: CGFloat
+        let texts: [String]
+    }
+
     static func run(
         in directory: URL, store: UsageStore, callouts: MenuBarCalloutController,
         openSettings: () -> Void, settingsReady: () -> Bool,
-        nativeItems: () async -> [MenuBarCalloutAnchor.Item]
+        nativeItems: () async -> [MenuBarCalloutAnchor.Item],
+        popoverWindow: () -> NSWindow?
     ) async throws {
         guard !started else { return }
         started = true
@@ -201,7 +215,55 @@ enum LiveSmoke {
         try write(expiringResetRows?.sorted() ?? [], "expiring-resets.json", in: directory)
         try await baseline("settings")
         try await deliver("settings-alert")
+        try await popover(in: directory, store: store, window: popoverWindow)
         try write(true, "finished.json", in: directory)
+    }
+
+    /// Waits for the runner's click on the native item, reports the popover it opened, then
+    /// waits for the second click to close it. `popover.skip` ends the step at any point.
+    private static func popover(in directory: URL, store: UsageStore, window: () -> NSWindow?) async throws {
+        func exists(_ name: String) -> Bool {
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
+        }
+        func shown() -> NSWindow? {
+            guard let window = window(), window.isVisible, window.alphaValue > 0 else { return nil }
+            return window
+        }
+        let labels = store.displayProjection(for: .codex).rows.map(\.label)
+        try write(PopoverReady(expectedLabels: labels), "popover.ready.json", in: directory)
+        _ = await wait(seconds: 60) { exists("popover.skip") || shown() != nil }
+        if exists("popover.skip") { return }
+        // Read after the window's order-in so every row has been laid out.
+        try await Task.sleep(for: .seconds(PacemarkMotion.windowInDuration + 0.3))
+        let opened = shown().map { window in
+            PopoverOpened(frame: Rect(window.frame),
+                          primaryScreenHeight: NSScreen.screens.first?.frame.height ?? 0,
+                          texts: accessibilityTexts(in: window))
+        }
+        try write(opened, "popover.open.json", in: directory)
+        guard opened != nil else { return }
+        _ = await wait(seconds: 15) { exists("popover.captured") || exists("popover.skip") }
+        if exists("popover.skip") { return }
+        let closed = await wait(seconds: 15) { shown() == nil || exists("popover.skip") }
+        try write(closed && shown() == nil, "popover.closed.json", in: directory)
+    }
+
+    /// Every label and string value in the window's accessibility tree, as VoiceOver reads
+    /// it. In-process, so it needs no Accessibility permission.
+    static func accessibilityTexts(in window: NSWindow) -> [String] {
+        var texts: [String] = []
+        var visited = 0
+        func visit(_ element: Any, depth: Int) {
+            guard depth < 64, visited < 5_000, let element = element as? NSAccessibilityProtocol else { return }
+            visited += 1
+            for text in [element.accessibilityLabel?(), element.accessibilityTitle?(),
+                         element.accessibilityValue?() as? String] {
+                if let text, !text.isEmpty { texts.append(text) }
+            }
+            for child in element.accessibilityChildren?() ?? [] { visit(child, depth: depth + 1) }
+        }
+        if let content = window.contentView { visit(content, depth: 0) }
+        return texts
     }
 
     private static func wait(seconds: Int, until predicate: () -> Bool) async -> Bool {

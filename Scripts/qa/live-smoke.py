@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -99,6 +100,172 @@ def pixel_evidence(baseline, capture, region, ready, presentation):
     return fraction
 
 
+SMOKE_BUNDLE = "org.pacemark.qa.live-smoke"
+SKIP_MENU_BAR = "PACEMARK_LIVE_SMOKE_SKIP_MENU_BAR"
+ENCLOSURE_BAR_APP = "/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar"
+
+
+def ctl_output(text):
+    """Parse one `enclosure-bar ctl` result: a single JSON object on stdout."""
+    try:
+        value = json.loads(text)
+    except ValueError as error:
+        raise RuntimeError(f"Enclosure Bar printed invalid JSON: {error}") from None
+    if not isinstance(value, dict):
+        raise RuntimeError("Enclosure Bar printed something other than a JSON object.")
+    return value
+
+
+def item_frame(found):
+    frame = found.get("frame")
+    if not rectangle(frame):
+        raise RuntimeError("Enclosure Bar did not report a frame for the menu bar item.")
+    return {key: frame[key] for key in ("x", "y", "width", "height")}
+
+
+def item_centre(frame):
+    """The click point for an item frame, in Quartz points (top-left origin)."""
+    return (frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
+
+
+def session_restored(end):
+    return isinstance(end, dict) and end.get("active") is False and end.get("unrestored") == []
+
+
+def popover_region(opened):
+    """The popover's AppKit frame (bottom-left origin) as a screencapture region."""
+    frame, height = opened["frame"], opened["primaryScreenHeight"]
+    region = [round(frame["x"]), round(height - frame["y"] - frame["height"]),
+              round(frame["width"]), round(frame["height"])]
+    if region[2] <= 0 or region[3] <= 0:
+        raise RuntimeError("The popover reported an empty frame.")
+    return region
+
+
+def label_shown(label, texts):
+    return any(label in text for text in texts)
+
+
+def enclosure_bar():
+    for candidate in (shutil.which("enclosure-bar"), ENCLOSURE_BAR_APP):
+        if candidate and os.access(candidate, os.X_OK):
+            return candidate
+    raise RuntimeError(
+        "Enclosure Bar is not installed. Install it with `brew install --cask kezaer/tap/enclosure-bar`, "
+        "or run Scripts/qa/live-smoke.sh --skip-menu-bar.")
+
+
+def ctl(bar, *args, timeout=60):
+    result = subprocess.run([bar, "ctl", *args], capture_output=True, text=True, timeout=timeout, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"enclosure-bar ctl {args[0]} failed: {result.stderr.strip() or result.returncode}")
+    return ctl_output(result.stdout)
+
+
+def end_session(bar, session_id):
+    # Pass our own session ID so another owner's session is never ended.
+    end = {}
+    for _ in range(3):
+        try:
+            end = ctl(bar, "test-end", "--session-id", session_id)
+        except (RuntimeError, subprocess.SubprocessError) as error:
+            end = {"error": str(error)}
+        if end.get("active") is False:
+            break
+        time.sleep(1)
+    return end
+
+
+def build_click_tool(events):
+    tool = events / "menubar-click"
+    source = Path(__file__).with_name("menubar-click.swift")
+    result = subprocess.run(["/usr/bin/xcrun", "swiftc", "-O", "-o", str(tool), str(source)],
+                            capture_output=True, text=True, timeout=300, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"Could not build the click helper: {result.stderr.strip()[-400:]}")
+    return tool
+
+
+def click(tool, point):
+    result = subprocess.run([str(tool), f"{point[0]:.1f}", f"{point[1]:.1f}"],
+                            capture_output=True, text=True, timeout=10, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or f"The click helper exited with {result.returncode}.")
+
+
+def menu_bar(events, out, process, report, skip_reason, click_tool):
+    """Open and close the popover from Pacemark's own status item through Enclosure Bar.
+
+    Enclosure Bar keeps the item visible for the length of one test session; the session
+    always ends here, with our ID, so the owner's menu bar comes back as it was.
+    """
+    record = {}
+    report["menuBar"] = record
+    try:
+        expected = read_event(events / "popover.ready.json", process, 15)["expectedLabels"]
+        if skip_reason:
+            record["skipped"] = skip_reason
+            return
+        bar = enclosure_bar()
+        status = ctl(bar, "status")
+        if status.get("permissions", {}).get("accessibility") is not True:
+            raise RuntimeError(
+                "Enclosure Bar needs Accessibility. Enable Enclosure Bar under System Settings > "
+                "Privacy & Security > Accessibility, or run Scripts/qa/live-smoke.sh --skip-menu-bar.")
+        active = status.get("active_session")
+        if active:
+            label = active.get("label", "unlabelled") if isinstance(active, dict) else "unlabelled"
+            record["skipped"] = f"Another Enclosure Bar session ({label}) was active and was left alone."
+            return
+        if isinstance(click_tool, Exception):
+            raise click_tool
+        record.update(passed=False, expectedLabels=expected)
+        session = None
+        try:
+            begin = ctl(bar, "test-begin", "--hide", "all", "--show", SMOKE_BUNDLE,
+                        "--label", "Pacemark live smoke", "--ttl-seconds", "300")
+            session = begin.get("session_id")
+            if not isinstance(session, str) or not session:
+                raise RuntimeError("Enclosure Bar did not return a session ID.")
+            if begin.get("unapplied") != []:
+                raise RuntimeError(f"Enclosure Bar could not apply: {begin.get('unapplied')}")
+            frame = item_frame(ctl(bar, "wait_for_item", "--bundle-id", SMOKE_BUNDLE, "--timeout-seconds", "20"))
+            record["item"] = frame
+            point = item_centre(frame)
+            click(click_tool, point)
+            opened = read_event(events / "popover.open.json", process, 65)
+            if not opened:
+                raise RuntimeError("Clicking the menu bar item did not open the popover.")
+            record["observed"] = opened
+            region = popover_region(opened)
+            path = out / "popover.png"
+            try:
+                screenshot(region, path)
+            finally:
+                (events / "popover.captured").touch()
+            record["region"], record["screenshot"] = region, f"{out.name}/{path.name}"
+            click(click_tool, point)
+            record["closed"] = read_event(events / "popover.closed.json", process, 20) is True
+            if not record["closed"]:
+                raise RuntimeError("A second click did not close the popover.")
+            missing = [label for label in expected if not label_shown(label, opened["texts"])]
+            if missing:
+                raise RuntimeError(f"The popover did not show {', '.join(missing)}.")
+            record["passed"] = True
+        finally:
+            if session:
+                record["sessionEnd"] = end_session(bar, session)
+                if not session_restored(record["sessionEnd"]):
+                    report["errors"].append(f"menu bar: Enclosure Bar did not restore the menu bar: "
+                                            f"{record['sessionEnd']}")
+    except (RuntimeError, OSError, subprocess.SubprocessError, KeyError, TypeError) as error:
+        record["error"] = str(error)
+        report["errors"].append(f"menu bar: {error}")
+    finally:
+        # Releases the app from any wait in its popover step.
+        (events / "popover.skip").touch()
+
+
 def stop(process):
     if process.poll() is not None:
         return
@@ -110,8 +277,14 @@ def stop(process):
         process.wait()
 
 
-def run(stage, events, out, report):
+def run(stage, events, out, report, skip_reason=None):
     binary = stage / "Contents/MacOS/Pacemark"
+    click_tool = None
+    if not skip_reason:
+        try:
+            click_tool = build_click_tool(events)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            click_tool = RuntimeError(str(error))
     predicate = (
         'subsystem == "com.kezaer.pacemark" AND category == "callout" AND '
         f'processImagePath == "{binary}"'
@@ -127,7 +300,7 @@ def run(stage, events, out, report):
                 stdout=app_logs, stderr=subprocess.STDOUT,
             )
             try:
-                collect(events, out, process, report)
+                collect(events, out, process, report, skip_reason, click_tool)
             finally:
                 stop(process)
         finally:
@@ -144,7 +317,7 @@ def run(stage, events, out, report):
     }
 
 
-def collect(events, out, process, report):
+def collect(events, out, process, report, skip_reason=None, click_tool=None):
     account_checks = read_event(events / "accounts.json", process, 20)
     report.update(account_checks)
     examples = account_checks["expectedExamples"]
@@ -197,6 +370,7 @@ def collect(events, out, process, report):
             break
     settings = baseline("settings")
     presentation("settings-alert", "settings-alert", settings, settings=True)
+    menu_bar(events, out, process, report, skip_reason, click_tool)
     report["expiringResetRows"] = read_event(events / "expiring-resets.json", process, 5)
     report["appFinished"] = read_event(events / "finished.json", process, 5) is True
     # Acknowledge each capture in its finally block, then grade after playback so
@@ -285,12 +459,37 @@ def check_evidence(report):
         require(record["baseline"] == baseline["screenshot"] and capture_path(record["screenshot"], f"{key}.png")
                 and record["screenshot"].split("/")[0] == baseline["screenshot"].split("/")[0],
                 f"{key} has an invalid capture path")
+    check_menu_bar(report.get("menuBar"))
     logs = report.get("logs", {})
     require(logs.get("startedExamples") is True and capture_path(logs.get("file"), "callout.log"),
             "the callout log does not show example playback")
     for key, minimum in (("livePosts", 2), ("orderedLivePanels", 2), ("orderedExamples", len(examples))):
         value = logs.get(key)
         require(type(value) is int and value >= minimum, f"the callout log has insufficient {key}")
+
+
+def check_menu_bar(menu):
+    require(isinstance(menu, dict), "the menu bar step is missing")
+    if "skipped" in menu:
+        reason = menu["skipped"]
+        require(menu.keys() == {"skipped"} and isinstance(reason, str) and reason.strip() != "",
+                "a skipped menu bar step must give its reason")
+        return
+    require(menu.get("passed") is True, "the menu bar step did not pass")
+    require(rectangle(menu.get("item")), "the menu bar step has an invalid item frame")
+    expected, observed = menu.get("expectedLabels"), menu.get("observed")
+    require(isinstance(expected, list) and expected and all(isinstance(label, str) for label in expected),
+            "the menu bar step has no expected accounts")
+    require(isinstance(observed, dict) and rectangle(observed.get("frame"))
+            and number(observed.get("primaryScreenHeight")), "the popover has invalid geometry")
+    texts = observed.get("texts")
+    require(isinstance(texts, list) and all(isinstance(text, str) for text in texts)
+            and all(label_shown(label, texts) for label in expected),
+            "the popover did not show every fixture account")
+    require(menu.get("region") == popover_region(observed) and capture_path(menu.get("screenshot"), "popover.png"),
+            "the popover has an invalid capture region or path")
+    require(menu.get("closed") is True, "the popover did not close on the second click")
+    require(session_restored(menu.get("sessionEnd")), "Enclosure Bar did not restore the menu bar")
 
 
 def mac_version(option):
@@ -376,7 +575,7 @@ def record_run(stage, events, out, sha):
     }
     destination = out.parent / "report.json"
     try:
-        run(stage, events, out, report)
+        run(stage, events, out, report, os.environ.get(SKIP_MENU_BAR, "").strip() or None)
         check_evidence(report)
     except (RuntimeError, OSError, subprocess.SubprocessError, KeyboardInterrupt,
             ValueError, TypeError, AttributeError, KeyError, OverflowError) as error:
