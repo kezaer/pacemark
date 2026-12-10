@@ -69,15 +69,6 @@ struct DemoLaunchTokenTests {
         }
     }
 
-    @Test func liveSmokeRosterMatchesEveryShippedCalloutExample() throws {
-        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let roster = try JSONDecoder().decode(
-            [String].self, from: Data(contentsOf: repo.appendingPathComponent("Scripts/qa/live-smoke-examples.json"))
-        )
-        #expect(roster == MenuBarCalloutExample.all.map { $0.content.identifier })
-    }
-
     @Test func nativeCalloutsRequireABundledExplicitBuiltInDemo() {
         let flag = DemoCallouts.flag
         let arguments = ["Pacemark", "--demo", "menubar", flag]

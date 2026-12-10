@@ -88,7 +88,6 @@ struct ExpiringResetsSettingsPane: View {
                             expiryRow(row.inventory.lines[index], account: row.label, columns: columns)
                         }
                     }
-                    .onAppear { LiveSmoke.expiringResetRowAppeared(row) }
                 }
             }
         }

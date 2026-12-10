@@ -75,7 +75,7 @@ Verification has three tiers.
 
 1. Run the build and fixture tests above, plus `Scripts/test-mac-app.sh` for changes to the hosted app.
 2. Run the relevant [virtual-display pass](docs/dev/LOCAL-MODELS.md) for UI changes. Use `--real-shape` for account discovery and Codex reset-chip changes.
-3. Run `Scripts/qa/live-smoke.sh` on the main display for any menu-bar, callout, status-item or account-discovery change and for every release SHA. Read its report and captures. See [the release guide](docs/RELEASING.md) for the publish gate.
+3. Run `Scripts/qa/live-smoke.sh` on the main display for menu-bar and popover changes and for every release SHA. Read its report. Use the targeted callout demo and real-shape passes for callout and account-discovery changes. See [the release guide](docs/RELEASING.md) for the publish gate.
 
 Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server request or response contract.
 

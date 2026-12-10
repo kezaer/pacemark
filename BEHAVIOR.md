@@ -152,7 +152,7 @@ General leaves **Open at login** off on a fresh install. A release build with th
 
 **Accounts** ends with **Refresh every** and any effective CLI intervals. **Pace** starts with **Reading a meter**, followed by **Pace tolerance**. **Popover** shows **Preview**, **Limits**, **Summary tiles** and **Account display** in that order.
 
-Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
+Settings and About show the release version and build number for published bundles. A source build from the release project placeholder uses the nearest matching version tag and shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
 
 `Scripts/pacemark.sh install` checks the staged app's executable and signature before asking the installed app to quit or canceling any staged Sparkle update. It checks for Sparkle again after quit, atomically exchanges the existing app with the new bundle, and backs up the previous app. An interruption during the exchange leaves a bundle at the installed path. The command verifies the installed app's version, build number and development label before reopening it, and reports a failure if Sparkle cannot be stopped or the bundle changes during verification.
 
@@ -173,6 +173,8 @@ Connect requires the listener to be running and checks that the same listener an
 A regular launch uses the live account roster. Demo launches use named fixtures or a saved developer capture. They can show multiple accounts, stale and loading states, resets, pace and the same Settings and popover surfaces. Demo and QA use isolated or in-memory preferences, stub provider I/O and have inert warm-ups, redemption, API keys, login registration, imports and updates. Changing a demo option affects the demo. Reopening the real app resumes its own preferences. QA's synthetic account names and sample captions are distinct so a name fallback is detectable. Older captured files load supported versions with documented defaults for missing fields. Capture and replay are separate developer actions.
 
 Each virtual-window QA run owns its display. Poses relaunch the fixture on the connected display. The runner switches scale in place when WindowServer supports it, with at most one connection per scale otherwise. At run exit it stops the fixture and releases the display.
+
+The release smoke verifies launch and native menu bar visibility. It verifies the popover opens and closes when Enclosure Bar offers a click by bundle ID and records a skip when that command is unavailable.
 
 See [DemoFixtureTests](Tests/PacemarkCoreTests/DemoFixtureTests.swift), [DemoCaptureTests](Tests/PacemarkCoreTests/DemoCaptureTests.swift), [RealShapeFixtureTests](Tests/PacemarkCoreTests/RealShapeFixtureTests.swift) and [DemoLaunchTokenTests](Tests/PacemarkAppTests/DemoLaunchTokenTests.swift). [P1, P3–P4](PRODUCT.md#the-user-is-the-only-author), [P15–P16](PRODUCT.md#freshness-and-trust).
 

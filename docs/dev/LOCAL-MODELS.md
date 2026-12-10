@@ -311,7 +311,7 @@ enabled Warm-up, and a dark API Spend capture on a midgrey substrate.
 
 ## Real setup shapes
 
-`RealShapeFixture` builds a fresh synthetic home tree shared by Swift tests, the virtual `--real-shape` pass, and the main-display live smoke. The virtual pass captures the Codex popover and Accounts pane in both appearances.
+`RealShapeFixture` builds a fresh synthetic home tree shared by Swift tests and the virtual `--real-shape` pass. The virtual pass captures the Codex popover and Accounts pane in both appearances.
 
 ```sh
 Scripts/build-app.sh debug
@@ -324,7 +324,7 @@ opens merged source details and Add Source, then exercises adding a signed-out l
 
 To refresh the fixture's structure, inspect only the T3 settings JSON with the account owner's authorization. Record the field names, value types, presence of optional fields, driver kinds, and enabled or disabled flags. Retype the shape using invented instance IDs, names, and fixture-relative directories. Use an empty sign-in marker for each synthetic signed-in T3 home. Keep real paths, identifiers, names, emails, environment values and settings dumps out of the repository and evidence. Do not open any auth, token or session files. Use synthetic usage, reset times and credit counts for the Codex readings.
 
-Run `Scripts/qa/live-smoke.sh` for the native status item and callout checks. See [the release guide](../RELEASING.md#verification-tiers) for the main-screen prerequisites and evidence.
+Run `Scripts/qa/live-smoke.sh` for the native status item and popover checks. See [the release guide](../RELEASING.md#verification-tiers) for the main-screen prerequisites and evidence.
 
 ## Rendered spacing and fit
 

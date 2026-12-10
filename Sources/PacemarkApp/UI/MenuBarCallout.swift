@@ -589,13 +589,6 @@ final class MenuBarCalloutController: NotificationPosting {
         menuBarCalloutLog.info("Ordered panel: example=\(self.isShowingExamples, privacy: .public), meter anchored=\(anchor.pointsToMeter, privacy: .public), visible=\(newPanel.isVisible, privacy: .public), key=\(newPanel.isKeyWindow, privacy: .public), level=\(newPanel.level.rawValue, privacy: .public), collection behavior=\(newPanel.collectionBehavior.rawValue, privacy: .public)")
     }
 
-    func liveSmokePresentation(identifier: String, settingsFrontmost: Bool) -> LiveSmoke.Presentation? {
-        guard presented == identifier, let anchor = lastAnchor, let panel, panel.isVisible else { return nil }
-        return .init(identifier: identifier, display: anchor.display, item: .init(anchor.itemFrame),
-                     anchor: .init(anchor.frame), panel: .init(panel.frame),
-                     caretX: anchor.frame.minX + anchor.caretX, settingsFrontmost: settingsFrontmost)
-    }
-
     func dismiss(_ identifier: String) {
         guard presented == identifier else { return }
         if isShowingExamples {

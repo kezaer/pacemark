@@ -2,13 +2,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
-if [[ $# == 0 ]]; then
-    exec python3 -I Scripts/qa/live-smoke.py --lock-run "$PWD/Scripts/qa/live-smoke.sh"
+if [[ ${1:-} != --locked ]]; then
+    exec python3 -I Scripts/qa/live-smoke.py --lock-run "$PWD/Scripts/qa/live-smoke.sh" "$@"
 fi
-[[ $# == 1 && $1 == --locked && -e /dev/fd/9 ]] || {
-    echo "Usage: Scripts/qa/live-smoke.sh" >&2
+[[ -e /dev/fd/9 ]] || exit 64
+shift
+if [[ $# != 0 && ( $# != 3 || $1 != --product ) ]]; then
+    echo "Usage: Scripts/qa/live-smoke.sh [--product UNSIGNED_BUNDLE BUILD]" >&2
     exit 64
-}
+fi
 [[ -z $(git status --porcelain --untracked-files=normal) ]] || {
     echo "Live smoke requires a clean checkout to attest to its commit." >&2
     exit 1
@@ -16,15 +18,13 @@ fi
 sha=$(git rev-parse HEAD)
 out="$PWD/.build/live-smoke/$sha"
 stage='/Applications/Pacemark Live Smoke.app'
-source_bundle="$PWD/.build/live-smoke/Pacemark Live Smoke.app"
+
 register='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 run_dir=''
 staging=''
 stage_owned=0
 child=''
 signal_jobs=''
-# Bash assigns each background job its own process group with job control enabled.
-set -m
 is_smoke_bundle() {
     [[ -d "$stage" && ! -L "$stage" &&
        $(plutil -extract CFBundleIdentifier raw "$stage/Contents/Info.plist" 2>/dev/null) == org.pacemark.qa.live-smoke ]]
@@ -32,7 +32,7 @@ is_smoke_bundle() {
 cleanup() {
     local status=$? job attempt
     trap '' INT TERM HUP QUIT
-    for job in ${signal_jobs:-$(jobs -p)}; do
+    for job in ${signal_jobs:-$child}; do
         kill -TERM -- "-$job" 2>/dev/null || true
         for ((attempt=0; attempt<30; attempt++)); do
             kill -0 -- "-$job" 2>/dev/null || break
@@ -51,7 +51,7 @@ cleanup() {
 }
 interrupted() {
     local name=$1 status=$2 job
-    signal_jobs=$(jobs -p)
+    signal_jobs=$child
     for job in $signal_jobs; do kill "-$name" -- "-$job" 2>/dev/null || true; done
     exit "$status"
 }
@@ -82,26 +82,46 @@ mkdir -p "$out"
 rm -f "$out/report.json"
 attempt_dir=$(mktemp -d "$out/run.XXXXXX")
 run_dir=$(mktemp -d "${TMPDIR:-/tmp}/pacemark-live-smoke.XXXXXX")
-command -v magick >/dev/null || { echo "Live smoke requires ImageMagick." >&2; exit 69; }
-echo "Building the isolated live smoke bundle for $sha"
-Scripts/build-app.sh live-smoke 9<&- > "$attempt_dir/build.log" 2>&1 &
-child=$!
-if ! wait "$child"; then
-    tail -40 "$attempt_dir/build.log" >&2
-    exit 1
+if [[ $# == 0 ]]; then
+    source_bundle="$PWD/.build/live-smoke/Pacemark Live Smoke.app"
+    echo "Building the isolated live smoke bundle for $sha (log: $attempt_dir/build.log)"
+    set -m
+    Scripts/build-app.sh live-smoke 9<&- > "$attempt_dir/build.log" 2>&1 &
+    child=$!
+    set +m
+    if ! wait "$child"; then
+        tail -40 "$attempt_dir/build.log" >&2
+        exit 1
+    fi
+else
+    source_bundle=$2
+    expected_build=$3
+    echo "Waiting for the packaging build of $sha"
+    deadline=$((SECONDS + 300))
+    while [[ ! -d "$source_bundle" ]]; do
+        (( SECONDS < deadline )) || { echo "Packaging did not produce the smoke bundle" >&2; exit 1; }
+        sleep 1
+    done
+    [[ $(plutil -extract CFBundleVersion raw "$source_bundle/Contents/Info.plist") == "$expected_build" ]]
 fi
 
 # Rename the complete bundle on the same volume. A crash during ditto can't leave
 # an incomplete bundle at the public staging path that we can't identify on retry.
 staging=$(mktemp -d /Applications/.pacemark-live-smoke.XXXXXX)
-ditto "$source_bundle" "$staging/Pacemark Live Smoke.app" 9<&- &
-child=$!
-wait "$child"
+ditto "$source_bundle" "$staging/Pacemark Live Smoke.app" 9<&-
+if [[ $# != 0 ]]; then
+    demo="$staging/Pacemark Live Smoke.app"
+    plist="$demo/Contents/Info.plist"
+    plutil -replace CFBundleIdentifier -string org.pacemark.qa.live-smoke "$plist"
+    plutil -replace CFBundleDisplayName -string "Pacemark Live Smoke" "$plist"
+    plutil -replace CFBundleName -string "Pacemark Live Smoke" "$plist"
+    codesign --force --deep --sign - "$demo" 9<&-
+fi
 stage_owned=1
 python3 -I -c 'import os, sys; os.rename(*sys.argv[1:])' "$staging/Pacemark Live Smoke.app" "$stage"
-"$register" -f "$stage" 9<&- &
-child=$!
-wait "$child"
+"$register" -f "$stage" 9<&-
+set -m
 python3 -I Scripts/qa/live-smoke.py "$stage" "$run_dir" "$attempt_dir" "$sha" 9<&- &
 child=$!
+set +m
 wait "$child"

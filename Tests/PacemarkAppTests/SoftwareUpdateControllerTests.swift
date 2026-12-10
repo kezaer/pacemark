@@ -24,6 +24,12 @@ struct AppVersionLabelTests {
         #expect(AppVersionLabel.label(in: [:]) == nil)
     }
 
+    @Test func xcodePlaceholderUsesDevelopmentUpdatePolicy() {
+        let info = ["CFBundleShortVersionString": "0.0.0", "CFBundleVersion": "1"]
+        #expect(AppVersionLabel.label(in: info) == "0.0.0-dev")
+        #expect(SoftwareUpdatePolicy(info: info).isDevelopmentBuild)
+    }
+
     @Test func sparkleOrdersDevelopmentBeforeTheFirstRelease() {
         #expect(SUStandardVersionComparator().compareVersion("1", toVersion: "2") == .orderedAscending)
     }
