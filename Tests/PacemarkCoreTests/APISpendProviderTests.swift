@@ -193,7 +193,7 @@ struct APISpendProviderTests {
 
     @Test func providerReasonIsBoundedToOneLine() throws {
         let long = String(repeating: "x ", count: 400)
-        let body = Data(#"{"error":{"message":"line one\#nline two \#(long)"}}"#.utf8)
+        let body = Data(#"{"error":{"message":"line one\nline two \#(long)"}}"#.utf8)
         let reason = try #require(APISpendProviderDetail.reason(vendor: "Anthropic", body: body))
         #expect(!reason.contains("\n"))
         #expect(reason.hasPrefix("Anthropic said: “line one line two"))
