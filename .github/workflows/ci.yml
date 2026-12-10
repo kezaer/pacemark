@@ -29,24 +29,7 @@ jobs:
       - run: ./Scripts/ci-checks.sh
       - run: Scripts/check-test-preferences.sh bash Scripts/test-pacemark-install.sh
       - run: swift build
-      # These suites launch real programs and time them against deadlines of a few seconds.
-      # On this 3-core runner the other ~2,400 tests running at once starved them: a 0.5 s
-      # deadline test measured 5.6 s, `git --version` missed a 5 s deadline, and the Copilot
-      # and OpenCode kill tests ran long (CI runs since 2026-11-13). Running them afterwards,
-      # one at a time, keeps every assertion as written. A new suite that times a real
-      # process belongs in this list, as does the usage-history cold-load budget (50 ms),
-      # which measured 54.6 ms under the parallel load and ~25 ms on its own.
-      # ManualResetTests and OpenCodeStoreTests wait on MainActor work against deadlines;
-      # under the parallel load their 10 s waits expired (hosted run 47357003595, local
-      # runs for #81 and #85) while each passes on its own.
-      - name: swift test (parallel)
-        run: Scripts/check-test-preferences.sh swift test --skip "$TIMED_PROCESS_SUITES"
-        env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|ManualResetTests|OpenCodeStoreTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
-      - name: swift test (timed process suites, one at a time)
-        run: Scripts/check-test-preferences.sh swift test --skip-build --filter "$TIMED_PROCESS_SUITES" --no-parallel
-        env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|ManualResetTests|OpenCodeStoreTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
+      - run: Scripts/check-test-preferences.sh swift test --parallel
 
       - name: Codex app-server schema contract
         run: |
