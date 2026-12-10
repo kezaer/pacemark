@@ -63,17 +63,21 @@ sign_path() {
 }
 
 prepare_sparkle_artifact() {
-  if [[ -d "${SPARKLE_ARTIFACT_DIR}/Sparkle.xcframework" ]]; then
+  if [[ -x "${SPARKLE_ARTIFACT_DIR}/bin/generate_appcast" && -d "${SPARKLE_ARTIFACT_DIR}/Sparkle.xcframework" ]]; then
     return
   fi
 
   echo "→ fetching Sparkle ${SPARKLE_VERSION}"
-  mkdir -p "$(dirname "${SPARKLE_ARTIFACT_ZIP}")" "${SPARKLE_ARTIFACT_DIR}"
-  curl -L --fail --show-error --silent \
-    -o "${SPARKLE_ARTIFACT_ZIP}" \
+  mkdir -p "$(dirname "${SPARKLE_ARTIFACT_ZIP}")"
+  curl -L --fail --show-error --silent --connect-timeout 10 --max-time 90 --retry 2 \
+    -o "${SPARKLE_ARTIFACT_ZIP}.tmp" \
     "${SPARKLE_ARTIFACT_URL}"
-  echo "cb6fdbdc8884f15d62a616e79face92b08322410fd2d425edc6596ccbf4ba3b0  ${SPARKLE_ARTIFACT_ZIP}" | shasum -a 256 -c -
-  ditto -x -k "${SPARKLE_ARTIFACT_ZIP}" "${SPARKLE_ARTIFACT_DIR}"
+  echo "cb6fdbdc8884f15d62a616e79face92b08322410fd2d425edc6596ccbf4ba3b0  ${SPARKLE_ARTIFACT_ZIP}.tmp" | shasum -a 256 -c -
+  mv "${SPARKLE_ARTIFACT_ZIP}.tmp" "${SPARKLE_ARTIFACT_ZIP}"
+  rm -rf "${SPARKLE_ARTIFACT_DIR}.tmp"
+  ditto -x -k "${SPARKLE_ARTIFACT_ZIP}" "${SPARKLE_ARTIFACT_DIR}.tmp"
+  rm -rf "${SPARKLE_ARTIFACT_DIR}"
+  mv "${SPARKLE_ARTIFACT_DIR}.tmp" "${SPARKLE_ARTIFACT_DIR}"
 }
 
 stamp_sparkle_info() {

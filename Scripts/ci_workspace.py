@@ -39,10 +39,10 @@ def workspace(job, base, action, args, root, lock_fd):
     exclusions = [arg for path in (".build/", ".xcode-derived/", "Tools/PacemarkQA/.build/")
                   for arg in ("-e", path)]
     keep = cache_key.exists() and cache_key.read_text() == signature and action != "benchmark"
+    cache_key.unlink(missing_ok=True)
     print(f"CI workspace {job}: {'warm' if keep else 'cold'} ({rev[:7]})", flush=True)
     checked(*git, "checkout", "--quiet", "--detach", "--force", rev)
     checked(*git, "clean", "-ffdx", *(exclusions if keep else []))
-    cache_key.write_text(signature)
 
     with tempfile.TemporaryDirectory(prefix="pacemark-ci-") as temp:
         env = dict(os.environ, RUNNER_TEMP=temp, GITHUB_STEP_SUMMARY=f"{temp}/summary",
@@ -67,6 +67,7 @@ def workspace(job, base, action, args, root, lock_fd):
             invoke(["python3", "-B", "Scripts/precheck.py", "--worker", job, *args])
         else:
             invoke(["ruby", "Scripts/ci_steps.rb", job])
+    cache_key.write_text(signature)
 
 
 def main():

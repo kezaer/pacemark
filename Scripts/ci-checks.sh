@@ -20,6 +20,11 @@ Scripts/test-product-rules.sh
 Scripts/test-stored-state.sh
 Scripts/check-test-preferences.sh python3 -B Scripts/test-release-metadata.py
 Scripts/test-ci-tool.sh
+python3 -B Scripts/qa/test-display-session.py
+Scripts/qa/test-require-live.sh
+Scripts/qa/test-display-smoke.sh
+Scripts/qa/test-ui-pass.sh
+Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
 Scripts/test-clean-test-preferences.sh
 bash Scripts/test-stamp-local-version.sh
 Scripts/check-layout-literals.sh --self-test

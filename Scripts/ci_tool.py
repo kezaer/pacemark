@@ -115,7 +115,7 @@ def short(sha):
 
 def describe_status(state, *, job_id, runner, tested, base, seconds=None):
     words = {"pending": "queued or running", "success": "passed", "failure": "failed", "error": "did not finish"}
-    where = f"merge {short(tested)} on {short(base)}" if base else f"rev {short(tested)}"
+    where = f"merge {tested} on {short(base)}" if base else f"rev {tested}"
     tail = f" · {duration(seconds)}" if seconds is not None else ""
     return f"Xiabo #{job_id} on {runner or 'pending'} · {words[state]} · {where}{tail}"[:140]
 
@@ -166,22 +166,32 @@ def latest_reports(job_names, statuses, check_runs):
         if name in reports and "github" not in reports[name]:
             reports[name]["github"] = {
                 "state": check_run_state(item), "when": parse_time(item.get("completed_at") or item.get("started_at")),
-                "started": parse_time(item.get("started_at")), "detail": item.get("conclusion") or item.get("status") or "",
-                "meta": None,
+                "detail": item.get("conclusion") or item.get("status") or "",
+                "tested": item.get("head_sha"),
             }
     return reports
 
 
-def is_fresh(source, report, base_sha, base_date):
-    """Does this report's tested result contain the current base?"""
-    if source == "xiabo":
-        meta = report["meta"]
-        return bool(meta and meta["base"] and base_sha.startswith(meta["base"]))
-    # The hosted merge ref follows the base, so a run that began after the base tip landed tested it.
-    return bool(report.get("started") and base_date and report["started"] >= base_date)
+def tested_commit(source, report):
+    if source == "github":
+        return report["tested"]
+    meta = report["meta"]
+    return (meta["merge"] or meta["rev"]) if meta else None
 
 
-def assess(reports, base_sha, base_date):
+def contains_base(root, base, tested):
+    """Use the commit graph. An unavailable or ambiguous tested SHA is stale."""
+    if not tested or not re.fullmatch(r"[0-9a-f]{7,40}", tested):
+        return False
+    if run(["git", "cat-file", "-e", f"{tested}^{{commit}}"], cwd=root, check=False).returncode:
+        if len(tested) != 40:
+            return False
+        if run(["git", "fetch", "--quiet", "--no-tags", "origin", tested], cwd=root, check=False).returncode:
+            return False
+    return run(["git", "merge-base", "--is-ancestor", base, tested], cwd=root, check=False).returncode == 0
+
+
+def assess(reports, is_fresh):
     """Return (rows, problems). A job is green when its newest report is a success on a fresh base."""
     rows, problems = [], []
     for name, by_source in reports.items():
@@ -190,7 +200,7 @@ def assess(reports, base_sha, base_date):
             problems.append(f"{name}: no report for this head")
             continue
         source, report = max(by_source.items(), key=lambda kv: kv[1]["when"] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
-        fresh = is_fresh(source, report, base_sha, base_date)
+        fresh = report["state"] == "success" and is_fresh(tested_commit(source, report))
         rows.append((name, source, report, fresh))
         if report["state"] != "success":
             problems.append(f"{name}: latest report is {report['state']} ({source})")
@@ -220,6 +230,13 @@ def pull_request(slug, number):
     if pr["state"] != "open":
         raise CIError(f"PR #{number} is {pr['state']}. CI tests open PRs.")
     return pr
+
+
+def require_same_repository(pr, number):
+    head = (pr["head"].get("repo") or {}).get("id")
+    base = (pr["base"].get("repo") or {}).get("id")
+    if pr.get("isCrossRepository") or head is None or head != base:
+        raise CIError(f"PR #{number} is from a fork or its repository could not be verified. Use hosted GitHub Actions CI.")
 
 
 def fetch_base(root, branch):
@@ -401,23 +418,22 @@ def command_local(args):
     slug = repo_slug(args.repo_slug)
     if args.pr:
         pr = pull_request(slug, args.pr)
+        require_same_repository(pr, args.pr)
         base = fetch_base(root, pr["base"]["ref"])
         head = fetch_head(root, args.pr, pr)
         tested = merge_pr(root, base, base, args.pr, pr, head)
+        check_base = base
     else:
         tested = head = git("rev-parse", "--verify", f"{args.rev}^{{commit}}", cwd=root)
-        try:
-            base = git("rev-parse", "--verify", "origin/main^{commit}", cwd=root)
-        except CIError:
-            # A hosted or Xiabo replay may only have the tested commit's history.
-            base = tested
+        base = None
+        check_base = git("merge-base", tested, "origin/main", cwd=root, check=False) or tested
     jobs, recipes = load_definitions(root, tested)
     selected = [(key, name) for key, name in jobs if key in resolve_jobs(jobs, args.job)]
-    say(f"Testing {short(head)} as {short(tested)} on {short(base)}")
+    say(f"Testing {short(head)} as {short(tested)} on {short(base)}" if base else f"Testing revision {short(tested)}")
     def pending(name, ident):
         report(slug, [head], name, ("pending", ident, None, None), tested, base, plan=args.dry_run)
 
-    results = run_jobs(root, tested, base, selected, recipes, args.timeout, worker=args.worker,
+    results = run_jobs(root, tested, check_base, selected, recipes, args.timeout, worker=args.worker,
                        plan=args.dry_run, pending=pending)
     for name, result in results.items():
         report(slug, [head], name, result, tested, base, plan=args.dry_run)
@@ -431,28 +447,69 @@ def main_tip():
 def check_train_heads(slug, heads):
     for number, expected in heads:
         pr = pull_request(slug, number)
+        require_same_repository(pr, number)
         if pr["base"]["ref"] != "main" or pr["head"]["sha"] != expected:
             raise CIError(f"PR #{number} changed during CI. Rebuild the train with the reviewed heads.")
         if pr["auto_merge"]:
             raise CIError(f"Disable auto-merge on PR #{number} before using the train.")
 
 
+def verify_landed(slug, heads, tested, *, advanced=True):
+    """GitHub may take a moment to mark PRs merged after the branch update."""
+    update = "main advanced to" if advanced else "main already includes the train at"
+    pending = dict(heads)
+    unresolved = {}
+    for attempt in range(3):
+        for number, expected in list(pending.items()):
+            try:
+                pr = api(f"repos/{slug}/pulls/{number}")
+                actual = pr["head"]["sha"]
+                if pr["merged"] and actual == expected:
+                    pending.pop(number)
+                    unresolved.pop(number, None)
+                    continue
+                unresolved[number] = f"expected merged at {expected}, found {pr['state']} at {actual}"
+            except (CIError, KeyError) as error:
+                unresolved[number] = f"could not verify on GitHub ({error})"
+        if not pending:
+            say(f"PASSED: {update} {tested}; all reviewed PR heads verified merged.")
+            return 0
+        if attempt < 2:
+            time.sleep(2)
+    say(f"PARTIAL: {update} {tested}; could not verify every reviewed PR head.")
+    for number, reason in unresolved.items():
+        say(f"  PR #{number}: {reason}")
+    return 1
+
+
+def reviewed_pr(value):
+    match = re.fullmatch(r"([1-9][0-9]*)@([0-9a-fA-F]{40})", value)
+    if not match:
+        raise argparse.ArgumentTypeError("use PR@SHA with the full reviewed commit SHA")
+    return int(match[1]), match[2].lower()
+
+
 def command_train(args):
     root = git("rev-parse", "--show-toplevel")
     slug = repo_slug(args.repo_slug)
-    if len(set(args.prs)) != len(args.prs):
+    if len({number for number, _ in args.prs}) != len(args.prs):
         raise CIError("List each PR only once.")
     dry = args.dry_run or not args.prs
     if args.benchmark_cache and not dry:
         raise CIError("--benchmark-cache is for a dry run.")
     heads = []
-    for number in args.prs:
+    for number, reviewed in args.prs:
         pr = pull_request(slug, number)
+        require_same_repository(pr, number)
+        if pr["head"]["sha"] != reviewed:
+            raise CIError(f"PR #{number} is at {pr['head']['sha']}; expected reviewed head {reviewed}.")
         if pr["base"]["ref"] != "main":
             raise CIError(f"PR #{number} targets {pr['base']['ref']}, not main.")
         if pr["auto_merge"] and not dry:
             raise CIError(f"Disable auto-merge on PR #{number} before using the train.")
-        heads.append((number, pr, fetch_head(root, number, pr)))
+        heads.append((number, pr, reviewed))
+    for number, pr, _ in heads:
+        fetch_head(root, number, pr)
 
     invocation = uuid.uuid4().hex[:12]
     while True:
@@ -474,7 +531,7 @@ def command_train(args):
 
         if not dry and not remaining:
             say(f"Main {short(base)} already includes the requested heads.")
-            return 0
+            return verify_landed(slug, args.prs, base, advanced=False)
         jobs, recipes = load_definitions(root, tested)
         say(f"Train {short(tested)} on main {short(base)}" + (" (dry run)" if dry else ""))
         if dry:
@@ -502,6 +559,9 @@ def command_train(args):
                 say("Main moved during CI. Rebuilding and testing the train on the new tip.")
                 continue
             check_train_heads(slug, remaining)
+            for name, result in results.items():
+                report(slug, pr_heads, name, result, tested, base)
+            check_train_heads(slug, remaining)
             # The train descends from base. The lease also detects an update in the
             # interval between reading main and GitHub receiving this fast-forward.
             pushed = run(["git", "push", "origin", f"--force-with-lease=refs/heads/main:{base}",
@@ -511,10 +571,7 @@ def command_train(args):
                     say("Main moved before the push. Rebuilding and testing the train on the new tip.")
                     continue
                 raise CIError(f"GitHub rejected train {short(tested)}: {pushed.stderr.strip()}")
-            for name, result in results.items():
-                report(slug, pr_heads, name, result, tested, base)
-            say(f"PASSED: main advanced to {tested}")
-            return 0
+            return verify_landed(slug, args.prs, tested)
         finally:
             removed = run(["git", "push", "--quiet", "origin", f":{ref}"], cwd=root, check=False)
             if removed.returncode:
@@ -559,10 +616,16 @@ def command_status(args):
     names = [name for key, name in jobs if key in resolve_jobs(jobs, args.job)]
     statuses = api(f"repos/{slug}/commits/{head}/statuses?per_page=100")
     checks = api(f"repos/{slug}/commits/{head}/check-runs?per_page=100")["check_runs"]
-    base = api(f"repos/{slug}/branches/{base_ref}")["commit"]
-    base_date = parse_time(base["commit"]["committer"]["date"])
-    rows, problems = assess(latest_reports(names, statuses, checks), base["sha"], base_date)
-    say(f"PR #{args.pr}: head {short(head)}, base {base_ref} at {short(base['sha'])}")
+    root = git("rev-parse", "--show-toplevel")
+    base = fetch_base(root, base_ref)
+    freshness = {}
+    def is_fresh(tested):
+        if tested not in freshness:
+            freshness[tested] = contains_base(root, base, tested)
+        return freshness[tested]
+
+    rows, problems = assess(latest_reports(names, statuses, checks), is_fresh)
+    say(f"PR #{args.pr}: head {short(head)}, base {base_ref} at {short(base)}")
     for name, source, report, fresh in rows:
         if report is None:
             say(f"  {name}: no report yet")
@@ -570,7 +633,7 @@ def command_status(args):
         origin = "local via Xiabo" if source == "xiabo" else "hosted GitHub Actions"
         stamp = report["when"].astimezone().strftime("%H:%M:%S") if report["when"] else ""
         say(f"  {name}: {report['state']:<8} {origin}  {stamp}  {report['detail']}"
-            + ("" if fresh else "  [does not contain the current base]"))
+            + ("" if fresh or report["state"] != "success" else "  [does not contain the current base]"))
     say("Ready to merge on CI: " + ("yes" if not problems else "no"))
     for problem in problems:
         say(f"  - {problem}")
@@ -594,7 +657,7 @@ def build_parser():
             item.add_argument("--dry-run", action="store_true", help="show commands without queueing or posting")
         item.add_argument("--repo-slug", metavar="OWNER/NAME", help="GitHub repository; default from origin")
     item = sub.add_parser("train", help="test a batch of PRs once and fast-forward main")
-    item.add_argument("prs", type=int, nargs="*", metavar="PR", help="open PRs targeting main, in merge order")
+    item.add_argument("prs", type=reviewed_pr, nargs="*", metavar="PR@SHA", help="reviewed PR heads targeting main, in merge order")
     item.add_argument("--dry-run", action="store_true", help="run both jobs without posting statuses or pushing")
     item.add_argument("--benchmark-cache", action="store_true", help="time one cold and one warm compile within each dry-run job")
     item.add_argument("--timeout", type=int, default=10800, help="seconds to wait for Xiabo")

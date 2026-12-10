@@ -5,7 +5,7 @@ Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRO
 ## Build and test
 
 Commit before testing. Run `Scripts/precheck.sh` before pushing and put its PASS line in the PR.
-Review the heads, then run `Scripts/ci.sh train N [M ...]` to test the batch once and fast-forward
+Review the heads, then run `Scripts/ci.sh train N@SHA [M@SHA ...]` to test the batch once and fast-forward
 main on green. Use `Scripts/ci.sh local --pr N` for standalone CI and `Scripts/ci.sh status --pr N`
 to inspect results. See [CI](docs/ci.md).
 

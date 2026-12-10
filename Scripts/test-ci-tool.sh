@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, sys.argv[1])
 import precheck
 import ci_tool as ci
+import ci_workspace
 
 ROOT = os.path.dirname(sys.argv[1])
 WORKFLOW = open(os.path.join(ROOT, ".github/workflows/ci.yml")).read()
@@ -54,9 +55,9 @@ class Statuses(unittest.TestCase):
     def test_description_round_trips(self):
         text = ci.describe_status("success", job_id=12, runner="air32", tested="1" * 40, base="2" * 40, seconds=754)
         self.assertLessEqual(len(text), 140)
-        self.assertEqual(ci.parse_status_description(text), {"job": 12, "runner": "air32", "merge": "1111111", "base": "2222222", "rev": None})
+        self.assertEqual(ci.parse_status_description(text), {"job": 12, "runner": "air32", "merge": "1" * 40, "base": "2222222", "rev": None})
         rev = ci.describe_status("failure", job_id=3, runner="local", tested="a" * 40, base=None)
-        self.assertEqual(ci.parse_status_description(rev)["rev"], "aaaaaaa")
+        self.assertEqual(ci.parse_status_description(rev)["rev"], "a" * 40)
         self.assertIsNone(ci.parse_status_description("Build succeeded"))
 
     def test_xiabo_states(self):
@@ -66,19 +67,41 @@ class Statuses(unittest.TestCase):
         return ci.latest_reports(["Mac app tests"], statuses, runs)
 
     def test_newest_source_wins_and_base_must_be_current(self):
-        base, date = "b" * 40, ci.parse_time("2026-12-09T10:00:00Z")
+        base, tested = "b" * 40, "a" * 40
         local = {"context": "Mac app tests", "state": "success", "updated_at": "2026-12-09T11:00:00Z",
-                 "description": ci.describe_status("success", job_id=1, runner="local", tested="m" * 40, base=base)}
-        hosted = {"name": "Mac app tests", "status": "completed", "conclusion": "failure", "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-09T09:30:00Z"}
-        rows, problems = ci.assess(self.reports([local], [hosted]), base, date)
+                 "description": ci.describe_status("success", job_id=1, runner="local", tested=tested, base=base)}
+        hosted = {"name": "Mac app tests", "status": "completed", "conclusion": "failure", "head_sha": tested,
+                  "started_at": "2026-12-09T09:00:00Z", "completed_at": "2026-12-09T09:30:00Z"}
+        fresh = lambda sha: sha == tested
+        rows, problems = ci.assess(self.reports([local], [hosted]), fresh)
         self.assertEqual((rows[0][1], problems), ("xiabo", []))
-        _, problems = ci.assess(self.reports([local], [hosted]), "c" * 40, date)
+        _, problems = ci.assess(self.reports([local], [hosted]), lambda _: False)
         self.assertEqual(problems, ["Mac app tests: result does not contain the current base"])
         newer = dict(hosted, started_at="2026-12-09T12:00:00Z", completed_at="2026-12-09T12:10:00Z")
-        rows, problems = ci.assess(self.reports([local], [newer]), base, date)
+        rows, problems = ci.assess(self.reports([local], [newer]), fresh)
         self.assertEqual(rows[0][1], "github")
         self.assertEqual(problems, ["Mac app tests: latest report is failure (github)"])
-        self.assertEqual(ci.assess(self.reports([], []), base, date)[1], ["Mac app tests: no report for this head"])
+        _, problems = ci.assess(self.reports([local], [dict(newer, conclusion="success", head_sha="c" * 40)]), fresh)
+        self.assertEqual(problems, ["Mac app tests: result does not contain the current base"])
+        self.assertEqual(ci.assess(self.reports([], []), fresh)[1], ["Mac app tests: no report for this head"])
+
+    def test_raw_and_hosted_commits_use_actual_ancestry(self):
+        with tempfile.TemporaryDirectory() as root:
+            def git(*args):
+                return ci.run(["git", *args], cwd=root, env={**os.environ, **ci.MERGE_IDENTITY}).stdout.strip()
+            git("init", "-qb", "main")
+            git("commit", "--allow-empty", "-qm", "old")
+            old = git("rev-parse", "HEAD")
+            git("commit", "--allow-empty", "-qm", "new")
+            base = git("rev-parse", "HEAD")
+            hosted = {"name": "Mac app tests", "status": "completed", "conclusion": "success", "head_sha": old,
+                      "started_at": "2027-01-01T10:00:00Z"}
+            raw = {"context": "Mac app tests", "state": "success",
+                   "description": ci.describe_status("success", job_id=1, runner="local", tested=old, base=None)}
+            fresh = lambda tested: ci.contains_base(root, base, tested)
+            self.assertTrue(fresh(base))
+            for reports in (self.reports([raw], []), self.reports([], [hosted])):
+                self.assertEqual(ci.assess(reports, fresh)[1], ["Mac app tests: result does not contain the current base"])
 
 
 class AdHoc(unittest.TestCase):
@@ -131,8 +154,10 @@ class Train(unittest.TestCase):
             self.assertEqual(git("rev-parse", "HEAD"), conflict)
 
     def test_main_movement_rebuilds_the_train_and_keeps_status_targets(self):
-        args = ci.build_parser().parse_args(["train", "1", "--repo-slug", "o/r"])
-        pr = {"state": "open", "head": {"sha": "head"}, "base": {"ref": "main"}, "auto_merge": None}
+        head = "a" * 40
+        args = ci.build_parser().parse_args(["train", f"1@{head}", "--repo-slug", "o/r"])
+        pr = {"state": "open", "head": {"sha": head, "repo": {"id": 1}},
+              "base": {"ref": "main", "repo": {"id": 1}}, "auto_merge": None}
         finished = {name: ("success", idx, "local", 1) for idx, (_, name) in enumerate(JOBS, 10)}
         calls = []
         def record(root, tested, base, jobs, recipes, timeout, **kw):
@@ -141,7 +166,8 @@ class Train(unittest.TestCase):
 
         with (mock.patch.object(ci, "git", return_value="/r"),
               mock.patch.object(ci, "pull_request", return_value=pr),
-              mock.patch.object(ci, "fetch_head", return_value="head"),
+              mock.patch.object(ci, "fetch_head", return_value=head),
+              mock.patch.object(ci, "verify_landed", side_effect=lambda *a: calls.append(("verified",)) or 0),
               mock.patch.object(ci, "fetch_base", side_effect=["base1", "base2"]),
               mock.patch.object(ci, "main_tip", return_value="base2"),
               mock.patch.object(ci, "merge_pr", side_effect=["train1", "train2"]),
@@ -151,13 +177,65 @@ class Train(unittest.TestCase):
               mock.patch.object(ci, "run", return_value=subprocess.CompletedProcess([], 1, "", "")) as run,
               mock.patch.object(ci, "say")):
             # Ancestry check returns 1 (merge needed), final push succeeds.
-            run.side_effect = lambda argv, **kw: subprocess.CompletedProcess(argv, 1 if argv[1] == "merge-base" else 0, "", "")
+            def git_command(argv, **kwargs):
+                if argv[-1] == "train2:refs/heads/main":
+                    calls.append(("push",))
+                return subprocess.CompletedProcess(argv, 1 if argv[1] == "merge-base" else 0, "", "")
+            run.side_effect = git_command
             self.assertEqual(ci.command_train(args), 0)
             pushes = [call.args[0][-1] for call in run.call_args_list if call.args[0][1] == "push"]
             self.assertIn("train2:refs/heads/main", pushes)
             self.assertNotIn("train1:refs/heads/main", pushes)
         self.assertEqual([call for call in calls if call[0] == "run"], [("run", "train1", "base1"), ("run", "train2", "base2")])
-        self.assertEqual([call[1] for call in calls if call[0] == "status"], ["train1", "train1", "train2", "train2", "head", "head"])
+        self.assertEqual([call[1] for call in calls if call[0] == "status"], ["train1", "train1", "train2", "train2", head, head])
+        self.assertEqual(calls[-2:], [("push",), ("verified",)])
+
+    def test_fork_or_changed_head_never_reaches_fetch_or_submission(self):
+        head = "a" * 40
+        cases = [
+            (["local", "--pr", "1", "--dry-run"], head, 2, "hosted GitHub Actions"),
+            (["train", f"1@{head}", "--dry-run"], head, 2, "hosted GitHub Actions"),
+            (["train", f"1@{head}"], "b" * 40, 1, "expected reviewed head"),
+        ]
+        for argv, actual, repo, error in cases:
+            with self.subTest(argv=argv):
+                args = ci.build_parser().parse_args([*argv, "--repo-slug", "o/r"])
+                pr = {"head": {"sha": actual, "repo": {"id": repo}}, "base": {"ref": "main", "repo": {"id": 1}}}
+                with (mock.patch.object(ci, "pull_request", return_value=pr),
+                      mock.patch.object(ci, "fetch_base") as fetch_base,
+                      mock.patch.object(ci, "fetch_head") as fetch_head,
+                      mock.patch.object(ci, "run_jobs") as jobs):
+                    with self.assertRaisesRegex(ci.CIError, error):
+                        getattr(ci, f"command_{args.command}")(args)
+                    fetch_base.assert_not_called()
+                    fetch_head.assert_not_called()
+                    jobs.assert_not_called()
+
+    def test_post_push_head_mismatch_is_partial(self):
+        reviewed, actual = "a" * 40, "b" * 40
+        with (mock.patch.object(ci, "api", return_value={"head": {"sha": actual}, "merged": True, "state": "closed"}),
+              mock.patch.object(ci.time, "sleep"),
+              mock.patch.object(ci, "say") as say):
+            self.assertEqual(ci.verify_landed("o/r", [(1, reviewed)], "tip"), 1)
+            output = " ".join(call.args[0] for call in say.call_args_list)
+        self.assertIn("PARTIAL: main advanced", output)
+        self.assertIn(f"PR #1: expected merged at {reviewed}", output)
+        self.assertNotIn("PASSED", output)
+
+
+class Workspace(unittest.TestCase):
+    def test_failed_command_invalidates_the_marker(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp)
+            (cache / "swift-package" / ".git").mkdir(parents=True)
+            marker = cache / "swift-package.inputs"
+            marker.write_text("tool\nsdk\ninputs")
+            with (mock.patch.object(ci_workspace, "checked", side_effect=["rev", "", "tool", "sdk", "inputs", "", ""]) as check,
+                  mock.patch.object(ci_workspace.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["ruby"]))):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    ci_workspace.workspace("swift-package", "base", "ci", [], cache, 0)
+            self.assertIn("-e", check.call_args.args)
+            self.assertFalse(marker.exists())
 
 
 class Precheck(unittest.TestCase):
@@ -172,6 +250,28 @@ class Precheck(unittest.TestCase):
         self.assertIn("SettingsNavigationTests", jobs["mac-app-tests"])
         self.assertEqual(precheck.plan([Path("docs/ci.md")]), {"swift-package": []})
 
+    def test_unmapped_sources_and_top_level_tests_run_the_whole_target(self):
+        self.assertIsNone(precheck.plan([Path("Sources/PacemarkCore/Models/BrandColorValues.swift")])["swift-package"])
+        self.assertIsNone(precheck.plan([Path("Tests/PacemarkCoreTests/PacemarkImportTests.swift")])["swift-package"])
+
+    def test_shared_ui_enables_hosted_tests(self):
+        jobs = precheck.plan([Path("Sources/PacemarkSharedUI/DesignSystem/PDSFittedColumns.swift")])
+        self.assertIn("MenuBarFittedColumnsTests", jobs["mac-app-tests"])
+
+    def test_precheck_sends_the_merge_base_to_fresh_workers(self):
+        with (mock.patch.object(ci, "git", side_effect=["/root", "", "head", "merge-base"]),
+              mock.patch.object(ci, "fetch_base", return_value="advanced-main"),
+              mock.patch.object(ci, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run,
+              mock.patch.object(ci, "load_definitions", return_value=(JOBS, RECIPES)),
+              mock.patch.object(precheck.subprocess, "run") as lint,
+              mock.patch.object(ci, "submit", return_value=42) as submit,
+              mock.patch.object(ci, "wait_for_jobs", return_value={42: {}}),
+              mock.patch.object(ci, "summarize_job", return_value=("success", 42, "local", 1))):
+            self.assertEqual(precheck.precheck(1), 0)
+        self.assertEqual(run.call_args.args[0][-2:], ["merge-base", "head"])
+        self.assertEqual(lint.call_args.args[0], ["Scripts/ci-checks.sh", "merge-base"])
+        self.assertEqual(submit.call_args.args[0][-2:], ["merge-base", "precheck"])
+
 
 class Arguments(unittest.TestCase):
     def parse(self, *argv):
@@ -180,7 +280,8 @@ class Arguments(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(self.parse("local", "--pr", "7", "--job", "Mac app tests").pr, 7)
         self.assertEqual(self.parse("local", "--rev", "abc").rev, "abc")
-        for bad in (("local",), ("local", "--pr", "1", "--rev", "x"), ("status",), ("nope", "--pr", "1")):
+        self.assertEqual(self.parse("train", f"7@{'a' * 40}").prs, [(7, "a" * 40)])
+        for bad in (("train", "7"), ("train", "7@deadbee"), ("local",), ("local", "--pr", "1", "--rev", "x"), ("status",), ("nope", "--pr", "1")):
             with self.assertRaises(SystemExit), open(os.devnull, "w") as sink:
                 import contextlib
                 with contextlib.redirect_stderr(sink):
@@ -197,6 +298,7 @@ if git cat-file -e "HEAD:Scripts/precheck.sh" 2>/dev/null; then
     [[ $(grep -c "would run: xiabo submit" <<<"$out") == 2 ]]
     [[ $(grep -c -- "--worker local --check mac-app-tests" <<<"$out") == 1 ]]
     [[ $(grep -c "would post status success" <<<"$out") == 2 ]]
+    grep -F "· rev $(git rev-parse HEAD)" <<<"$out" >/dev/null
     grep -F -- "--profile pacemark-ci-swift-package" <<<"$out" >/dev/null
     grep -F "[swift build + swift test]" <<<"$out" >/dev/null
     grep -F "[Mac app tests]" <<<"$out" >/dev/null
