@@ -399,6 +399,51 @@ class Batch(unittest.TestCase):
         self.assertEqual(ci.parse_status_description(text)["base"], "2222222")
         self.assertEqual(ci.batch_key([176, 174, 175]), "batch-174-175-176")
 
+    def run_batch(self, job, outcome):
+        """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted and status calls)."""
+        from unittest import mock
+        import types
+        events = []
+        args = types.SimpleNamespace(prs=[1, 2], job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
+        submitted = iter(range(100, 110))
+        heads = [(1, "a" * 40), (2, "c" * 40)]
+        patches = [
+            mock.patch.object(ci, "git", lambda *a, **k: "/r"),
+            mock.patch.object(ci, "fetch_batch", lambda *a: (heads, "main", "b" * 40, "m" * 40)),
+            mock.patch.object(ci, "load_definitions", lambda *a: (JOBS, RECIPES)),
+            mock.patch.object(ci, "ui_gated_jobs", lambda *a: {"qa-display-smoke"}),
+            mock.patch.object(ci, "ui_changed", lambda *a: True),
+            mock.patch.object(ci.shutil, "which", lambda *a: "/bin/xiabo"),
+            mock.patch.object(ci, "run", lambda argv, **k: mock.Mock(stdout=json.dumps({"id": next(submitted)}))),
+            mock.patch.object(ci, "wait_for_jobs", lambda ids, t: {i: {"state": "passed"} for i in ids}),
+            mock.patch.object(ci, "summarize_job", lambda *a: (outcome, "local", 1, None)),
+            mock.patch.object(ci, "cancel_hosted", lambda slug, head, **k: events.append(f"cancel:{head[0]}") or [(5, 1)]),
+            mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
+            mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{sha[0]}:{ctx}")),
+            mock.patch.object(ci, "api", lambda path: {"commit": {"sha": "b" * 40}}),
+            mock.patch.object(ci, "say", lambda *a: None),
+        ]
+        for item in patches:
+            item.start()
+        try:
+            return ci.command_local(args), events
+        finally:
+            for item in patches:
+                item.stop()
+
+    def test_a_passing_batch_posts_on_every_head_after_its_cleanup(self):
+        code, events = self.run_batch(None, "success")
+        self.assertEqual(code, 0)
+        self.assertEqual(events[:5], ["cancel:a", "clear", "success:a:swift build + swift test", "success:a:Mac app tests",
+                                      "success:a:QA display and rendered layout"])
+        self.assertEqual(events[5:7], ["cancel:c", "clear"])
+        self.assertEqual(len([e for e in events if e.startswith("success:c:")]), 3)
+
+    def test_a_failing_batch_posts_nothing_and_a_partial_one_leaves_hosted_runs(self):
+        self.assertEqual(self.run_batch(None, "failure"), (1, []))
+        code, events = self.run_batch(["Mac app tests"], "success")
+        self.assertEqual((code, events), (0, ["success:a:Mac app tests", "success:c:Mac app tests"]))
+
 
 class Arguments(unittest.TestCase):
     def parse(self, *argv):

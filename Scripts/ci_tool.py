@@ -698,7 +698,7 @@ def resolve_target(args, root, slug):
 
 
 def command_local(args):
-    if args.prs:
+    if getattr(args, "prs", None):
         return command_local_batch(args)
     root = git("rev-parse", "--show-toplevel")
     slug = repo_slug(args.repo_slug)
