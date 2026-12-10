@@ -140,7 +140,7 @@ struct SettingsCardContainmentTests {
                 for pane in [SettingsPane.accounts, .menuBar] {
                     let state = "\(scenario.rawValue), \(pane.label), \(width) pt, \(scheme)"
                     let host = fixture.host(pane, width: width, scheme: scheme)
-                    await host.layout(settle: pane == .menuBar)
+                    await host.layoutForMatrix(waitForMeterWidth: pane == .menuBar)
                     try host.check(state)
                     host.checkSettingsEdges(state, trailingColumns: pane == .menuBar ? ["left", "resets"] : [])
                 }
@@ -216,12 +216,20 @@ struct SettingsCardContainmentTests {
             hosting.frame.size = size
         }
 
-        func layout(settle: Bool = true) async {
+        func layout() async {
             hosting.layoutSubtreeIfNeeded()
-            if settle {
-                try? await Task.sleep(for: .milliseconds(35))
-                hosting.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(35))
+            hosting.layoutSubtreeIfNeeded()
+        }
+
+        func layoutForMatrix(waitForMeterWidth: Bool) async {
+            hosting.layoutSubtreeIfNeeded()
+            guard waitForMeterWidth else { return }
+            // The meter table fits again after its first content-width report.
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
             }
+            hosting.layoutSubtreeIfNeeded()
         }
 
         func checkSettingsEdges(_ state: String, trailingColumns: Set<String>) {
