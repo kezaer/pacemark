@@ -877,24 +877,42 @@ def command_local_batch(args):
         return 1
 
     replaces_hosted = len(selected) == len(jobs)  # skipped jobs still count: they are reported too
+    blocked = []  # PRs a cancelled hosted check still blocks after cleanup
     if replaces_hosted:
         for number, head in heads:
             # Only this PR's own runs, and only now that the batch passed; then delete what was cancelled,
-            # plus this PR's runs an earlier batch cancelled but never cleaned up.
+            # plus this PR's runs an earlier batch cancelled (and recorded) but never cleaned up.
             try:
                 cancelled = cancel_hosted(slug, head, number, dry_run=args.dry_run)
-                if not args.dry_run:
-                    cancelled += [item for item in owned_cancelled_runs(slug, head, number) if item not in cancelled]
-                    if cancelled:
-                        clear_cancelled_hosted(slug, cancelled)
             except CIError as error:
                 say(f"  could not replace the hosted runs of #{number}: {str(error)[-120:]}")
+                continue
+            if args.dry_run:
+                continue
+            try:
+                cancelled += [item for item in owned_cancelled_runs(slug, head, number) if item not in cancelled]
+            except CIError as error:  # still clean up the cancels GitHub already accepted
+                say(f"  could not look for earlier cancelled hosted runs of #{number}: {str(error)[-120:]}")
+            if not cancelled:
+                continue
+            blocking = []
+            try:
+                clear_cancelled_hosted(slug, cancelled, blocking=blocking)
+            except CIError as error:
+                say(f"  could not clear the cancelled hosted runs of #{number}: {str(error)[-120:]}")
+                blocking = blocking or [ident for ident, _ in cancelled]
+            if blocking:
+                blocked.append(number)
     # The cleanup waits for runs to settle, so check again right before posting.
     if not args.dry_run and not batch_still_tested(slug, heads, base_ref, base, "after the hosted cleanup"):
         return 1
     for number, head in heads:
         for context, state, description in statuses:
             post_status(slug, head, context, state, description, dry_run=args.dry_run)
+    if blocked:
+        say("\nWARNING: statuses posted, but a cancelled hosted check still blocks " + ", ".join(f"#{n}" for n in blocked)
+            + " (see the runs kept above). Rerun or delete that run, then merge the batch.")
+        return 1
     say(f"\n{'DRY RUN: would post statuses' if args.dry_run else 'PASSED: statuses posted'} on "
         + ", ".join(f"#{n} {short(h)}" for n, h in heads))
     say("These PRs passed together, not one by one. Merge the whole batch, in order: "

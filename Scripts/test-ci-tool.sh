@@ -428,7 +428,7 @@ class Batch(unittest.TestCase):
         self.assertEqual(seen[0][-4:], ["--rev", "m" * 40, "--base", "b" * 40])
         self.assertNotIn("--base", seen[1])
 
-    def run_batch(self, job, outcome, prs=None, prs_after_cleanup=None):
+    def run_batch(self, job, outcome, prs=None, prs_after_cleanup=None, owned=None, clear=None):
         """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted and status calls).
 
         `prs` overrides what GitHub reports for a PR once the batch passed; `prs_after_cleanup`
@@ -465,8 +465,8 @@ class Batch(unittest.TestCase):
             mock.patch.object(ci, "wait_for_jobs", lambda ids, t: {i: {"state": "passed"} for i in ids}),
             mock.patch.object(ci, "summarize_job", lambda *a: (outcome, "local", 1, None)),
             mock.patch.object(ci, "cancel_hosted", lambda slug, head, number, **k: events.append(f"cancel:{head[0]}") or [(5, 1)]),
-            mock.patch.object(ci, "owned_cancelled_runs", lambda *a: []),
-            mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
+            mock.patch.object(ci, "owned_cancelled_runs", owned or (lambda *a: [])),
+            mock.patch.object(ci, "clear_cancelled_hosted", clear or (lambda *a, **k: events.append("clear") or 1)),
             mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{sha[0]}:{ctx}")),
             mock.patch.object(ci, "api", api),
             mock.patch.object(ci.time, "sleep", lambda _: None),
@@ -500,6 +500,24 @@ class Batch(unittest.TestCase):
     def test_auto_merge_on_any_pr_posts_nothing(self):
         auto = {"state": "open", "head": {"sha": "c" * 40}, "base": {"ref": "main"}, "auto_merge": {"merge_method": "merge"}}
         self.assertEqual(self.run_batch(None, "success", prs={2: auto}), (1, []))
+
+    def test_a_failed_lookup_of_earlier_cancels_still_clears_what_was_cancelled(self):
+        cleared = []
+
+        def owned(*a):
+            raise ci.CIError("HTTP 502")
+
+        code, events = self.run_batch(None, "success", owned=owned, clear=lambda slug, runs, **k: cleared.append(runs) or 1)
+        self.assertEqual((code, cleared), (0, [[(5, 1)], [(5, 1)]]))
+
+    def test_a_cancelled_check_left_after_cleanup_fails_the_batch(self):
+        def clear(slug, runs, blocking=None, **k):
+            blocking.append(runs[0][0])
+            return 0
+
+        code, events = self.run_batch(None, "success", clear=clear)
+        self.assertEqual(code, 1)
+        self.assertEqual(len([e for e in events if e.startswith("success")]), 6, "statuses still posted")
 
     def test_a_change_during_the_hosted_cleanup_posts_nothing(self):
         moved = {"state": "open", "head": {"sha": "d" * 40}, "base": {"ref": "main"}, "auto_merge": None}
