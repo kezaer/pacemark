@@ -7,6 +7,10 @@ on:
         description: Published tag to promote
         type: string
         required: true
+      appcast_sha256:
+        description: SHA-256 of the appcast verified on the Mac
+        type: string
+        required: true
       verified_locally:
         description: A Mac passed Scripts/release.sh promote for this published tag
         type: boolean
@@ -30,9 +34,12 @@ jobs:
         env:
           TAG: ${{ inputs.promote_tag }}
           VERIFIED_LOCALLY: ${{ inputs.verified_locally }}
+          APPCAST_SHA256: ${{ inputs.appcast_sha256 }}
         run: |
           [[ "$VERIFIED_LOCALLY" == true ]] || { echo 'Verify on a Mac before dispatching'; exit 1; }
+          [[ "$APPCAST_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo 'Expected a SHA-256 digest'; exit 1; }
           PACEMARK_PROMOTE_VERIFIED_LOCALLY=1 Scripts/release.sh promote "$TAG"
+          printf '%s  dist/pages/appcast.xml\n' "$APPCAST_SHA256" | sha256sum -c -
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
           path: dist/pages

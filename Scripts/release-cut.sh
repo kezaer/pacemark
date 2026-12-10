@@ -232,8 +232,11 @@ preflight() {
     bar=$(command -v enclosure-bar || echo /Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar)
     "$bar" ctl status | jq -e '.permissions.accessibility == true and .active_session == null' >/dev/null \
       || die "Enclosure Bar needs Accessibility and an idle session"
-    "$bar" ctl --help | jq -e 'any(.commands[]; .name == "click_item" and .inputSchema.properties.bundle_id != null)' >/dev/null \
+    response=$("$bar" ctl --help)
+    jq -e 'any(.commands[]; .name == "click_item" and .inputSchema.properties.bundle_id != null)' <<<"$response" >/dev/null \
       || die "Enclosure Bar is missing click_item by bundle ID"
+    jq -e 'any(.commands[]; .name == "end_test_session" and .inputSchema.properties.session_id != null)' <<<"$response" >/dev/null \
+      || die "Enclosure Bar is missing session-ID cleanup"
   fi
   echo "Pacemark $version ($(cat "$work/plan/build")) at $sha"
   if ! $published; then in_checkout Scripts/release.sh preflight "$tag"; fi
@@ -269,13 +272,15 @@ feed_matches() {
 }
 
 deploy_feed() {
-  local workflow_run dispatch status
+  local workflow_run dispatch status appcast_sha
   if feed_matches; then echo "Appcast already serves $tag"; return; fi
   workflow_run=$(gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
     --json databaseId,displayTitle,status,conclusion \
     --jq "map(select(.displayTitle == \"Promote $tag\" and (.status != \"completed\" or .conclusion == \"success\"))) | .[0].databaseId // empty")
   if [[ -z $workflow_run ]]; then
-    dispatch=$(gh workflow run release.yml -R "$repo" --ref main -f promote_tag="$tag" -f verified_locally=true)
+    appcast_sha=$(shasum -a 256 "$checkout/dist/pages/appcast.xml" | awk '{print $1}')
+    dispatch=$(gh workflow run release.yml -R "$repo" --ref main -f promote_tag="$tag" \
+      -f verified_locally=true -f appcast_sha256="$appcast_sha")
     if [[ $dispatch =~ /actions/runs/([0-9]+) ]]; then workflow_run=${BASH_REMATCH[1]}; fi
     for attempt in {1..12}; do
       [[ -z $workflow_run ]] || break
@@ -306,7 +311,7 @@ verify_installed() {
   [[ -d $app && $(plutil -extract CFBundleShortVersionString raw "$info") == "$version" &&
     $(plutil -extract CFBundleVersion raw "$info") == "$build" ]] || return 1
   codesign --verify --deep --strict \
-    -R 'anchor apple generic and identifier "com.kezaer.pacemark" and certificate leaf[subject.OU] = "46DQYGR8QP"' "$app" || return 1
+    -R '=anchor apple generic and identifier "com.kezaer.pacemark" and certificate leaf[subject.OU] = "46DQYGR8QP"' "$app" || return 1
   xcrun stapler validate "$app" || return 1
   assessment=$(spctl -a -t exec -vv "$app" 2>&1) || { echo "$assessment" >&2; return 1; }
   grep -Fx 'source=Notarized Developer ID' <<<"$assessment"

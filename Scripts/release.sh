@@ -69,6 +69,7 @@ use_openssl
 
 preflight() {
   require_tools codesign security xcrun xcodebuild xcodegen jq ditto hdiutil lipo plutil spctl curl shasum
+  xcodebuild -version | grep -E '^Xcode 27(\.|$)' || die "Select Xcode 27"
   source Scripts/codesign-identity.sh
   local identity proof
   identity=$(pacemark_newest_identity_sha "$display")
