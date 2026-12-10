@@ -65,6 +65,11 @@ elif [[ $action != preflight ]]; then
   require_origin
   git merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD || die "Tag is outside the default branch"
 fi
+if [[ $action != preflight ]] && ! $candidate; then
+  tagged_build=$(release_tag_build)
+  [[ -z $requested_build || $requested_build == "$tagged_build" ]] || die "Requested build differs from $tag"
+  requested_build=$tagged_build
+fi
 use_openssl
 
 preflight() {
@@ -306,7 +311,7 @@ fetch_public() {
 }
 
 publish() {
-  local remote asset manifest build
+  local remote asset manifest build state size details local_size
   manifest=$(gh release view "$tag" -R "$repo" --json isDraft,assets) || manifest=''
   if [[ -n $manifest ]] && jq -e '.isDraft == false' <<<"$manifest" >/dev/null; then
     echo "$tag is already published"
@@ -328,7 +333,16 @@ publish() {
   fi
   remote=$(mktemp -d "$work/assets.XXXXXX")
   for asset in "$name" "$name.sha256" appcast.xml; do
-    if ! jq -e --arg asset "$asset" 'any(.assets[]; .name == $asset)' <<<"$manifest" >/dev/null; then
+    details=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | [.state, .size] | @tsv' <<<"$manifest")
+    if [[ -n $details ]]; then
+      read -r state size <<<"$details"
+      local_size=$(wc -c < "$out/$asset")
+      if [[ $state == starter || $size -ne $local_size ]]; then
+        gh release delete-asset "$tag" "$asset" -R "$repo" --yes
+        details=''
+      fi
+    fi
+    if [[ -z $details ]]; then
       gh release upload "$tag" -R "$repo" "$out/$asset"
     fi
     gh release download "$tag" -R "$repo" -p "$asset" -D "$remote"
@@ -352,6 +366,16 @@ promote() {
   if [[ -n $requested_build ]]; then
     [[ $(python3 -I Scripts/release-metadata.py build "$remote/appcast.xml") == "$requested_build" ]] \
       || die "Published appcast uses a different build"
+  fi
+  if [[ ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]]; then
+    local asset_sha asset_size
+    asset_sha="sha256:$(shasum -a 256 "$remote/$name" | cut -d' ' -f1)"
+    asset_size=$(wc -c < "$remote/$name")
+    gh api "repos/$repo/releases/tags/$tag" | jq -e \
+      --arg name "$name" --arg digest "$asset_sha" --argjson size "$((asset_size))" '
+      .draft == false and any(.assets[]; .name == $name and .state == "uploaded"
+        and .digest == $digest and .size == $size)
+    ' >/dev/null || die "Published DMG asset does not match the verified digest and size"
   fi
   check_build "$remote"
   mkdir -p dist/pages

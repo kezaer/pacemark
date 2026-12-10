@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 source Scripts/release-common.sh
 
-version= notes= candidate=false install=true
+version= notes= candidate=false install=true supersede=false
 while (($#)); do
   case "$1" in
     --notes)
@@ -15,23 +15,28 @@ while (($#)); do
       shift 2 ;;
     --candidate) candidate=true; shift ;;
     --no-install) install=false; shift ;;
-    -h|--help) echo 'Usage: Scripts/release-cut.sh X.Y.Z [--notes FILE] [--candidate] [--no-install]'; exit 0 ;;
+    --supersede) supersede=true; shift ;;
+    -h|--help) echo 'Usage: Scripts/release-cut.sh X.Y.Z [--notes FILE] [--candidate] [--no-install] [--supersede]'; exit 0 ;;
     -*) die "Unknown option $1" ;;
     *) [[ -z $version ]] || die "Unexpected argument $1"; version=$1; shift ;;
   esac
 done
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "Expected X.Y.Z (see --help)"
+if $candidate && $supersede; then die "--supersede is for production releases"; fi
 tag=v$version
 require_tools python3 git gh jq curl caffeinate
 require_origin
 
-# One cut per clone, including linked worktrees. A crashed process releases the advisory lock.
+# One cut on the signing Mac, including independent clones.
 if [[ ${PACEMARK_CUT_LOCKED:-} != "$root" || ! -e /dev/fd/8 ]]; then
-  exec python3 - "$root/Scripts/release-cut.sh" "$version" "$notes" "$candidate" "$install" <<'PY'
-import fcntl, os, subprocess, sys
-script, version, notes, candidate, install = sys.argv[1:]
-git_dir = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()
-fd = os.open(os.path.join(git_dir, "pacemark-release.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+  exec python3 - "$root/Scripts/release-cut.sh" "$version" "$notes" "$candidate" "$install" "$supersede" <<'PY'
+import fcntl, os, sys
+from pathlib import Path
+
+script, version, notes, candidate, install, supersede = sys.argv[1:]
+cache = Path.home() / "Library/Caches/pacemark-release"
+cache.mkdir(parents=True, exist_ok=True)
+fd = os.open(cache / "lock", os.O_CREAT | os.O_RDWR, 0o600)
 try:
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
@@ -48,6 +53,8 @@ if candidate == "true":
     args += ["--candidate"]
 if install == "false":
     args += ["--no-install"]
+if supersede == "true":
+    args += ["--supersede"]
 os.environ["PACEMARK_CUT_LOCKED"] = os.path.dirname(os.path.dirname(script))
 os.execv(script, args)
 PY
@@ -165,7 +172,7 @@ print("\n".join(lines) or "- No merged pull requests since the previous release.
 }
 
 preflight() {
-  local sha build remote local_tag response bar pending previous published main
+  local sha build remote local_tag response bar previous published main plan
   gh auth status >/dev/null 2>&1 || die "Sign in to GitHub with gh auth login"
   remote=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
   local_tag=$(git show-ref --verify --hash "refs/tags/$tag" 2>/dev/null || true)
@@ -181,8 +188,7 @@ preflight() {
     git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
     main=$(git rev-parse origin/main)
     if [[ -d $work/plan && -z $remote && -z $local_tag && $(cat "$work/plan/sha") != "$main" ]]; then
-      echo "Main advanced before tagging; planning against $main"
-      mv "$work/plan" "$run/stale-plan"
+      mv "$work/plan" "$run/untagged-plan"
     fi
     if [[ -d $work/plan ]]; then
       sha=$(cat "$work/plan/sha")
@@ -190,13 +196,10 @@ preflight() {
     else
       sha=$main
     fi
-    response=$(gh api "repos/$repo/commits/$sha/status")
-    pending=$(jq -r '
-      ["swift build + swift test", "Mac app tests", "QA display and rendered layout"][] as $name
-      | ([.statuses[] | select(.context == $name)][0].state // "missing") as $state
-      | select($state != "success") | "\($name): \($state)"
-    ' <<<"$response")
-    [[ -z $pending ]] || die "Required checks for $sha are not green: $pending"
+    gh api "repos/$repo/rulesets/29174943" > "$run/ruleset.json"
+    gh api "repos/$repo/commits/$sha/status" --paginate --slurp > "$run/statuses.json"
+    gh api "repos/$repo/commits/$sha/check-runs?per_page=100&filter=all" --paginate --slurp > "$run/checks.json"
+    python3 -I -B Scripts/release-metadata.py checks "$run/ruleset.json" "$run/statuses.json" "$run/checks.json"
     if [[ -n $remote ]]; then
       [[ $(awk '/\^\{\}$/ {print $1}' <<<"$remote") == "$sha" ]] || die "Remote $tag differs from the saved release commit"
     fi
@@ -217,23 +220,45 @@ preflight() {
     fi
     [[ -f $checkout/Scripts/release-metadata.py ]] || die "Green main predates build-time release versioning"
   fi
-  if [[ ! -d $work/plan ]]; then
+  if [[ ! -d $work/plan ]] || { ! $candidate && [[ -z $remote ]]; }; then
     read_feed "$run/live.xml"
     build=$(next_build "$run/live.xml")
-    if ! $candidate && [[ -f $run/live.xml ]]; then
-      previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
-      python3 -I Scripts/release-metadata.py newer-version "${previous#v}" "$version"
-      response=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
-      [[ $response == "$previous" ]] || die "GitHub latest is $response while the feed is $previous. Finish promotion before cutting $tag."
+    if ! $candidate; then
+      git fetch --quiet --tags origin
+      gh api "repos/$repo/releases?per_page=100" --paginate --slurp > "$run/releases.json"
+      response=$(python3 -I Scripts/release-metadata.py highest-build "$repo" "$run/releases.json" "$tag")
+      if (( response >= build )); then build=$((response + 1)); fi
+      if [[ -n $local_tag ]]; then
+        [[ $(cat "$work/plan/build") == "$build" ]] \
+          || die "Unpushed $tag reserves a stale build. Remove that local tag and rerun."
+      fi
+      if [[ -f $run/live.xml ]]; then
+        previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
+        python3 -I Scripts/release-metadata.py newer-version "${previous#v}" "$version"
+        response=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+        if [[ $response != "$previous" ]]; then
+          $supersede || die "GitHub latest is $response while the feed is $previous. Finish promotion or use --supersede with a higher version."
+          python3 -I Scripts/release-metadata.py newer-version "${previous#v}" "${response#v}"
+          python3 -I Scripts/release-metadata.py newer-version "${response#v}" "$version"
+        fi
+      fi
     fi
+  fi
+  if [[ ! -d $work/plan ]]; then
     plan=$(mktemp -d "$work/plan.XXXXXX")
     printf '%s\n' "$sha" > "$plan/sha"
     printf '%s\n' "$build" > "$plan/build"
     new_notes "$plan/notes.md"
     [[ -s $plan/notes.md ]] || die "Release notes are empty"
     mv "$plan" "$work/plan"
-  elif [[ -n $notes ]]; then
-    cmp "$notes" "$work/plan/notes.md" || die "--notes differs from the saved release notes"
+  else
+    if [[ -n $notes ]]; then
+      cmp "$notes" "$work/plan/notes.md" || die "--notes differs from the saved release notes"
+    fi
+    if ! $candidate && [[ -z $remote && -z $local_tag ]]; then
+      printf '%s\n' "$build" > "$work/plan/build.tmp"
+      mv "$work/plan/build.tmp" "$work/plan/build"
+    fi
   fi
   if ! $candidate && ! $published; then
     [[ $(stat -f '%Su' /dev/console) == "$(id -un)" ]] || die "Live smoke needs the logged-in macOS console session"
@@ -241,8 +266,6 @@ preflight() {
     "$bar" ctl status | jq -e '.permissions.accessibility == true and .active_session == null' >/dev/null \
       || die "Enclosure Bar needs Accessibility and an idle session"
     response=$("$bar" ctl --help)
-    jq -e 'any(.commands[]; .name == "click_item" and .inputSchema.properties.bundle_id != null)' <<<"$response" >/dev/null \
-      || die "Enclosure Bar is missing click_item by bundle ID"
     jq -e 'any(.commands[]; .name == "end_test_session" and .inputSchema.properties.session_id != null)' <<<"$response" >/dev/null \
       || die "Enclosure Bar is missing session-ID cleanup"
   fi
@@ -259,11 +282,12 @@ push_tag() {
     else
       [[ $(git ls-remote --heads origin refs/heads/main | cut -f1) == "$sha" ]] \
         || die "Main advanced during preflight. Rerun to plan from the new tip."
-      git tag --annotate --no-sign "$tag" "$sha" -m "Pacemark $version"
+      git tag --annotate --no-sign "$tag" "$sha" -m "Pacemark $version" -m "Build: $build"
     fi
   fi
   [[ $(git cat-file -t "refs/tags/$tag") == tag && $(git rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] \
     || die "Tag $tag is not the annotated release commit"
+  [[ $(release_tag_build) == "$build" ]] || die "Tag $tag build differs from the saved plan"
   if [[ -z $remote ]]; then git push origin "refs/tags/$tag"; else
     [[ $remote == "$(git rev-parse "refs/tags/$tag")" ]] || die "Tag differs from origin"
   fi

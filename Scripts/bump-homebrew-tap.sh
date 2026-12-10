@@ -35,15 +35,10 @@ sha=$(shasum -a 256 "$public/$name" | awk '{print $1}')
 candidate=$(mktemp)
 trap 'rm -f "$candidate"' EXIT
 sed -e "s/@VERSION@/$version/" -e "s/@SHA256@/$sha/" packaging/homebrew/pacemark.rb > "$candidate"
-[[ -z $(git_tap status --porcelain) ]] || die "Tap checkout has changes. Preserve them in a separate checkout and retry."
 cask=Casks/pacemark.rb
-for attempt in 1 2 3; do
-  if ! git_tap pull --rebase --quiet origin main; then
-    git_tap rebase --abort 2>/dev/null || true
-    die "Tap rebase failed, check $tap"
-  fi
-  if [[ -f $tap/$cask ]] && ! cmp -s "$candidate" "$tap/$cask"; then
-    old=$(sed -nE 's/^  version "([0-9.]+)"$/\1/p' "$tap/$cask")
+ensure_newer() {
+    local old
+    old=$(sed -nE 's/^  version "([0-9.]+)"$/\1/p' <<<"$1")
     python3 - "$old" "$version" <<'PY'
 import re, sys
 old, new = sys.argv[1:]
@@ -52,6 +47,26 @@ if not re.fullmatch(r"\d+\.\d+\.\d+", old):
 if tuple(map(int, old.split("."))) >= tuple(map(int, new.split("."))):
     sys.exit("Refusing to replace an equal or newer version of the Homebrew cask")
 PY
+}
+
+dirty=$(git_tap status --porcelain --untracked-files=all)
+if [[ -n $dirty ]]; then
+  case "$dirty" in
+    " M $cask"|"M  $cask"|"A  $cask"|"?? $cask") ;;
+    *) die "Tap checkout has unrelated edits. Preserve them in a separate checkout and retry." ;;
+  esac
+  cmp -s "$candidate" "$tap/$cask" || die "Dirty cask differs from the release candidate"
+  if old_cask=$(git_tap show "HEAD:$cask" 2>/dev/null); then ensure_newer "$old_cask"; fi
+  git_tap add "$cask"
+  git_tap commit -m "Update Pacemark to $version" -- "$cask"
+fi
+for attempt in 1 2 3; do
+  if ! git_tap pull --rebase --quiet origin main; then
+    git_tap rebase --abort 2>/dev/null || true
+    die "Tap rebase failed, check $tap"
+  fi
+  if [[ -f $tap/$cask ]] && ! cmp -s "$candidate" "$tap/$cask"; then
+    ensure_newer "$(cat "$tap/$cask")"
   fi
   if ! cmp -s "$candidate" "$tap/$cask"; then
     mkdir -p "$tap/Casks"

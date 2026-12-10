@@ -31,6 +31,14 @@ next_build() {
   echo "$((highest + 1))"
 }
 
+release_tag_build() {
+  local build
+  [[ $(git cat-file -t "refs/tags/$tag") == tag ]] || die "$tag must be annotated"
+  build=$(git for-each-ref --format='%(contents:trailers:key=Build,valueonly)' "refs/tags/$tag")
+  [[ $build =~ ^[1-9][0-9]*$ ]] || die "$tag needs one numeric Build trailer"
+  printf '%s\n' "$build"
+}
+
 require_origin() {
   case "$(git remote get-url origin)" in
     "https://github.com/$repo"|"https://github.com/$repo.git"|"git@github.com:$repo.git") ;;

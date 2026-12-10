@@ -1,9 +1,12 @@
 """Check Sparkle version ordering, notes, and promotion on both platforms."""
+import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 SCRIPT = Path(__file__).with_name("release-metadata.py")
@@ -50,6 +53,54 @@ class MetadataTests(unittest.TestCase):
     def test_version_cannot_regress_while_the_build_increases(self):
         self.metadata("newer-version", "1.9.1", "1.10.0")
         self.assertIn("must be newer", self.metadata("newer-version", "1.10.0", "1.9.1", check=False).stderr)
+
+    def test_required_jobs_follow_the_ruleset_and_use_the_latest_result(self):
+        rules, statuses, checks = (self.root / name for name in ("rules.json", "statuses.json", "checks.json"))
+        rules.write_text(json.dumps({"rules": [{"type": "required_status_checks", "parameters": {
+            "required_status_checks": [{"context": "compile"}, {"context": "mac"}],
+        }}]}))
+        completed = {"name": "compile", "status": "completed", "conclusion": "success",
+                     "started_at": "2026-12-11T00:00:00Z", "completed_at": "2026-12-11T00:01:00Z"}
+        checks.write_text(json.dumps([{"check_runs": [completed]}, {"check_runs": [{**completed, "name": "mac"}]}]))
+        statuses.write_text(json.dumps([{"statuses": []}]))
+        self.metadata("checks", rules, statuses, checks)
+        statuses.write_text(json.dumps([{"statuses": [{"context": "compile", "state": "failure",
+                                                       "updated_at": "2026-12-11T00:02:00Z"}]}]))
+        self.assertIn("compile: failure", self.metadata("checks", rules, statuses, checks, check=False).stderr)
+        statuses.write_text(json.dumps([{"statuses": [{"context": "compile", "state": "success",
+                                                       "updated_at": "2026-12-11T00:03:00Z"}]}]))
+        checks.write_text(json.dumps([{"check_runs": [{**completed, "name": "mac"}]}]))
+        self.metadata("checks", rules, statuses, checks)
+
+    def test_highest_build_counts_drafts_legacy_appcasts_and_reserved_tags(self):
+        inventory = self.root / "releases.json"
+        contents = [[{"tag_name": "v1.0.1", "draft": True, "assets": []}],
+                    [{"tag_name": "v1.0.0", "draft": False, "assets": [
+                        {"name": "appcast.xml", "state": "uploaded", "id": 42},
+                    ]}]]
+        inventory.write_text(json.dumps(contents))
+        appcast = self.root / "legacy.xml"
+        feed(appcast, 52, 48)
+        highest = runpy.run_path(str(SCRIPT))["highest_build"]
+
+        def git_and_gh(argv, **kwargs):
+            if argv[0] == "git":
+                return "v1.0.1\ttag\t53\nv1.0.2\ttag\t54\nv1.0.3\ttag\t55\n"
+            self.assertTrue(argv[-1].endswith("/assets/42"))
+            return appcast.read_bytes()
+
+        with patch.object(subprocess, "check_output", side_effect=git_and_gh):
+            self.assertEqual(highest("fixture/repo", inventory, "v1.0.3"), 54)
+            self.assertEqual(highest("fixture/repo", inventory, "v1.0.2"), 55)
+            contents[0][0]["assets"] = contents[1][0]["assets"]
+            inventory.write_text(json.dumps(contents))
+            feed(appcast, 57)
+            self.assertEqual(highest("fixture/repo", inventory, "v1.0.3"), 57)
+            contents[0][0]["assets"] = []
+            contents[0][0]["tag_name"] = "v1.0.9"
+            inventory.write_text(json.dumps(contents))
+            with self.assertRaisesRegex(ValueError, "v1.0.9 has no build"):
+                highest("fixture/repo", inventory, "v1.0.3")
 
     def test_inline_notes_are_escaped_and_preserve_enclosure_metadata(self):
         notes, new = self.root / "notes.md", self.root / "new.xml"

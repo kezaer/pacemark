@@ -33,6 +33,7 @@ jobs:
       - name: Verify published assets and prepare the appcast
         env:
           TAG: ${{ inputs.promote_tag }}
+          GH_TOKEN: ${{ github.token }}
           VERIFIED_LOCALLY: ${{ inputs.verified_locally }}
           APPCAST_SHA256: ${{ inputs.appcast_sha256 }}
         run: |

@@ -174,6 +174,8 @@ A regular launch uses the live account roster. Demo launches use named fixtures 
 
 Each virtual-window QA run owns its display. Poses relaunch the fixture on the connected display. The runner switches scale in place when WindowServer supports it, with at most one connection per scale otherwise. At run exit it stops the fixture and releases the display.
 
+The release smoke verifies launch and native menu bar visibility. It verifies the popover opens and closes when Enclosure Bar offers a click by bundle ID and records a skip when that command is unavailable.
+
 See [DemoFixtureTests](Tests/PacemarkCoreTests/DemoFixtureTests.swift), [DemoCaptureTests](Tests/PacemarkCoreTests/DemoCaptureTests.swift), [RealShapeFixtureTests](Tests/PacemarkCoreTests/RealShapeFixtureTests.swift) and [DemoLaunchTokenTests](Tests/PacemarkAppTests/DemoLaunchTokenTests.swift). [P1, P3–P4](PRODUCT.md#the-user-is-the-only-author), [P15–P16](PRODUCT.md#freshness-and-trust).
 
 ## Import from the previous app
