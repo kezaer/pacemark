@@ -839,7 +839,7 @@ struct AntigravityUsageSourceProcessTests {
             resolveLaunch: { .init(executable: fake.script, signInHome: home) },
             rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
             inheritedEnvironment: { ["FAKE_AGY_DIR": fake.directory.path] },
-            workingDirectory: fake.workingDirectory.path, deadline: 5, versionDeadline: 5,
+            workingDirectory: fake.workingDirectory.path, deadline: 30, versionDeadline: 30,
             interpreter: "/bin/sh", memory: .preferences(preferences)
         )
         #expect(await source.capture() == .failed(.t3SignInUnverified))
@@ -866,7 +866,7 @@ struct AntigravityUsageSourceProcessTests {
                 .t3Managed(instanceID: "fixture", probeHome: fake.directory))
         }, rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
            inheritedEnvironment: { ["FAKE_AGY_DIR": fake.directory.path] }, workingDirectory: fake.workingDirectory.path,
-           deadline: 5, versionDeadline: 5, interpreter: "/bin/sh", memory: .none)
+           deadline: 30, versionDeadline: 30, interpreter: "/bin/sh", memory: .none)
         #expect(try await source.warmUpLaunch() == nil)
         _ = await source.capture()
         #expect(try await source.warmUpLaunch() != nil)

@@ -80,6 +80,14 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
     /// `printRetryTimeout` before the PTY fallback (see `runPrintUsage`).
     public let printTimeout: TimeInterval
     public let printRetryTimeout: TimeInterval
+    private let timing: CaptureTiming
+
+    struct CaptureTiming: Sendable {
+        var version: TimeInterval = 5
+        var bootQuiet: TimeInterval = 2.5
+        var panelQuiet: TimeInterval = 4
+        var printStartup: TimeInterval? = nil
+    }
 
     public init(
         locator: any CLIExecutableLocating = CLIExecutableLocator.claude(),
@@ -90,6 +98,17 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         printTimeout: TimeInterval = 20,
         printRetryTimeout: TimeInterval = 40
     ) {
+        self.init(locator: locator, workingDirectory: workingDirectory, environmentOverrides: environmentOverrides,
+                  bootTimeout: bootTimeout, panelTimeout: panelTimeout, printTimeout: printTimeout,
+                  printRetryTimeout: printRetryTimeout, timing: CaptureTiming())
+    }
+
+    init(
+        locator: any CLIExecutableLocating, workingDirectory: String,
+        environmentOverrides: [String: String] = [:], bootTimeout: TimeInterval = 30,
+        panelTimeout: TimeInterval = 26, printTimeout: TimeInterval = 20,
+        printRetryTimeout: TimeInterval = 40, timing: CaptureTiming
+    ) {
         self.locator = locator
         self.workingDirectory = workingDirectory
         self.environmentOverrides = environmentOverrides
@@ -97,6 +116,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         self.panelTimeout = panelTimeout
         self.printTimeout = printTimeout
         self.printRetryTimeout = printRetryTimeout
+        self.timing = timing
     }
 
     public func capturePanel() async -> ClaudePanelResult {
@@ -149,7 +169,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
                     workingDirectory: workingDirectory,
                     environmentOverrides: environmentOverrides,
                     deadline: printTimeout,
-                    retryDeadline: printRetryTimeout
+                    retryDeadline: printRetryTimeout,
+                    timing: timing
                 )
                 if let output = print.versionOutput, let (major, minor, patch) = Self.parsedVersion(output) {
                     trace.cliVersion = "v\(major).\(minor).\(patch)"
@@ -180,7 +201,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
                     workingDirectory: workingDirectory,
                     environmentOverrides: environmentOverrides,
                     boot: bootTimeout,
-                    panel: panelTimeout
+                    panel: panelTimeout,
+                    timing: timing
                 )
                 trace.ptyBoot = boot.stage
                 trace.ptyBootFingerprint = boot.fingerprint
@@ -342,14 +364,15 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         workingDirectory: String,
         environmentOverrides: [String: String],
         deadline: TimeInterval,
-        retryDeadline: TimeInterval
+        retryDeadline: TimeInterval,
+        timing: CaptureTiming
     ) -> PrintAttempt {
         let versionText: String
         switch runForOutput(
             claudePath: claudePath,
             arguments: ["--version"],
             environmentOverrides: environmentOverrides,
-            deadline: 5
+            deadline: timing.version
         ) {
         case .launchNotFound: return PrintAttempt(result: .launchNotFound, stage: .launchFailed)
         case .failed, .timedOut: return PrintAttempt(result: .unavailable, stage: .versionUnavailable)
@@ -365,7 +388,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             claudePath: claudePath,
             workingDirectory: workingDirectory,
             environmentOverrides: environmentOverrides,
-            deadline: deadline
+            deadline: deadline,
+            startup: timing.printStartup
         )
         var attempt = PrintAttempt(result: first.result, stage: first.stage, versionOutput: versionText)
         guard first.stage == .timedOut else { return attempt }
@@ -373,7 +397,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             claudePath: claudePath,
             workingDirectory: workingDirectory,
             environmentOverrides: environmentOverrides,
-            deadline: retryDeadline
+            deadline: retryDeadline,
+            startup: timing.printStartup
         )
         attempt.result = retry.result
         attempt.retryStage = retry.stage
@@ -384,7 +409,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         claudePath: String,
         workingDirectory: String,
         environmentOverrides: [String: String],
-        deadline: TimeInterval
+        deadline: TimeInterval,
+        startup: TimeInterval?
     ) -> (result: PrintUsageResult, stage: ClaudePrintStage) {
         let data: Data
         switch runForOutput(
@@ -392,7 +418,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
             arguments: printUsageArguments,
             environmentOverrides: environmentOverrides,
             workingDirectory: workingDirectory,
-            deadline: deadline
+            deadline: deadline,
+            startup: startup
         ) {
         case .launchNotFound: return (.launchNotFound, .launchFailed)
         case .failed: return (.unavailable, .launchFailed)
@@ -426,7 +453,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         arguments: [String],
         environmentOverrides: [String: String],
         workingDirectory: String? = nil,
-        deadline seconds: TimeInterval
+        deadline seconds: TimeInterval,
+        startup: TimeInterval? = nil
     ) -> ProcessOutputResult {
         let cwd = workingDirectory ?? FileManager.default.currentDirectoryPath
         let environment = environment(
@@ -444,7 +472,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
                 ? .launchNotFound : .failed
         }
         defer { process.terminate() }
-        let output = process.collectOutput(within: seconds)
+        let output = process.collectOutput(within: seconds, firstOutputTimeout: startup)
         return output.timedOut ? .timedOut(partial: output.data) : .data(output.data)
     }
 
@@ -454,7 +482,8 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         workingDirectory: String,
         environmentOverrides: [String: String],
         boot: TimeInterval,
-        panel: TimeInterval
+        panel: TimeInterval,
+        timing: CaptureTiming
     ) -> (ExecutableCaptureResult, BootOutcome) {
         var master: Int32 = -1
         var slave: Int32 = -1
@@ -530,7 +559,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         }
 
         var bootBuffer = Data()
-        drain(master: master, maxSeconds: boot, quiet: 2.5, into: &bootBuffer)
+        drain(master: master, maxSeconds: boot, quiet: timing.bootQuiet, into: &bootBuffer)
         let bootText = ANSI.strip(String(decoding: bootBuffer, as: UTF8.self))
         switch classifyBootText(bootText) {
         case .ready:
@@ -562,7 +591,7 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         // before the sub-limit line rendered — the parser needs the clean line, so Fable
         // went missing until the next poll. 4s bridges that settle pause.
         var panelBuffer = Data()
-        drain(master: master, maxSeconds: panel, quiet: 4.0, into: &panelBuffer)
+        drain(master: master, maxSeconds: panel, quiet: timing.panelQuiet, into: &panelBuffer)
 
         let captured = ANSI.strip(String(decoding: panelBuffer, as: UTF8.self))
         if isSignedOutOutput(captured) {

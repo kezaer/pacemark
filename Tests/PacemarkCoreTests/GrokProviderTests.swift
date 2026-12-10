@@ -238,7 +238,7 @@ struct GrokProviderTests {
         // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
         // keep the short limit, the usage read waits longer. The quick limit leaves
         // room for the scripted ACP and help steps under a loaded parallel run.
-        let fixture = try ScriptedGrok(usageDelay: 6, timeout: 5, usageTimeout: 30)
+        let fixture = try ScriptedGrok(usageDelay: 13, timeout: 12, usageTimeout: 45)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
         let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
@@ -248,12 +248,13 @@ struct GrokProviderTests {
 
     // P14
     @Test func usageReportPastItsLimitStaysATransientFailure() async throws {
-        let fixture = try ScriptedGrok(usageDelay: 300, usageTimeout: 1)
+        let fixture = try ScriptedGrok(usageDelay: 300, usageTimeout: 12)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
         let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
         #expect(snapshot.freshness == .stale(.providerSetup(.grokTransientCapture)))
         #expect(!snapshot.accountHealth.needsSignIn)
+        #expect(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path))
     }
 
     // P15

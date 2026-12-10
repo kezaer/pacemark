@@ -438,7 +438,15 @@ struct ClaudeProviderTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let replacement = directory.appendingPathComponent("claude")
-        try Data("#!/bin/zsh\nprint 'Select login method'\n".utf8).write(to: replacement)
+        try Data("""
+        #!/bin/zsh
+        if [[ "$1" == "--version" ]]; then
+          print '2.1.216 (Claude Code)'
+          exit 0
+        fi
+        print 'Select login method'
+        read -r input
+        """.utf8).write(to: replacement)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: replacement.path)
 
         let missing = directory.appendingPathComponent("moved-claude").path
@@ -457,7 +465,7 @@ struct ClaudeProviderTests {
         )
         let result = await ClaudeUsageCLIProbe(
             locator: locator,
-            workingDirectory: directory.path
+            workingDirectory: directory.path, timing: .processFixture
         ).capturePanel()
 
         #expect(result == .loginRequired)
@@ -494,7 +502,7 @@ struct ClaudeProviderTests {
             overrides["CLAUDE_CONFIG_DIR"] = home
             let result = await ClaudeUsageCLIProbe(
                 locator: locator, workingDirectory: directory.path,
-                environmentOverrides: overrides
+                environmentOverrides: overrides, printTimeout: 45, timing: .processFixture
             ).capturePanel()
             guard case .panel(let text, let hint) = result else {
                 Issue.record("expected direct usage report"); continue
@@ -531,7 +539,7 @@ struct ClaudeProviderTests {
           exit 0
         fi
         print -r -- "$PACEMARK_FIXTURE_BOOT"
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print -r -- "$captured" > "$PACEMARK_FIXTURE_INPUT"
         fi
         """.write(to: executable, atomically: true, encoding: .utf8)
@@ -544,7 +552,7 @@ struct ClaudeProviderTests {
         let result = await ClaudeUsageCLIProbe(
             locator: locator, workingDirectory: directory.path,
             environmentOverrides: ["PACEMARK_FIXTURE_BOOT": boot, "PACEMARK_FIXTURE_INPUT": input.path],
-            bootTimeout: 4, panelTimeout: 4
+            timing: .processFixture
         ).capturePanel()
         #expect(result == expected)
         let received = (try? String(contentsOf: input, encoding: .utf8)) ?? ""
@@ -576,7 +584,7 @@ struct ClaudeProviderTests {
         let result = await ClaudeUsageCLIProbe(
             locator: locator, workingDirectory: directory.path,
             environmentOverrides: ["PACEMARK_FIXTURE_TRACE": trace.path],
-            bootTimeout: 1, panelTimeout: 1
+            timing: .processFixture
         ).capturePanel()
         #expect(result == .loginRequired)
         let commands = try String(contentsOf: trace, encoding: .utf8)

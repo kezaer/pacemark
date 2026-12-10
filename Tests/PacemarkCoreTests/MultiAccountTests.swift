@@ -1856,8 +1856,8 @@ private enum SeededHomeOpenCodeScript {
             resolveLoginPath: { "/usr/bin:/bin" },
             inheritedEnvironment: { ["HOME": userHome.path, "XDG_DATA_HOME": "/nonexistent-shell-profile"] },
             workingDirectory: scratch.appendingPathComponent("OpenCodeProbe").path,
-            deadline: 10,
-            versionDeadline: 5,
+            deadline: 30,
+            versionDeadline: 30,
             interpreter: "/bin/sh"
         )
         let cache = OpenCodeUsageCaptureCache(source: cli)

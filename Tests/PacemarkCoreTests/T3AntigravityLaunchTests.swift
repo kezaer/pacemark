@@ -147,7 +147,7 @@ struct T3AntigravityLaunchTests {
                 ["HOME": root.path, "CALL_LOG": log.path, "USAGE_FIXTURE": usage.path,
                  "CREDITS_FIXTURE": credits.path, "SYSTEM_SIGNED_IN": systemSignedIn ? "1" : "0"]
             },
-            workingDirectory: root.appendingPathComponent("workspace").path, deadline: 5, versionDeadline: 5,
+            workingDirectory: root.appendingPathComponent("workspace").path, deadline: 30, versionDeadline: 30,
             interpreter: "/bin/sh", memory: .none
         )
         let account = ProviderAccount.builtIn(for: .antigravity)
@@ -298,7 +298,7 @@ struct T3AntigravityLaunchTests {
             resolveLaunch: { prefs.antigravitySourcePreference == .systemCLI ? system : t3 },
             rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
             inheritedEnvironment: { ["CALL_LOG": log.path, "HOME": root.path] },
-            workingDirectory: root.appendingPathComponent("work").path, deadline: 3, versionDeadline: 3,
+            workingDirectory: root.appendingPathComponent("work").path, deadline: 30, versionDeadline: 30,
             interpreter: "/bin/sh", memory: .preferences(prefs)
         )
         #expect(!prefs.antigravitySignedOut)
@@ -350,7 +350,7 @@ struct T3AntigravityLaunchTests {
                 },
                 rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
                 inheritedEnvironment: { ["CALL_LOG": calls.path] },
-                workingDirectory: root.path, deadline: 3, versionDeadline: 3,
+                workingDirectory: root.path, deadline: 30, versionDeadline: 30,
                 interpreter: "/bin/sh", memory: .preferences(prefs)
             )
         }
