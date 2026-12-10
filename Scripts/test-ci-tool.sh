@@ -330,6 +330,76 @@ class HostedCleanup(unittest.TestCase):
         self.assertEqual(ci.read_cancel_ledger(), [{"repo": "o/r", "pr": 7, "head": "h" * 40, "run": 1, "attempt": 1}])
 
 
+class Batch(unittest.TestCase):
+    """`local --prs`: the PRs merged onto the base as one single-parent commit, in a scratch repo."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+        self.git("init", "-q", "-b", "main")
+        self.write("README.md", "base\n")
+        self.write("Sources/App.swift", "let a = 1\n")
+        self.base = self.commit("base")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        env = {**os.environ, **ci.CI_IDENTITY}
+        import subprocess
+        return subprocess.run(["git", *args], cwd=self.root, env=env, text=True, capture_output=True, check=True).stdout.strip()
+
+    def write(self, path, text):
+        full = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as handle:
+            handle.write(text)
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def branch(self, name, path, text):
+        self.git("checkout", "-q", "-b", name, self.base)
+        self.write(path, text)
+        head = self.commit(name)
+        self.git("checkout", "-q", "main")
+        return head
+
+    def test_heads_combine_into_one_commit_on_the_base(self):
+        docs = self.branch("docs", "docs/ci.md", "doc\n")
+        ui = self.branch("ui", "Sources/View.swift", "let v = 1\n")
+        combined = ci.combine_heads(self.root, self.base, [(1, docs), (2, ui)])
+        self.assertEqual(self.git("rev-list", "--parents", "-n", "1", combined).split()[1:], [self.base])
+        changed = self.git("diff", "--name-only", f"{combined}^1", combined).split()
+        self.assertEqual(sorted(changed), ["Sources/View.swift", "docs/ci.md"])
+        self.assertIn("#1", self.git("log", "-1", "--format=%s", combined))
+        self.assertEqual(combined, ci.combine_heads(self.root, self.base, [(1, docs), (2, ui)]), "deterministic")
+
+    def test_a_conflict_names_the_pair(self):
+        one = self.branch("one", "Sources/App.swift", "let a = 2\n")
+        docs = self.branch("docs", "docs/ci.md", "doc\n")
+        two = self.branch("two", "Sources/App.swift", "let a = 3\n")
+        with self.assertRaisesRegex(ci.CIError, r"PR #3 conflicts with PR #1\."):
+            ci.combine_heads(self.root, self.base, [(1, one), (2, docs), (3, two)])
+
+    def test_a_conflict_with_the_base_says_so(self):
+        stale = self.branch("stale", "Sources/App.swift", "let a = 4\n")
+        self.write("Sources/App.swift", "let a = 5\n")
+        tip = self.commit("main moves")
+        with self.assertRaisesRegex(ci.CIError, r"PR #9 does not merge cleanly into the base"):
+            ci.combine_heads(self.root, tip, [(9, stale)])
+
+    def test_status_names_the_batch_and_still_parses(self):
+        text = ci.describe_status("success", job_id=7, runner="local", tested="1" * 40, base="2" * 40, seconds=60, batch=[174, 175])
+        self.assertTrue(text.endswith("batch #174 #175"))
+        self.assertLessEqual(len(text), 140)
+        self.assertEqual(ci.parse_status_description(text)["base"], "2222222")
+        self.assertEqual(ci.batch_key([176, 174, 175]), "batch-174-175-176")
+
+
 class Arguments(unittest.TestCase):
     def parse(self, *argv):
         return ci.build_parser().parse_args(argv)
@@ -337,7 +407,9 @@ class Arguments(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(self.parse("local", "--pr", "7", "--job", "Mac app tests").pr, 7)
         self.assertEqual(self.parse("local", "--rev", "abc").rev, "abc")
-        for bad in (("local",), ("local", "--pr", "1", "--rev", "x"), ("status",), ("nope", "--pr", "1")):
+        self.assertEqual(self.parse("local", "--prs", "174", "175", "--job", "QA display and rendered layout").prs, [174, 175])
+        for bad in (("local",), ("local", "--pr", "1", "--rev", "x"), ("local", "--pr", "1", "--prs", "2"),
+                    ("local", "--prs"), ("status", "--prs", "1"), ("status",), ("nope", "--pr", "1")):
             with self.assertRaises(SystemExit), open(os.devnull, "w") as sink:
                 import contextlib
                 with contextlib.redirect_stderr(sink):

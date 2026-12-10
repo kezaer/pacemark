@@ -17,6 +17,7 @@ Scripts/ci.sh local --pr 164                  # all jobs on the PR's merge resul
 Scripts/ci.sh local --pr 164 --job "Mac app tests"
 Scripts/ci.sh local --rev <sha>               # a pushed branch without a PR; statuses go on that SHA
 Scripts/ci.sh local --pr 164 --dry-run        # show the Xiabo submissions and status posts
+Scripts/ci.sh local --prs 164 165 166         # several PRs merged together, tested once
 Scripts/ci.sh gh --pr 164                     # rerun (or start) the hosted workflow
 Scripts/ci.sh status --pr 164                 # which source reported each job last
 ```
@@ -57,6 +58,25 @@ leaves nothing cancelled. Then, right before the final statuses:
 A run of a strict subset of the jobs (`--job`) and any `--rev` run never cancel or delete
 hosted runs. It exits non-zero if any job did not pass and prints the log tail of
 each failure.
+
+### Several PRs in one run
+
+When several PRs wait for CI, `local --prs A B C` tests them together instead of queueing a
+run per PR. It fetches every head and merges them in order onto their shared base, then
+squashes the result into one commit whose only parent is the base tip, kept at
+`refs/pacemark-ci/batch-A-B-C`. One parent matters: `Scripts/ci-ui-changed.sh` diffs against
+the first parent, so a chain of merge commits would hide every PR but the last from it and
+could skip screen QA wrongly. Each selected job runs once on that commit.
+
+- **All jobs pass:** each PR head gets the same statuses as a `--pr` run, after its hosted runs
+  are cancelled (full runs only) and cancelled hosted runs are deleted. The description ends with
+  `batch #A #B #C`. Each PR was tested together with the others, which matches main once they
+  all merge.
+- **A job fails:** nothing is posted on the PR heads, because the run cannot tell which PR broke
+  it. Hosted runs are left going. The command prints how to split the batch (two halves, or
+  `--pr N` per PR).
+- **Two PRs conflict:** it stops before running anything and names the pair (or the PR that no
+  longer merges into the base). Leave that PR out and run it alone.
 
 Rerunning the same command while jobs are queued or running attaches to them (Xiabo reuses
 an identical queued request). Use `Scripts/ci.sh`, not bare `Scripts/ci-local.sh`: local

@@ -5,6 +5,7 @@
 it and .xiabo/recipes.json has one Xiabo recipe per job. This tool is the front door:
 
   ci.sh local --pr N    test the PR's merge result through Xiabo, post commit statuses
+  ci.sh local --prs N M test several PRs merged together in one run; statuses go on every head
   ci.sh gh --pr N       (re)run the hosted workflow
   ci.sh status --pr N   per job, which source reported last and how
   ci.sh run RECIPE      any other local build, test or QA run, queued through Xiabo
@@ -137,7 +138,7 @@ def short(sha):
     return (sha or "")[:7]
 
 
-def describe_status(state, *, job_id, runner, tested, base, seconds=None, note=None):
+def describe_status(state, *, job_id, runner, tested, base, seconds=None, note=None, batch=None):
     """The commit status description. `tested` and `base` are SHAs; base may be None for --rev runs.
 
     `note` replaces the generic word for a failure ("live QA could not run: ...") and is
@@ -145,6 +146,8 @@ def describe_status(state, *, job_id, runner, tested, base, seconds=None, note=N
     words = {"pending": "queued or running", "success": "passed", "failure": "failed", "error": "did not finish"}
     where = f"merge {short(tested)} on {short(base)}" if base else f"rev {short(tested)}"
     tail = [where] + ([f"{int(seconds // 60)}m{int(seconds % 60):02d}s"] if seconds is not None else [])
+    if batch:
+        tail.append("batch " + " ".join(f"#{number}" for number in batch))
     head = f"Xiabo #{job_id} on {runner or 'pending runner'}"
     word = words[state]
     if note and state != "success":
@@ -289,6 +292,83 @@ def local_merge(root, number, head_sha, base_ref, base_tip):
                             cwd=root, env=env, text=True, capture_output=True, check=True).stdout.strip()
     run(["git", "update-ref", ref, commit], cwd=root)
     return commit
+
+
+CI_IDENTITY = {"GIT_AUTHOR_NAME": "Pacemark CI", "GIT_AUTHOR_EMAIL": "ci@invalid", "GIT_AUTHOR_DATE": "@0 +0000",
+               "GIT_COMMITTER_NAME": "Pacemark CI", "GIT_COMMITTER_EMAIL": "ci@invalid", "GIT_COMMITTER_DATE": "@0 +0000"}
+
+
+def batch_key(numbers):
+    return "batch-" + "-".join(str(number) for number in sorted(numbers))
+
+
+def merge_tree(root, ours, theirs):
+    """The merged tree of two commits, or None when they conflict."""
+    merged = run(["git", "merge-tree", "--write-tree", "--no-messages", ours, theirs], cwd=root, check=False)
+    return merged.stdout.split()[0] if merged.returncode == 0 else None
+
+
+def commit_tree(root, tree, parents, message):
+    argv = ["git", "commit-tree", tree, *[item for parent in parents for item in ("-p", parent)], "-m", message]
+    return subprocess.run(argv, cwd=root, env={**os.environ, **CI_IDENTITY}, text=True, capture_output=True,
+                          check=True).stdout.strip()
+
+
+def conflict_message(root, base_tip, merged, number, head):
+    """Name what PR `number` conflicts with: the base, or the first earlier PR in the batch."""
+    if merge_tree(root, base_tip, head) is None:
+        return f"PR #{number} does not merge cleanly into the base {short(base_tip)}."
+    for other, other_head in merged:
+        tree = merge_tree(root, base_tip, other_head)
+        if tree is None:
+            continue
+        alone = commit_tree(root, tree, [base_tip, other_head], f"Merge PR #{other}")
+        if merge_tree(root, alone, head) is None:
+            return f"PR #{number} conflicts with PR #{other}."
+    return f"PR #{number} conflicts with the combination of " + ", ".join(f"#{other}" for other, _ in merged) + "."
+
+
+def combine_heads(root, base_tip, heads):
+    """Merge every (number, head) onto base_tip in order; return one commit whose only parent is base_tip.
+
+    One parent matters: Scripts/ci-ui-changed.sh diffs the tested revision against its first
+    parent, so a chain of merge commits would hide all but the last PR's paths from it."""
+    current, merged = base_tip, []
+    for number, head in heads:
+        tree = merge_tree(root, current, head)
+        if tree is None:
+            raise CIError(conflict_message(root, base_tip, merged, number, head)
+                          + " Leave it out of the batch and run it alone (ci.sh local --pr N).")
+        current = commit_tree(root, tree, [current, head], f"Merge PR #{number}")
+        merged.append((number, head))
+    tree = git("rev-parse", f"{current}^{{tree}}", cwd=root)
+    listed = ", ".join(f"#{number} ({short(head)})" for number, head in heads)
+    return commit_tree(root, tree, [base_tip], f"CI batch: PRs {listed} on {short(base_tip)}")
+
+
+def fetch_batch(root, slug, numbers):
+    """Return ([(number, head)], base ref, base tip, combined commit) for `--prs`."""
+    if len(set(numbers)) != len(numbers):
+        raise CIError("--prs lists a PR twice.")
+    prs = [pull_request(slug, number) for number in numbers]
+    bases = {pr["base"]["ref"] for pr in prs}
+    if len(bases) != 1:
+        raise CIError("The PRs in a batch must share one base branch; these target " + ", ".join(sorted(bases)) + ".")
+    base_ref = bases.pop()
+    key = batch_key(numbers)
+    refspecs = [f"+refs/heads/{base_ref}:refs/pacemark-ci/{key}-base"]
+    refspecs += [f"+refs/pull/{number}/head:refs/pacemark-ci/{key}-pr-{number}" for number in numbers]
+    run(["git", "fetch", "--quiet", "origin", *refspecs], cwd=root)
+    base_tip = git("rev-parse", f"refs/pacemark-ci/{key}-base", cwd=root)
+    heads = []
+    for number, pr in zip(numbers, prs):
+        fetched = git("rev-parse", f"refs/pacemark-ci/{key}-pr-{number}", cwd=root)
+        if fetched != pr["head"]["sha"]:
+            raise CIError(f"PR #{number} head moved while fetching ({short(fetched)} vs {short(pr['head']['sha'])}). Run again.")
+        heads.append((number, fetched))
+    combined = combine_heads(root, base_tip, heads)
+    run(["git", "update-ref", f"refs/pacemark-ci/{key}", combined], cwd=root)
+    return heads, base_ref, base_tip, combined
 
 
 def fetch_merge_ref(root, slug, number, head_sha, base_ref):
@@ -618,6 +698,8 @@ def resolve_target(args, root, slug):
 
 
 def command_local(args):
+    if args.prs:
+        return command_local_batch(args)
     root = git("rev-parse", "--show-toplevel")
     slug = repo_slug(args.repo_slug)
     head, tested, base, label = resolve_target(args, root, slug)
@@ -711,6 +793,87 @@ def command_local(args):
             say(f"\nNote: the base moved to {short(base_now)} while CI ran; the result tested contains {short(base)}. Run again before merging.")
     say(f"\n{'FAILED' if failed else 'PASSED'}: statuses posted on {short(head)}")
     return 1 if failed else 0
+
+
+def command_local_batch(args):
+    """`local --prs`: one Xiabo run of the PRs merged together; on a pass, the statuses go on every head.
+
+    A failure posts nothing on the PR heads: the run cannot tell which PR broke it."""
+    root = git("rev-parse", "--show-toplevel")
+    slug = repo_slug(args.repo_slug)
+    numbers = args.prs
+    heads, base_ref, base, tested = fetch_batch(root, slug, numbers)
+    jobs, recipes = load_definitions(root, tested)
+    names = dict(jobs)
+    selected = resolve_jobs(jobs, args.job)
+    say(f"Testing PRs {', '.join(f'#{n} {short(h)}' for n, h in heads)} merged together as {short(tested)} "
+        f"on {base_ref} {short(base)} (ref refs/pacemark-ci/{batch_key(numbers)})")
+    say(f"Jobs: {', '.join(names[key] for key in selected)}" + ("  [dry run]" if args.dry_run else ""))
+    if not args.dry_run and not shutil.which("xiabo"):
+        raise CIError("xiabo is not installed. Run `xiabo install-cli`, or use `ci.sh gh` to run on GitHub.")
+
+    gated = ui_gated_jobs(git("show", f"{tested}:{WORKFLOW_PATH}", cwd=root))
+    skipped = [key for key in selected if key in gated and not ui_changed(root, tested)]
+    for key in skipped:
+        say(f"  skipping {names[key]}: no UI paths changed in any PR of the batch (Scripts/ci-ui-changed.sh)")
+    submitted = {}
+    for key in selected:
+        if key in skipped:
+            continue
+        argv = xiabo_submit_argv(root, tested, key, recipes[key], args.worker)
+        if args.dry_run:
+            say(f"  would run: {show_command(argv)}")
+            submitted[key] = "<id>"
+        else:
+            result = json.loads(run(argv).stdout)
+            submitted[key] = result["id"]
+            say(f"  submitted {names[key]} as xiabo #{result['id']}" + (" (already queued, attached)" if result.get("reused") else ""))
+    say("  hosted runs keep going until the batch passes; statuses go on the PR heads only then")
+
+    ran = [key for key in selected if key not in skipped]
+    results = {}
+    if args.dry_run:
+        results = {key: ("success", "<runner>", 0, None) for key in ran}
+    else:
+        finished = wait_for_jobs(set(submitted.values()), args.timeout)
+        say()
+        for key in ran:
+            results[key] = summarize_job(submitted[key], finished[submitted[key]], names[key])
+    failed = [names[key] for key in ran if results[key][0] != "success"]
+    if failed:
+        say(f"\nFAILED: {', '.join(failed)} on the batch; nothing was posted on the PR heads.")
+        if len(numbers) > 1:
+            half = len(numbers) // 2
+            say("To find the PR: run halves (ci.sh local --prs " + " ".join(map(str, numbers[:half]))
+                + " / --prs " + " ".join(map(str, numbers[half:])) + ") or each PR with --pr N.")
+        return 1
+
+    for number, head in heads:
+        if len(selected) == len(jobs):
+            cancel_hosted(slug, head, dry_run=args.dry_run)
+        if not args.dry_run:
+            # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
+            try:
+                clear_cancelled_hosted(slug, head, set(names.values()))
+            except CIError as error:
+                say(f"  could not clear cancelled hosted runs on #{number}: {str(error)[-120:]}")
+        for key in skipped:
+            post_status(slug, head, names[key], "success",
+                        describe_status("success", job_id=0, runner="skipped", tested=tested, base=base, batch=numbers)
+                        .replace(" · passed · ", " · skipped: no UI paths changed · "),
+                        dry_run=args.dry_run)
+        for key in ran:
+            state, runner, seconds, note = results[key]
+            post_status(slug, head, names[key], state,
+                        describe_status(state, job_id=submitted[key], runner=runner, tested=tested, base=base,
+                                        seconds=seconds, note=note, batch=numbers),
+                        dry_run=args.dry_run)
+    if not args.dry_run:
+        base_now = api(f"repos/{slug}/branches/{base_ref}")["commit"]["sha"]
+        if base_now != base:
+            say(f"\nNote: {base_ref} moved to {short(base_now)} while CI ran; the batch tested {short(base)}. Run again before merging.")
+    say(f"\nPASSED: statuses posted on " + ", ".join(f"#{n} {short(h)}" for n, h in heads))
+    return 0
 
 
 def summarize_job(ident, job, label):
@@ -831,6 +994,9 @@ def build_parser():
         target.add_argument("--pr", type=int, metavar="N", help="pull request number")
         if name == "local":
             target.add_argument("--rev", metavar="SHA", help="a pushed revision without a PR (statuses go on it)")
+            target.add_argument("--prs", type=int, nargs="+", metavar="N",
+                                help="several PRs merged together onto their base and tested once; "
+                                     "on a pass every PR head gets the statuses")
             item.add_argument("--worker", help="pin every job to one Xiabo runner")
             item.add_argument("--timeout", type=int, default=10800, help="seconds to wait for Xiabo")
         item.add_argument("--job", action="append", metavar="NAME", help="only this job (key or hosted name); repeatable")
