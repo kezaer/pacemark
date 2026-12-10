@@ -18,6 +18,7 @@ Scripts/check-stored-state.sh "$base"
 Scripts/check-product-lints.sh
 Scripts/test-product-rules.sh
 Scripts/test-stored-state.sh
+Scripts/check-test-preferences.sh python3 -B Scripts/test-release-metadata.py
 Scripts/test-ci-tool.sh
 Scripts/test-clean-test-preferences.sh
 bash Scripts/test-stamp-local-version.sh
