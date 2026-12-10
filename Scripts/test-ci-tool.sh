@@ -112,6 +112,104 @@ class AdHoc(unittest.TestCase):
         self.assertNotIn("--worker", ci.xiabo_adhoc_argv("/r", "abc", ["true"], pin_local=False))
 
 
+class HostedCleanup(unittest.TestCase):
+    """Deleting cancelled hosted runs: only ours, only first attempts, never a real result."""
+
+    RUN = {"status": "completed", "conclusion": "cancelled", "run_attempt": 1}
+
+    def test_helper_name_matches_the_workflow(self):
+        import subprocess
+        script = 'require "yaml"; puts YAML.load(STDIN.read).fetch("jobs").fetch("changes").fetch("name")'
+        name = subprocess.run(["ruby", "-e", script], input=WORKFLOW, text=True, capture_output=True, check=True).stdout.strip()
+        self.assertEqual(name, ci.HELPER_NAME)
+
+    def test_only_a_cancelled_first_attempt_without_results_is_disposable(self):
+        cancelled = [{"name": "Mac app tests", "conclusion": "cancelled"}, {"name": "QA display and rendered layout", "conclusion": "skipped"}]
+        helper_ok = {"name": "Changed paths", "conclusion": "success"}
+        self.assertTrue(ci.disposable_cancelled_run(self.RUN, cancelled + [helper_ok], 1))
+        self.assertTrue(ci.disposable_cancelled_run(self.RUN, [{"name": "x", "conclusion": None}], 1))
+        self.assertFalse(ci.disposable_cancelled_run(dict(self.RUN, run_attempt=2), cancelled, 2), "a rerun hides attempt 1")
+        self.assertFalse(ci.disposable_cancelled_run(dict(self.RUN, run_attempt=2), cancelled, 1), "rerun since we cancelled")
+        self.assertFalse(ci.disposable_cancelled_run(dict(self.RUN, conclusion="failure"), cancelled, 1))
+        self.assertFalse(ci.disposable_cancelled_run(dict(self.RUN, status="in_progress", conclusion=None), cancelled, 1))
+        self.assertFalse(ci.disposable_cancelled_run(self.RUN, cancelled + [{"name": "Changed paths", "conclusion": "failure"}], 1))
+        self.assertFalse(ci.disposable_cancelled_run(self.RUN, cancelled + [{"name": "swift build + swift test", "conclusion": "success"}], 1))
+        self.assertFalse(ci.disposable_cancelled_run(self.RUN, cancelled + [{"name": "Mac app tests", "conclusion": "failure"}], 1))
+
+    def clear(self, runs, delete_results):
+        from unittest import mock
+        calls = []
+
+        def api(path, *extra):
+            ident = int(path.split("/runs/")[1].split("/")[0].split("?")[0])
+            if path.endswith(str(ident)):
+                return runs[ident]
+            return {"jobs": [{"name": "Mac app tests", "conclusion": "cancelled"}]}
+
+        def run(argv, **kwargs):
+            calls.append(argv)
+            code, err = delete_results.pop(0)
+            return mock.Mock(returncode=code, stdout="", stderr=err)
+
+        with mock.patch.object(ci, "api", api), mock.patch.object(ci, "run", run), \
+                mock.patch.object(ci.time, "sleep", lambda _: None), mock.patch.object(ci, "say", lambda *_: None):
+            deleted = ci.clear_cancelled_hosted("o/r", [(ident, 1) for ident in runs], wait=0)
+        return deleted, calls
+
+    def test_deletes_only_the_runs_it_was_given_and_counts_real_deletions(self):
+        deleted, calls = self.clear({11: self.RUN, 12: dict(self.RUN, conclusion="success")}, [(0, "")])
+        self.assertEqual(deleted, 1)
+        self.assertEqual([c[-1] for c in calls], ["repos/o/r/actions/runs/11"])
+
+    def test_a_refused_or_missing_delete_is_not_counted(self):
+        deleted, calls = self.clear({21: self.RUN, 22: self.RUN}, [(1, "HTTP 404: Not Found"), (1, "HTTP 403: Forbidden")])
+        self.assertEqual((deleted, len(calls)), (0, 2))
+
+    def local(self, job, ui):
+        """command_local with Xiabo and GitHub stubbed; returns the order of hosted and status calls."""
+        from unittest import mock
+        import types
+        events = []
+        args = types.SimpleNamespace(pr=7, rev=None, job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
+        submitted = iter(range(100, 110))
+        patches = [
+            mock.patch.object(ci, "git", lambda *a, **k: "/r"),
+            mock.patch.object(ci, "resolve_target", lambda *a: ("h" * 40, "m" * 40, "b" * 40, "PR #7")),
+            mock.patch.object(ci, "load_definitions", lambda *a: (JOBS, RECIPES)),
+            mock.patch.object(ci, "ui_gated_jobs", lambda *a: {"qa-display-smoke"}),
+            mock.patch.object(ci, "ui_changed", lambda *a: ui),
+            mock.patch.object(ci.shutil, "which", lambda *a: "/bin/xiabo"),
+            mock.patch.object(ci, "run", lambda argv, **k: mock.Mock(stdout=json.dumps({"id": next(submitted)}))),
+            mock.patch.object(ci, "wait_for_jobs", lambda ids, t: {i: {"state": "passed"} for i in ids}),
+            mock.patch.object(ci, "summarize_job", lambda *a: ("success", "local", 1, None)),
+            mock.patch.object(ci, "cancel_hosted", lambda *a, **k: events.append("cancel") or [(5, 1)]),
+            mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
+            mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{ctx}")),
+            mock.patch.object(ci, "api", lambda path: {"base": {"ref": "main"}} if "/pulls/" in path else {"commit": {"sha": "b" * 40}}),
+            mock.patch.object(ci, "say", lambda *a: None),
+        ]
+        for item in patches:
+            item.start()
+        try:
+            self.assertEqual(ci.command_local(args), 0)
+        finally:
+            for item in patches:
+                item.stop()
+        return events
+
+    def test_a_partial_run_never_cancels_or_deletes_hosted_runs(self):
+        events = self.local(["qa-display-smoke"], ui=False)
+        self.assertNotIn("cancel", events)
+        self.assertNotIn("clear", events)
+        self.assertEqual(events, ["success:QA display and rendered layout"])
+
+    def test_a_full_run_posts_its_final_statuses_after_deleting(self):
+        events = self.local(None, ui=True)
+        self.assertIn("cancel", events)
+        after = events[events.index("clear") + 1:]
+        self.assertEqual(after, ["success:swift build + swift test", "success:Mac app tests", "success:QA display and rendered layout"])
+
+
 class Arguments(unittest.TestCase):
     def parse(self, *argv):
         return ci.build_parser().parse_args(argv)

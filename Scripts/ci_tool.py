@@ -76,6 +76,9 @@ def parse_jobs(workflow_text):
 
 
 HELPER_JOB = "changes"
+# The helper's hosted name. Its success says nothing about the change, so a cancelled run may
+# be deleted with it; Scripts/test-ci-tool.sh checks it against ci.yml.
+HELPER_NAME = "Changed paths"
 UI_GATE = "needs.changes.outputs.ui"
 
 
@@ -319,10 +322,11 @@ def post_status(slug, sha, context, state, description, *, dry_run, target_url=N
 
 def hosted_runs(slug, head):
     return gh_json("run", "list", "--repo", slug, "--workflow", CI_WORKFLOW, "--commit", head,
-                   "--json", "databaseId,status,event,url,createdAt", "--limit", "20") or []
+                   "--json", "databaseId,status,event,url,createdAt,attempt", "--limit", "20") or []
 
 
 def cancel_hosted(slug, head, *, dry_run):
+    """Cancel queued or running hosted runs on `head`; return [(run id, attempt)] actually cancelled."""
     cancelled = []
     try:
         runs = hosted_runs(slug, head)
@@ -336,35 +340,67 @@ def cancel_hosted(slug, head, *, dry_run):
             continue
         if dry_run:
             say(f"  would cancel hosted run {item['databaseId']} ({item['status']}) {item['url']}")
-        else:
-            run(["gh", "run", "cancel", str(item["databaseId"]), "--repo", slug], check=False)
-            say(f"  cancelled hosted run {item['databaseId']} ({item['status']})")
-        cancelled.append(item["databaseId"])
+            continue
+        result = run(["gh", "run", "cancel", str(item["databaseId"]), "--repo", slug], check=False)
+        if result.returncode:
+            say(f"  could not cancel hosted run {item['databaseId']}: {(result.stderr or result.stdout).strip()[-120:]}")
+            continue
+        say(f"  cancelled hosted run {item['databaseId']} ({item['status']})")
+        cancelled.append((item["databaseId"], item.get("attempt") or 1))
     return cancelled
 
 
-def clear_cancelled_hosted(slug, head, names, *, wait=60):
-    """Delete hosted runs on `head` whose jobs for `names` were all cancelled.
+def disposable_cancelled_run(run_, jobs, attempt):
+    """Is this hosted run only what our own cancel left behind, with no result worth keeping?
+
+    Only the first attempt (DELETE removes every attempt, and the jobs list shows only the
+    latest), only when the run itself concluded cancelled, and only when no job passed or
+    failed, except the `Changed paths` helper, whose success says nothing about the change."""
+    if attempt != 1 or run_.get("run_attempt") != 1:
+        return False
+    if run_.get("status") != "completed" or run_.get("conclusion") != "cancelled":
+        return False
+    for job in jobs:
+        conclusion = job.get("conclusion")
+        if conclusion in (None, "cancelled", "skipped"):
+            continue
+        if job.get("name") == HELPER_NAME and conclusion == "success":
+            continue
+        return False
+    return True
+
+
+def clear_cancelled_hosted(slug, cancelled, *, wait=60):
+    """Delete the hosted runs this invocation cancelled, once each has settled as cancelled.
 
     A cancelled check run keeps its job's name, and GitHub's required checks count it as a
     failure beside the passing local status of the same name, so auto-merge never fires.
-    A run with any of those jobs passed or failed is real evidence and stays.
+    Runs we did not cancel (manual dispatches, reruns, runs started later) are never touched.
+    Returns the number deleted; the caller must post a status afterwards so auto-merge re-checks.
     """
+    deleted = 0
     deadline = time.time() + wait
-    while True:
-        runs = hosted_runs(slug, head)
-        if not any(item["status"] in HOSTED_ACTIVE for item in runs) or time.time() > deadline:
-            break
-        time.sleep(5)
-    for item in runs:
-        if item["status"] in HOSTED_ACTIVE:
-            say(f"  hosted run {item['databaseId']} is still {item['status']}; it may block the merge")
+    for ident, attempt in cancelled:
+        while True:
+            run_ = api(f"repos/{slug}/actions/runs/{ident}") or {}
+            if run_.get("status") == "completed" or time.time() > deadline:
+                break
+            time.sleep(5)
+        jobs = (api(f"repos/{slug}/actions/runs/{ident}/jobs?filter=all&per_page=100") or {}).get("jobs", [])
+        if not disposable_cancelled_run(run_, jobs, attempt):
+            say(f"  kept hosted run {ident} ({run_.get('status')}/{run_.get('conclusion')}, attempt {run_.get('run_attempt')})"
+                + ("; it may block the merge" if run_.get("status") != "completed" else ""))
             continue
-        jobs = (api(f"repos/{slug}/actions/runs/{item['databaseId']}/jobs") or {}).get("jobs", [])
-        required = [job for job in jobs if job["name"] in names]
-        if required and all(job.get("conclusion") in ("cancelled", "skipped") for job in required):
-            run(["gh", "api", "-X", "DELETE", f"repos/{slug}/actions/runs/{item['databaseId']}"], check=False)
-            say(f"  deleted cancelled hosted run {item['databaseId']} so its check runs stop blocking the merge")
+        result = run(["gh", "api", "-X", "DELETE", f"repos/{slug}/actions/runs/{ident}"], check=False)
+        detail = (result.stderr or result.stdout).strip()
+        if result.returncode == 0:
+            deleted += 1
+            say(f"  deleted cancelled hosted run {ident} so its check runs stop blocking the merge")
+        elif "404" in detail or "Not Found" in detail:
+            say(f"  hosted run {ident} was already gone")
+        else:
+            say(f"  could not delete cancelled hosted run {ident}: {detail[-120:]}")
+    return deleted
 
 
 # ---------------------------------------------------------------- xiabo
@@ -497,8 +533,11 @@ def command_local(args):
                     describe_status("pending", job_id=submitted[key] or "?", runner=None, tested=tested, base=base),
                     dry_run=args.dry_run)
 
-    if len(selected) == len(jobs):
-        cancel_hosted(slug, head, dry_run=args.dry_run)
+    # Decided before skipped jobs drop out: only a run that covers every job replaces hosted CI.
+    full_run = len(selected) == len(jobs)
+    cancelled = []
+    if full_run:
+        cancelled = cancel_hosted(slug, head, dry_run=args.dry_run)
     else:
         say("  hosted runs left alone: only some jobs were selected")
     selected = [key for key in selected if key not in skipped]
@@ -517,12 +556,18 @@ def command_local(args):
         ident = submitted[key]
         results[key] = summarize_job(ident, finished[ident], names[key])
         failed = failed or results[key][0] != "success"
-    if not failed:
+    deleted = 0
+    if full_run and not failed and cancelled:
         # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
         try:
-            clear_cancelled_hosted(slug, head, set(names.values()))
+            deleted = clear_cancelled_hosted(slug, cancelled)
         except CIError as error:
             say(f"  could not clear cancelled hosted runs: {str(error)[-120:]}")
+    if deleted and not selected:
+        for key in skipped:  # every job was skipped: re-post so a status event follows the deletion
+            post_status(slug, head, names[key], "success",
+                        describe_status("success", job_id=0, runner="skipped", tested=tested, base=base)
+                        .replace(" · passed · ", " · skipped: no UI paths changed · "), dry_run=False)
     for key in selected:
         state, runner, seconds, note = results[key]
         post_status(slug, head, names[key], state,
@@ -530,7 +575,9 @@ def command_local(args):
                                     seconds=seconds, note=note),
                     dry_run=False)
     if args.pr:
-        base_now = api(f"repos/{slug}/branches/{pull_request(slug, args.pr)['base']['ref']}")["commit"]["sha"]
+        # Not pull_request(): the statuses just posted may have let auto-merge close the PR.
+        base_ref = api(f"repos/{slug}/pulls/{args.pr}")["base"]["ref"]
+        base_now = api(f"repos/{slug}/branches/{base_ref}")["commit"]["sha"]
         if base_now != base:
             say(f"\nNote: the base moved to {short(base_now)} while CI ran; the result tested contains {short(base)}. Run again before merging.")
     say(f"\n{'FAILED' if failed else 'PASSED'}: statuses posted on {short(head)}")
