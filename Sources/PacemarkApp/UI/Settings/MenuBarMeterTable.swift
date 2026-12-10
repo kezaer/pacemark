@@ -230,7 +230,7 @@ struct MenuBarMeterTable: View {
                     }
                     .pdsFittedColumn(Column.label)
                 }
-                percentage(meter.reading, cell: "\(meter.key).left").pdsFittedColumn(Column.left)
+                percentage(meter.reading, frameID: "\(meter.key).left").pdsFittedColumn(Column.left)
                 resetTime(meter.reading, width: plan[.resets]?.width ?? LedgerMetrics.resetWidth, cell: "\(meter.key).resets")
                     .pdsFittedColumn(Column.resets)
                 Button {
@@ -346,13 +346,13 @@ struct MenuBarMeterTable: View {
     }
 
     @ViewBuilder
-    private func percentage(_ reading: MenuBarWindowResolver, cell: String) -> some View {
+    private func percentage(_ reading: MenuBarWindowResolver, frameID: String) -> some View {
         if let cell = reading.selected, let percentage = cell.value.displayedPercentage {
             Text("\(percentage)%")
                 .font(PopoverLedgerType.value).fixedSize()
                 .foregroundStyle(LedgerInk.reading(cell, scheme: scheme, paceColors: store.paceColors))
                 .pdsColumnGuide("pds.cell.number.left")
-                .pdsSettingsTableCellColumn(cell)
+                .pdsSettingsTableCellColumn(frameID)
                 .accessibilityLabel(cell.isRetainedReading
                     ? "\(AccountHealth.lastReadingLabel), \(percentage) percent" : "\(percentage) percent")
                 .ledgerHoverTip(cell.pace?.tier?.label)

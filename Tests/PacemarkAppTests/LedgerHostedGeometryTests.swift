@@ -895,8 +895,12 @@ struct LedgerHostedGeometryTests {
     }
 
     private func checkBand(
-        _ parts: [LedgerFramePart], frames: [LedgerFramePart: CGRect], in bounds: CGRect, context: String
+        _ parts: [LedgerFramePart], frames: [LedgerFramePart: CGRect], in band: CGRect,
+        card: CGRect? = nil, context: String
     ) throws {
+        // The painted margin can intentionally extend past the layout edge of a text band.
+        let bounds = CGRect(x: card?.minX ?? band.minX, y: band.minY,
+                            width: card?.width ?? band.width, height: band.height)
         let visible = try parts.map { ($0, try requireFrame($0, in: frames, context: context)) }
         for (index, pair) in visible.enumerated() {
             let (part, frame) = pair
@@ -931,9 +935,9 @@ struct LedgerHostedGeometryTests {
             let row = try #require(frames[expected.id], "\(context), missing row")
             let line = try requireFrame(expected.isSpend ? .spendLine : .nameLine, in: row, context: context)
             let name = try requireFrame(expected.isSpend ? .spendName : .name, in: row, context: context)
-            try checkBand(expected.nameParts, frames: row, in: line, context: context)
+            try checkBand(expected.nameParts, frames: row, in: line, card: card, context: context)
             let help = expected.helpParts.isEmpty ? nil : try requireFrame(.helpLine, in: row, context: context)
-            if let help { try checkBand(expected.helpParts, frames: row, in: help, context: context) }
+            if let help { try checkBand(expected.helpParts, frames: row, in: help, card: card, context: context) }
             if let previousBottom {
                 let gap = line.minY - previousBottom
                 #expect(abs(gap - LedgerMetrics.accountGroupGap) <= 0.5, "\(context) group gap \(gap)")
@@ -983,14 +987,14 @@ struct LedgerHostedGeometryTests {
                     if window.value.displayedPercentage != nil { parts.append(.windowPercentage) }
                 }
                 if window.reset.text != nil { parts.append(.windowReset) }
-                try checkBand(parts, frames: reading, in: band, context: windowContext)
+                try checkBand(parts, frames: reading, in: band, card: card, context: windowContext)
                 if let lines {
                     let label = try requireFrame(.windowLabel, in: reading, context: windowContext)
                     #expect(abs(label.height - CGFloat(lines) * LedgerMetrics.statusText.lineHeight) <= 0.5,
                             "\(windowContext), detail frame \(label), expected \(lines) lines")
                 } else {
                     try checkBand(expected.nameParts + parts, frames: row.merging(reading) { existing, _ in existing },
-                                  in: band, context: windowContext)
+                                  in: band, card: card, context: windowContext)
                 }
             }
         }
