@@ -96,9 +96,9 @@ struct PopoverColumnsSizingTests {
         let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: nil,
                                                      bankedChipWidth: nil, showsStatus: false, badge: .stale)
         let layout = LedgerBankedColumnLayout(identities: [first, second, long], paceLeading: 156, hasBankedChips: false)
-        let column = max(first.nameWidth, second.nameWidth)
+        let column = 156 - LedgerMetrics.rowGap - LedgerIdentityBadge.stale.widthWithGap
         #expect(long.nameWidth + LedgerIdentityBadge.stale.widthWithGap > 156 - LedgerMetrics.rowGap)
-        #expect(layout.presentations.map(\.nameColumnWidth) == [column, column, nil])
+        #expect(layout.presentations.map(\.nameColumnWidth) == [column, column, column])
         #expect(layout.presentations.map(\.badge) == [.stale, .stale, .stale])
     }
 
@@ -115,7 +115,8 @@ struct PopoverColumnsSizingTests {
         let layout = LedgerBankedColumnLayout(identities: [short, wide], paceLeading: aligned + spare,
                                               fittingPaceLeading: aligned - 4, hasBankedChips: false)
         #expect(layout.presentations.map(\.showsPlan) == [true, false])
-        #expect(layout.presentations.map(\.nameColumnWidth) == [spare >= 0 ? wide.nameWidth : nil, wide.nameWidth])
+        let expected = wide.nameWidth + min(0, spare)
+        #expect(layout.presentations.map(\.nameColumnWidth) == [expected, expected])
     }
 
     @Test func bankedColumnDropsThePlanBeforeTruncatingAFullName() throws {

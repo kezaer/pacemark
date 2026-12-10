@@ -43,13 +43,13 @@ struct LedgerSectionView: View {
         count < 100 ? count.formatted() : "99+"
     }
 
-    private static let bankedIconWidth = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))?.size.width ?? PDS.Metrics.rowMark
+    static func bankedChip(_ count: Int, isLoading: Bool = false) -> some View {
+        LedgerChip(text: bankedLabel(count), icon: "arrow.counterclockwise", outlined: true,
+                   compact: true, isLoading: isLoading).fixedSize()
+    }
 
     static func bankedWidth(_ count: Int) -> CGFloat {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-        let label = bankedLabel(count) as NSString
-        return ceil(label.size(withAttributes: [.font: font]).width + bankedIconWidth + 3 * PDS.Space.xs)
+        LedgerViewWidths.width(.banked(bankedLabel(count))) { bankedChip(count) }
     }
 
     var body: some View {
@@ -186,7 +186,7 @@ struct LedgerSectionView: View {
         }
     }
 
-    private static func identityLayout(
+    static func identityLayout(
         accounts: [(ProviderAccountEntry, LedgerAccountPresentation)], identities: [DesktopAccountIdentity],
         banked: [Int?], width: CGFloat, connected: Set<AccountKey>
     ) -> LedgerBankedColumnLayout {
@@ -373,15 +373,25 @@ enum LedgerIdentityBadge: Equatable {
     var isConnected: Bool { self != .stale }
     var icon: String? { self == .connected ? "checkmark" : nil }
 
-    var widthWithGap: CGFloat {
-        // Measured in the chip's own face (`PDS.Typography.chipNumber`).
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-        let label = ceil((title as NSString).size(withAttributes: [.font: font]).width)
-        let iconWidth = icon == nil ? 0 : PDS.Metrics.rowMark + PDS.Space.xs
-        return label + iconWidth + 2 * PDS.Space.xs + LedgerMetrics.nameGap
+    @MainActor var widthWithGap: CGFloat {
+        LedgerIdentityNameLine.chipWidth(title, icon: icon, outlined: isConnected) + LedgerMetrics.nameGap
     }
 }
 
+@MainActor
+struct LedgerIdentityTrack {
+    let name: CGFloat
+    let chips: CGFloat
+    let room: CGFloat
+
+    static func sharedWidth(_ rows: [Self]) -> CGFloat? {
+        guard let limit = rows.map({ $0.room - $0.chips }).min() else { return nil }
+        let preferred = rows.map(\.name).max() ?? 0
+        return max(0, min(preferred, limit))
+    }
+}
+
+@MainActor
 struct LedgerBankedColumnLayout {
     struct Column {
         let trailing: CGFloat
@@ -392,7 +402,7 @@ struct LedgerBankedColumnLayout {
         }
     }
 
-    struct Identity {
+    @MainActor struct Identity {
         let title: String
         let plan: String?
         let bankedChipWidth: CGFloat?
@@ -404,7 +414,7 @@ struct LedgerBankedColumnLayout {
         var planWidth: CGFloat? { plan.map(Presentation.planWidth(for:)) }
     }
 
-    struct Presentation {
+    @MainActor struct Presentation {
         let badge: LedgerIdentityBadge?
         let showsPlan: Bool
         /// The width the name takes so this row's chips start where the card's other chips do.
@@ -435,21 +445,13 @@ struct LedgerBankedColumnLayout {
             self.room = max(room ?? available, available)
         }
 
-        /// Names differ in width, even "100" and "200", so the chips after them start at the
-        /// card's widest chip-bearing name. Only a name that fits whole beside its own chips sets
-        /// that edge: a truncated name would push it past every row. A row whose chips would no
-        /// longer fit at the edge keeps them beside its own name.
         static func aligningChips(_ presentations: [Self]) -> [Self] {
-            let column = presentations.compactMap { presentation in
-                presentation.chipsWidth.flatMap { presentation.nameWidth + $0 <= presentation.room ? presentation.nameWidth : nil }
-            }.max()
+            let column = LedgerIdentityTrack.sharedWidth(presentations.compactMap { row in
+                row.chipsWidth.map { LedgerIdentityTrack(name: row.nameWidth, chips: $0, room: row.room) }
+            })
             guard let column else { return presentations }
             return presentations.map { presentation in
-                // A truncated name is wider than the column; its chips stay beside it.
-                guard let chips = presentation.chipsWidth, presentation.nameWidth <= column,
-                      column + chips <= presentation.room else {
-                    return presentation
-                }
+                guard presentation.chipsWidth != nil else { return presentation }
                 var aligned = presentation
                 aligned.nameColumnWidth = column
                 return aligned
@@ -462,16 +464,11 @@ struct LedgerBankedColumnLayout {
 
         /// The name's width from the shared painted leading edge.
         static func nameWidth(for title: String) -> CGFloat {
-            let width = (title as NSString).size(withAttributes: [
-                .font: PopoverLedgerType.nameFont, .kern: PopoverLedgerType.nameKerning,
-            ]).width
-            return ceil(width) - PopoverLedgerType.nameBearing(title)
+            LedgerIdentityNameLine.nameWidth(for: title)
         }
 
         static func planWidth(for plan: String) -> CGFloat {
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-            return ceil((plan as NSString).size(withAttributes: [.font: font]).width)
-                + 2 * PDS.Space.xs + LedgerMetrics.nameGap
+            LedgerIdentityNameLine.chipWidth(plan) + LedgerMetrics.nameGap
         }
     }
 

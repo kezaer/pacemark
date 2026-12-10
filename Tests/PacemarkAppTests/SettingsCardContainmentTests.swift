@@ -132,6 +132,27 @@ struct SettingsCardContainmentTests {
         }
     }
 
+    @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
+    func demoSettingsTablesKeepTheirColumnEdges(scenario: DemoFixture.MultiAccountScenario) async throws {
+        let fixture = await Fixture(scale: TestHostWindow.requestedScale ?? 2, scenario: scenario)
+        if scenario == .menubar { fixture.store.showMenuBarLabels = true }
+        for width in [SettingsView.minimumWindowWidth, SettingsView.windowWidth, SettingsView.windowWidth + PDS.Space.l] {
+            for scheme in [ColorScheme.light, .dark] {
+                for pane in [SettingsPane.accounts, .menuBar] {
+                    let state = "\(scenario.rawValue), \(pane.label), \(width) pt, \(scheme)"
+                    let host = fixture.host(pane, width: width, scheme: scheme)
+                    await host.layoutForMatrix(waitForMeterWidth: pane == .menuBar)
+                    try host.check(state)
+                    if pane == .accounts {
+                        try host.checkAccounts(fixture.store, state: state)
+                    } else {
+                        try host.checkMeters(fixture.store, state: state)
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor private struct Fixture {
         let defaults = DemoMemoryDefaults()
         let store: UsageStore
@@ -139,13 +160,15 @@ struct SettingsCardContainmentTests {
 
         init(scale: CGFloat, warmUpSample: Bool = false, scenario: DemoFixture.MultiAccountScenario = .sixProviders) async {
             self.scale = scale
-            store = warmUpSample
-                ? MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
-                : AppComposition.demoMultiAccountStore(scenario: scenario, defaults: defaults)
-            await store.refreshAll()
+            if warmUpSample {
+                store = MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
+                await store.refreshAll()
+            } else {
+                store = await demoGeometryStore(scenario, defaults: defaults)
+            }
         }
 
-        func host(_ pane: SettingsPane, width: CGFloat = SettingsView.minimumWindowWidth) -> Host {
+        func host(_ pane: SettingsPane, width: CGFloat = SettingsView.minimumWindowWidth, scheme: ColorScheme = .light) -> Host {
             Host(
                 SettingsView(store: store, navigation: SettingsNavigation(pane: pane),
                              softwareUpdates: DemoSoftwareUpdateController(),
@@ -154,6 +177,7 @@ struct SettingsCardContainmentTests {
                              launchControl: DemoLaunchAtLogin(),
                              duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true))
                     .environment(\.loadingDate, DemoFixture.now)
+                    .environment(\.colorScheme, scheme)
                     .defaultAppStorage(defaults),
                 scale: scale, width: width
             )
@@ -201,6 +225,126 @@ struct SettingsCardContainmentTests {
             hosting.layoutSubtreeIfNeeded()
             try? await Task.sleep(for: .milliseconds(35))
             hosting.layoutSubtreeIfNeeded()
+        }
+
+        func layoutForMatrix(waitForMeterWidth: Bool) async {
+            hosting.layoutSubtreeIfNeeded()
+            guard waitForMeterWidth else { return }
+            // The meter table fits again after its first content-width report.
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            hosting.layoutSubtreeIfNeeded()
+        }
+
+        private func measured(_ id: String, state: String) throws -> CGRect {
+            let frame = try #require(columns.values.first { $0.name == id && !$0.frame.isEmpty }?.frame,
+                                     "\(state), missing visible \(id)")
+            let card = try #require(cards.values.first { $0.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame) },
+                                    "\(state), \(id) escaped its card at \(frame)")
+            check(frame, in: card, state: "\(id), \(state)")
+            return frame
+        }
+
+        private func checkNonOverlapping(_ frames: [(String, CGRect)], state: String) {
+            for (index, (part, frame)) in frames.enumerated() {
+                for (other, sibling) in frames.dropFirst(index + 1) {
+                    let overlap = frame.intersection(sibling)
+                    #expect(overlap.isNull || overlap.width <= 0.5 || overlap.height <= 0.5,
+                            "\(state), \(part) \(frame) overlaps \(other) \(sibling)")
+                }
+            }
+        }
+
+        func checkAccounts(_ store: UsageStore, state: String) throws {
+            for provider in store.enabledFirstSettingsOrder {
+                if let surface = UsageSurface.subscription(for: provider), !store.isSurfaceEnabled(surface) { continue }
+                let rows = store.accountSettingsRows(for: provider)
+                let available = provider == .codex ? store.availableCodexLogins() : []
+                if rows.isEmpty && available.isEmpty {
+                    for part in ["text", "action"] {
+                        _ = try measured("cell.empty.\(provider.raw).\(part)", state: state)
+                    }
+                }
+                for row in rows {
+                    let prefix = "cell.\(row.key)."
+                    let identity = try measured(prefix + "identity", state: state)
+                    let card = try #require(cards.values.filter { $0.bounds.contains(identity) }
+                        .min { $0.bounds.height < $1.bounds.height })
+                    let tracks = columns.values.filter { card.bounds.contains($0.frame) }
+                    let snapshot = store.appDisplaySnapshot(for: row.key)
+                    let health = store.accountHealth(for: row, snapshot: snapshot)
+                    var parts = ["identity", "source", "actions"]
+                    if row.isRemembered { parts.append("remembered") }
+                    if health.showsLastReadStatus || (row.isRemembered ? row.lastReadAt : snapshot.capturedAt) != nil {
+                        parts.append("lastRead")
+                    }
+                    var cells: [(String, CGRect)] = []
+                    for part in parts {
+                        let content = try measured(prefix + part, state: state)
+                        check(content, in: card, state: "\(state), \(prefix)\(part)")
+                        cells.append((part, content))
+                        let trackName = part == "remembered" ? "identity" : part
+                        let heading = try #require(tracks.first { $0.name == trackName }?.frame,
+                                                   "\(state), missing \(provider) \(trackName) heading")
+                        #expect(content.minX >= heading.minX - 0.5 && content.maxX <= heading.maxX + 0.5,
+                                "\(state), \(prefix)\(part) \(content) exceeds track \(heading)")
+                    }
+                    checkNonOverlapping(cells, state: "\(state), \(row.key)")
+                }
+                for row in available {
+                    _ = try measured("cell.\(row.key).availableIdentity", state: state)
+                }
+            }
+        }
+
+        func checkMeters(_ store: UsageStore, state: String) throws {
+            let account = try measured("account", state: state)
+            let limit = try measured("limit", state: state)
+            let left = try measured("left", state: state)
+            let resets = try measured("resets", state: state)
+            let rows = store.menuBarMeterRows
+            if !rows.contains(where: \.isShown) {
+                _ = try measured("cell.meters.emptyText", state: state)
+                _ = try measured("cell.meters.emptyAction", state: state)
+            }
+            var labelRail = columns.values.first { $0.name == "label" }?.frame.minX
+            for row in rows {
+                let prefix = "cell.\(row.key)."
+                let name = try measured(prefix + "account", state: state)
+                #expect(abs(name.minX - account.minX) <= 0.5, "\(state), \(prefix)Account edges \(name.minX), \(account.minX)")
+                if row.account.isRemembered {
+                    let remembered = try measured(prefix + "remembered", state: state)
+                    checkNonOverlapping([("Account", name), ("Remembered", remembered)], state: "\(state), \(row.key)")
+                    continue
+                }
+                let menu = try measured(prefix + "limit", state: state)
+                #expect(menu.minX >= limit.minX - 0.5 && menu.maxX <= left.minX + 0.5,
+                        "\(state), \(prefix)Limit \(menu) crossed its column")
+                let action = try measured(prefix + "actions", state: state)
+                var cells = [("Account", name), ("Limit", menu), ("Actions", action)]
+                let reading = store.menuBarReading(for: row, at: DemoFixture.now).selected
+                if reading?.value.displayedPercentage != nil {
+                    let amount = try measured(prefix + "left", state: state)
+                    cells.append(("Left", amount))
+                    #expect(abs(amount.maxX - left.maxX) <= 0.5, "\(state), \(prefix)Left edges \(amount.maxX), \(left.maxX)")
+                }
+                if reading?.reset.text != nil {
+                    let time = try measured(prefix + "resets", state: state)
+                    cells.append(("Resets", time))
+                    #expect(abs(time.maxX - resets.maxX) <= 0.5, "\(state), \(prefix)Resets edges \(time.maxX), \(resets.maxX)")
+                }
+                if store.showMenuBarLabels {
+                    let label = try measured(prefix + "label", state: state)
+                    cells.append(("Label", label))
+                    if let labelRail {
+                        #expect(abs(label.minX - labelRail) <= 0.5, "\(state), \(prefix)Label edges \(label.minX), \(labelRail)")
+                    } else {
+                        labelRail = label.minX
+                    }
+                }
+                checkNonOverlapping(cells, state: "\(state), \(row.key)")
+            }
         }
 
         private func picker(_ label: String) throws -> NSPopUpButton {

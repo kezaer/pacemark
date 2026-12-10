@@ -3,8 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 qa="$PWD/Scripts/qa/pacemark-qa"
 if [[ ${1:-} != --run-ledger ]]; then
-    mode=${1:-}
-    [[ $# -le 1 && (-z "$mode" || "$mode" == "--record") ]] || exit 64
+    [[ $# == 0 ]] || exit 64
     mkdir -p .build/qa
     out=$(mktemp -d "$PWD/.build/qa/ledger-rhythm.XXXXXX")
     echo "Ledger capture evidence: $out"
@@ -13,12 +12,10 @@ if [[ ${1:-} != --run-ledger ]]; then
         Scripts/build-app.sh demo > "$out/build.log" 2>&1 || { tail -80 "$out/build.log" >&2; exit 1; }
     fi
     export PACEMARK_QA_PASS_LOG="$out/session.log"
-    exec "$qa" run -- "$PWD/Scripts/qa/ledger-rhythm.sh" --run-ledger "$out" "$mode"
+    exec "$qa" run -- "$PWD/Scripts/qa/ledger-rhythm.sh" --run-ledger "$out"
 fi
 out=$2
-mode=$3
 helper="$PWD/Tools/PacemarkQA/.build/debug/PacemarkQA"
-reference="$PWD/Scripts/qa/ledger-reference"
 check_footer() {
     local scale=$1 appearance surface name
     for appearance in light dark; do
@@ -37,7 +34,6 @@ check_footer() {
 }
 "$qa" display up --scale 2
 "$helper" preflight
-status=0
 fixtures=(ledger-solo ledger-rhythm ledger-groups ledger-single-detail ledger-chip-centering banked-connected capability-failure sign-in spend-states reset-feedback)
 geometry=(python3 -B Scripts/qa/ledger-geometry.py)
 for fixture in "${fixtures[@]}"; do
@@ -60,13 +56,7 @@ for fixture in "${fixtures[@]}"; do
             exit 1
         fi
         "${geometry[@]}" "$out/$name.ax.json" --fixture "$fixture" > "$out/$name.geometry.json"
-        if [[ "$mode" != --record ]]; then
-            "${geometry[@]}" "$out/$name.geometry.json" --compare "$reference/$fixture.geometry.json" || status=1
-        fi
     done
-    if [[ "$mode" == --record ]]; then
-        "${geometry[@]}" "$out/$fixture-dark.geometry.json" --compare "$out/$fixture-light.geometry.json" || status=1
-    fi
 done
 check_card_rhythm() {
     local scale=$1 appearance name
@@ -83,10 +73,3 @@ check_footer 2
 "$qa" display up --scale 1
 check_card_rhythm 1
 check_footer 1
-if [[ "$mode" == --record && "$status" == 0 ]]; then
-    mkdir -p "$reference"
-    for fixture in "${fixtures[@]}"; do
-        cp "$out/$fixture-light.geometry.json" "$reference/$fixture.geometry.json"
-    done
-fi
-exit "$status"

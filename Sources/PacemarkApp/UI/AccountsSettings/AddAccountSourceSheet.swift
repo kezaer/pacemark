@@ -396,6 +396,7 @@ extension AccountsSettingsTile {
             PDSChip(text: title)
                 .fixedSize()
                 .accessibilityIdentifier("accounts.row.sourceChip")
+                .pdsSettingsTableCellColumn("\(row.key).source")
         }
     }
 
@@ -405,6 +406,7 @@ extension AccountsSettingsTile {
             .fixedSize()
             .accessibilityLabel("View sources for \(account.settingsAccountName)")
             .accessibilityIdentifier("accounts.codex.mergedSources")
+            .pdsSettingsTableCellColumn("\(account.key).source")
             .accountsActionGuide(title)
     }
 
@@ -429,6 +431,7 @@ private struct CodexAvailableIdentity: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PDS.Space.xs) {
             AccountsRowName(account.settingsAccountName)
+                .pdsSettingsTableCellColumn("\(account.key).availableIdentity")
             if showsPath {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: PDS.Space.s) {

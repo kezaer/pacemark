@@ -77,11 +77,13 @@ struct MenuBarMeterTable: View {
                     HStack {
                         SettingsLedgerHelp(store.menuBarMeterSelection.mode == .chosen
                             ? "No meters. The menu bar shows the Pacemark mark." : "No meters are chosen.")
+                            .pdsSettingsTableCellColumn("meters.emptyText")
                         Spacer()
                         Button("Add Main Accounts", action: store.addMainMenuBarAccounts)
                             .buttonStyle(SetupChipButtonStyle(size: .small))
                             .fixedSize()
                             .disabled(!hidden.contains { !$0.row.account.isRemembered })
+                            .pdsSettingsTableCellColumn("meters.emptyAction")
                     }
                     .padding(.vertical, PDS.Space.xs)
                 } else {
@@ -110,14 +112,17 @@ struct MenuBarMeterTable: View {
         PDSFittedRow(plan: plan, primaryHeight: MenuBarMeterColumns.headingHeight) {
             columnTitle(.account)
                 .pdsColumnGuide("pds.heading.text.account")
+                .pdsSettingsTableHeadingColumn("account")
                 .padding(.leading, LedgerMetrics.accountNameInset)
                 .pdsFittedColumn(Column.account)
-            columnTitle(.limit).pdsFittedColumn(Column.limit)
+            columnTitle(.limit).pdsSettingsTableHeadingColumn("limit").pdsFittedColumn(Column.limit)
             if plan[.label]?.isStacked == false {
-                columnTitle(.label).pdsFittedColumn(Column.label)
+                columnTitle(.label).pdsSettingsTableHeadingColumn("label").pdsFittedColumn(Column.label)
             }
-            columnTitle(.left).pdsColumnGuide("pds.heading.number.left").pdsFittedColumn(Column.left)
-            columnTitle(.resets).pdsColumnGuide("pds.heading.number.resets").pdsFittedColumn(Column.resets)
+            columnTitle(.left).pdsColumnGuide("pds.heading.number.left")
+                .pdsSettingsTableHeadingColumn("left").pdsFittedColumn(Column.left)
+            columnTitle(.resets).pdsColumnGuide("pds.heading.number.resets")
+                .pdsSettingsTableHeadingColumn("resets").pdsFittedColumn(Column.resets)
         }
     }
 
@@ -220,18 +225,19 @@ struct MenuBarMeterTable: View {
                 windowMenu(for: meter, limit: limit, width: track.width)
                     .pdsFittedColumn(Column.limit)
                 if plan[.label] != nil {
-                    MenuBarMeterLabelField(value: row.item.label ?? "", accountLabel: meter.name) {
+                    MenuBarMeterLabelField(value: row.item.label ?? "", accountLabel: meter.name, settingsCell: "\(meter.key).label") {
                         store.setMeterLabel($0 ?? "", for: row)
                     }
                     .pdsFittedColumn(Column.label)
                 }
-                percentage(meter.reading).pdsFittedColumn(Column.left)
-                resetTime(meter.reading, width: plan[.resets]?.width ?? LedgerMetrics.resetWidth)
+                percentage(meter.reading, frameID: "\(meter.key).left").pdsFittedColumn(Column.left)
+                resetTime(meter.reading, width: plan[.resets]?.width ?? LedgerMetrics.resetWidth, cell: "\(meter.key).resets")
                     .pdsFittedColumn(Column.resets)
                 Button {
                     store.setMenuBarShown(!row.isShown, for: row)
                 } label: {
                     Image(systemName: row.isShown ? "minus.circle" : "plus.circle")
+                        .pdsSettingsTableCellColumn("\(meter.key).actions")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(PDS.Ink.inkSecondary)
@@ -240,6 +246,7 @@ struct MenuBarMeterTable: View {
                 .pdsFittedColumn(Column.action)
             } else if let track = plan[.limit] {
                 SettingsLedgerHelp("Remembered · not shown in the menu bar")
+                    .pdsSettingsTableCellColumn("\(meter.key).remembered")
                     .help("Remembered accounts never appear in the menu bar.")
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: plan.width - track.x, alignment: .trailing)
@@ -268,23 +275,24 @@ struct MenuBarMeterTable: View {
                        let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
                                                                     provider: meter.key.providerID) {
                         HStack(spacing: LedgerMetrics.nameGap) {
-                            accountName(visibleName, full: meter.name)
+                            accountName(visibleName, full: meter.name, cell: "\(meter.key).account")
                             LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
                         }.fixedSize()
                     }
-                    accountName(visibleName, full: meter.name)
+                    accountName(visibleName, full: meter.name, cell: "\(meter.key).account")
                 }
             }
         }
         .help("\(brand.name) · \(meter.name)")
     }
 
-    private func accountName(_ visible: String, full: String) -> some View {
+    private func accountName(_ visible: String, full: String, cell: String) -> some View {
         Text(verbatim: visible)
             .font(PopoverLedgerType.name)
             .fixedSize()
             .accessibilityLabel(full)
             .pdsColumnGuide("pds.cell.text.account")
+            .pdsSettingsTableCellColumn(cell)
     }
 
     private func limitTitle(for reading: MenuBarWindowResolver) -> Limit {
@@ -328,6 +336,7 @@ struct MenuBarMeterTable: View {
                 Text(verbatim: visible)
                     .font(PopoverLedgerType.sentence)
                     .fixedSize(horizontal: !wraps, vertical: true)
+                    .pdsSettingsTableCellColumn("\(meter.key).limit")
             }
             .frame(width: width, alignment: .leading)
         }
@@ -337,20 +346,21 @@ struct MenuBarMeterTable: View {
     }
 
     @ViewBuilder
-    private func percentage(_ reading: MenuBarWindowResolver) -> some View {
+    private func percentage(_ reading: MenuBarWindowResolver, frameID: String) -> some View {
         if let cell = reading.selected, let percentage = cell.value.displayedPercentage {
             Text("\(percentage)%")
                 .font(PopoverLedgerType.value).fixedSize()
                 .foregroundStyle(LedgerInk.reading(cell, scheme: scheme, paceColors: store.paceColors))
                 .pdsColumnGuide("pds.cell.number.left")
+                .pdsSettingsTableCellColumn(frameID)
                 .accessibilityLabel(cell.isRetainedReading
                     ? "\(AccountHealth.lastReadingLabel), \(percentage) percent" : "\(percentage) percent")
                 .ledgerHoverTip(cell.pace?.tier?.label)
         }
     }
 
-    private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat) -> some View {
-        LedgerReadingTimeCell(window: reading.selected, showsBlankCell: true, width: width)
+    private func resetTime(_ reading: MenuBarWindowResolver, width: CGFloat, cell: String) -> some View {
+        LedgerReadingTimeCell(window: reading.selected, showsBlankCell: true, width: width, settingsCell: cell)
     }
 }
 

@@ -2,7 +2,6 @@
 import PacemarkSharedUI
 #endif
 import AppKit
-import CoreText
 import SwiftUI
 import PacemarkCore
 
@@ -112,16 +111,7 @@ enum LedgerMetrics {
     }
 
     static func statusLineCount(for text: String, width: CGFloat) -> Int {
-        let attributed = NSAttributedString(string: text, attributes: [.font: statusFont])
-        let typesetter = CTTypesetterCreateWithAttributedString(attributed)
-        var lines = 0
-        var start = 0
-        while start < attributed.length {
-            let length = CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
-            start += max(length, 1)
-            lines += 1
-        }
-        return max(lines, 1)
+        PacemarkFontMetrics.shapedLineCount(text, font: statusFont, width: width)
     }
 
     static let columns = AccountColumnsMetrics(
@@ -218,10 +208,15 @@ enum LedgerFramePart: String {
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
-    case resetLine, resetFeedback, resetButton, bankedChip, paceBar
+    case resetLine, resetFeedback, resetButton, bankedChip, paceBar, resetRail
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
-    case spendLine, spendAction
-    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue
+    case spendLine, spendAmount, spendAction
+    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue, summaryBounds, loadingStatus
+    case windowLabel, windowPace, windowPercentage, windowReset, windowBand
+}
+
+func ledgerWindowFrameID(_ account: AccountKey, _ kind: WindowKind) -> String {
+    "\(account.description)/\(kind.persistentID)"
 }
 
 extension EnvironmentValues {

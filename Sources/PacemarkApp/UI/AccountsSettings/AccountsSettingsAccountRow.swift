@@ -62,12 +62,14 @@ extension AccountsSettingsTile {
                                 Text(name).font(PDS.Typography.body)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .accessibilityIdentifier("accounts.row.source")
+                                    .pdsSettingsTableCellColumn("\(row.key).source")
                             }
                         }
                     } else {
                         Text(source.kind.rowLabel).font(PDS.Typography.body)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("accounts.row.source")
+                            .pdsSettingsTableCellColumn("\(row.key).source")
                     }
                     if let plan {
                         ViewThatFits(in: .horizontal) {
@@ -159,6 +161,7 @@ extension AccountsSettingsTile {
         return VStack(alignment: .leading, spacing: PDS.Space.xs) {
             if showsEmailAsName, let email {
                 AccountsRowName(email)
+                    .pdsSettingsTableCellColumn("\(row.key).identity")
             } else {
                 editableAccountName(row, name: name)
             }
@@ -186,23 +189,24 @@ extension AccountsSettingsTile {
         if offInT3 || row.isRemembered || primary {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: PDS.Space.xs) {
-                    badges(offInT3: offInT3, remembered: row.isRemembered, primary: primary)
+                    badges(row: row, offInT3: offInT3, primary: primary)
                 }
                 VStack(alignment: .leading, spacing: PDS.Space.xs) {
-                    badges(offInT3: offInT3, remembered: row.isRemembered, primary: primary)
+                    badges(row: row, offInT3: offInT3, primary: primary)
                 }
             }
         }
     }
 
-    @ViewBuilder private func badges(offInT3: Bool, remembered: Bool, primary: Bool) -> some View {
+    @ViewBuilder private func badges(row: DisplayAccount, offInT3: Bool, primary: Bool) -> some View {
         if offInT3 {
             PDSChip(text: "Off in T3").fixedSize()
                 .help("Off in T3 Code. Pacemark still reads this login.")
                 .accessibilityIdentifier("accounts.row.badge")
         }
-        if remembered {
+        if row.isRemembered {
             LedgerChip(text: "Remembered", compact: true).fixedSize()
+                .pdsSettingsTableCellColumn("\(row.key).remembered")
                 .accessibilityIdentifier("accounts.row.badge")
         } else if primary {
             LedgerChip(text: "Main", compact: true).fixedSize()
@@ -219,6 +223,7 @@ extension AccountsSettingsTile {
         let tooltip = AccountNameEditorChrome.tooltip(title)
         // Reserve the wrapped display height while keeping a single-line editor and Return to save.
         return AccountsRowName(title, tooltip: tooltip, isPlaceholder: label.wrappedValue.isEmpty)
+            .pdsSettingsTableCellColumn("\(row.key).identity")
             .contentShape(Rectangle())
             .onTapGesture { focusedLabel = account.key }
             .opacity(isFocused ? 0 : 1)
@@ -251,6 +256,7 @@ extension AccountsSettingsTile {
             LedgerChip(text: health.shortLabel, outlined: true)
                 .fixedSize()
                 .accessibilityIdentifier("accounts.row.lastReadChip")
+                .pdsSettingsTableCellColumn("\(row.key).lastRead")
         } else {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let readAt = row.isRemembered ? row.lastReadAt : snapshot.capturedAt
@@ -260,6 +266,7 @@ extension AccountsSettingsTile {
                         .foregroundStyle(PDS.Ink.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .help(row.isRemembered ? AccountsSettingsInteractions.rememberedStatusHelp : "Last successful reading")
+                        .pdsSettingsTableCellColumn("\(row.key).lastRead")
                         .accessibilityIdentifier("accounts.row.receipt")
                 } else {
                     PDSBlankCell("Not read yet")

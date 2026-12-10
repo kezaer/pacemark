@@ -189,6 +189,9 @@ In Pace’s Reading a meter diagram, the three numbered callouts share a row abo
 ### Spacing checks
 
 Use `PDS.Space`, `PDS.Metrics`, or named surface dimensions such as `LedgerMetrics` for layout.
+Use shared row and column components. Let SwiftUI measure the rendered views for layout.
+Assert alignment, fit, and spacing invariants in hosted tests instead of recording golden geometry.
+Keep native text measurement for artwork and existing preflight policies in `FontMetrics.swift`.
 Use `.zero` when a view needs no gap. `Scripts/check-design-system.sh` rejects numeric literals
 in stack and grid spacing, padding and edge insets, frame dimensions, and spacer minimum
 lengths under `Sources/PacemarkApp/UI`. It also checks expressions that mix tokens and literals.
@@ -218,15 +221,10 @@ distances to 25 pt and 13 pt while keeping the established spacing between accou
 [`ledgerGeometrySnapshot`](Tests/PacemarkAppTests/PopoverColumnsSizingTests.swift) pins the design
 dimensions in points. [Hosted Ledger geometry tests](Tests/PacemarkAppTests/LedgerHostedGeometryTests.swift)
 compare rendered card frames with the planner in one and two columns, and check that each
-status and action fits its row. The virtual-display Ledger snapshot walks each rendered card
-and row in both appearances and records adjacent gaps through the footer. It measures from
-the header cap top to the account name’s cap top and baseline, and checks each chip’s
-centre against the name’s cap-height centre before writing a reference. Update both
-expectations with an intentional geometry change. Run `Scripts/qa/ledger-rhythm.sh --record` on an unlocked QA
-display session to update the 2x geometry tables. Repeated captures of the unchanged
-single-provider panel differed by as much as 0.18% at an 8/255 channel threshold,
-so the smoke compares geometry in points. The footer pass checks the painted Settings plate gaps
-and the straight bottom edge at 1x and 2x in both appearances, including the solid surface.
+status and action fits its row. The hosted fixture matrix checks chip alignment, row gaps,
+containment and overlap in both appearances. `Scripts/qa/ledger-rhythm.sh` still checks rendered
+ink and collects geometry on a live window. The footer pass checks the painted Settings plate
+gaps and the straight bottom edge at 1x and 2x in both appearances, including the solid surface.
 
 ## Where tokens live
 

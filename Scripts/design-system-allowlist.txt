@@ -81,3 +81,27 @@ Sources/PacemarkSharedUI/MeterGauge.swift|colour|1|Uses sampled RGB values from 
 Sources/PacemarkSharedUI/Settings/MeterStyleTile.swift|system-ink|1|Existing system ink on this renderer. Retained for contrast review with its surface.
 Sources/PacemarkSharedUI/StatusSentence.swift|scaled-font|1|Status text follows the row scale.
 Sources/PacemarkSharedUI/UsageBarView.swift|scaled-font|10|Meter text follows its measured width and display scale.
+
+# Existing native artwork and text preflight. Each helper is counted independently.
+Sources/PacemarkApp/UI/AccountsSettings/AccountsSettingsStyle.swift|native-text-measurement:PDSFittedText|4|Existing Accounts table breakpoint preflight.
+Sources/PacemarkApp/UI/Ledger/LedgerMetrics.swift|native-text-measurement:PacemarkFontMetrics.shapedLineCount|1|Fixed Ledger fragment planner budgets wrapped detail lines.
+Sources/PacemarkApp/UI/MenuBarCallout.swift|native-text-measurement:PDSFittedText|1|Native callout panel layout before opening the window.
+Sources/PacemarkApp/UI/MenuBarCallout.swift|native-text-measurement:PacemarkFontMetrics.nativeWrappedLineCount|1|Native callout panel layout before opening the window.
+Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift|native-text-measurement:CTLineGetBoundsWithOptions|2|Core Text rasterization for menu-bar gauge artwork.
+Sources/PacemarkApp/UI/MenuBarGaugeRenderer.swift|native-text-measurement:PacemarkFontMetrics.lineAdvance|1|Core Text rasterization for menu-bar gauge artwork.
+Sources/PacemarkApp/UI/OpticalLeading.swift|native-text-measurement:CTFontGetBoundingRectsForGlyphs|1|Optical ink bearings and cap alignment for existing typography.
+Sources/PacemarkApp/UI/OpticalLeading.swift|native-text-measurement:CTLineGetBoundsWithOptions|2|Optical ink bearings and cap alignment for existing typography.
+Sources/PacemarkApp/UI/OpticalLeading.swift|native-text-measurement:PacemarkFontMetrics.lineAdvance|1|Optical ink bearings and cap alignment for existing typography.
+Sources/PacemarkApp/UI/OpticalLeading.swift|native-text-measurement:PacemarkFontMetrics.nativeLineHeight|1|Optical ink bearings and cap alignment for existing typography.
+Sources/PacemarkApp/UI/ReminderRuleRow.swift|native-text-measurement:PDSFittedText|2|Existing reminder form breakpoint preflight.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterColumns.swift|native-text-measurement:PDSFittedText|5|Existing Meters table column and stacking preflight.
+Sources/PacemarkApp/UI/Settings/MenuBarMeterLabelField.swift|native-text-measurement:PDSFittedText|1|Native label editor placeholder and draft sizing.
+Sources/PacemarkApp/UI/Settings/MenuBarPreviewStrip.swift|native-text-measurement:PDSFittedText|1|Existing menu-bar preview count sizing.
+Sources/PacemarkApp/UI/Settings/MenuBarStyleTile.swift|native-text-measurement:PacemarkFontMetrics.nativeLabelSize|1|Number bounds for the raster gauge legend annotation.
+Sources/PacemarkApp/UI/Settings/SettingsLedgerChrome.swift|native-text-measurement:PDSFittedText|3|Existing Settings table typography preflight.
+Sources/PacemarkApp/UI/SettingsPanes.swift|native-text-measurement:PDSFittedText|1|Existing Settings reading width preflight.
+Sources/PacemarkSharedUI/APISpendRow.swift|native-text-measurement:PacemarkFontMetrics.textWidth|2|Existing compatibility spend row width preflight.
+Sources/PacemarkSharedUI/DesignSystem/PDS.swift|native-text-measurement:PDSFittedText|1|Existing shared Settings label width preflight.
+Sources/PacemarkSharedUI/DesignSystem/PDSFittedColumns.swift|native-text-measurement:PacemarkFontMetrics.fittedWidth|1|Shared preflight wrapper routes through the native helper.
+Sources/PacemarkSharedUI/IdentityRow.swift|native-text-measurement:PacemarkFontMetrics.textWidth|1|Existing compatibility identity width preflight.
+Sources/PacemarkSharedUI/UsageBarView.swift|native-text-measurement:PacemarkFontMetrics.textWidth|1|Existing compatibility usage bar number width preflight.

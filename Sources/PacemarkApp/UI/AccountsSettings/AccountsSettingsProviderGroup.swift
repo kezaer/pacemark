@@ -98,11 +98,12 @@ extension AccountsSettingsTile {
             }
             if expanded {
                 if showsEmptyState {
-                    PDSEmptyState("No \(displayName) accounts.") {
+                    PDSEmptyState("No \(displayName) accounts.", messageColumn: "empty.\(providerID.raw).text") {
                         Button("Add Source…") { openSourceSheet(for: providerID) }
                             .buttonStyle(SetupChipButtonStyle(size: .small))
                             .accessibilityLabel("Add \(displayName) source")
                             .disabled(providerID != .codex && atCapacity)
+                            .pdsSettingsTableCellColumn("empty.\(providerID.raw).action")
                     }
                 } else {
                     AccountsColumns(isHeading: true) {

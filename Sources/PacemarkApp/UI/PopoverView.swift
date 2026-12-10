@@ -217,6 +217,7 @@ struct PopoverView: View {
                     VStack(spacing: LedgerMetrics.summaryToCards) {
                         if !summary.tiles.isEmpty {
                             summaryStrip(summary, now: now, scrollProxy: scrollProxy)
+                                .ledgerFrame(.summaryBounds, in: "summary")
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("ledger.summary")
                                 .id("popover.summary")
@@ -238,7 +239,8 @@ struct PopoverView: View {
                                     cardFragment(fragment, providerID: id, entries: entriesByProvider[id] ?? [],
                                                  anyProviderMultiAccount: anyProviderMultiAccount, now: now)
                                 } else if isLedger {
-                                    LedgerSpendTable(snapshots: ledgerSpend, period: store.apiSpendPeriod.displayLabel(now: now)) {
+                                    LedgerSpendTable(snapshots: ledgerSpend, period: store.apiSpendPeriod.displayLabel(now: now),
+                                                     width: metrics.columnWidth) {
                                         openSettingsDismissingPopover(action: onOpenAPISpend)
                                     }
                                 } else {

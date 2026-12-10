@@ -51,8 +51,49 @@ public enum PacemarkFontMetrics {
             let line = CTLineCreateWithAttributedString(
                 NSAttributedString(string: text, attributes: attributes) as CFAttributedString
             )
-            return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            return lineAdvance(line)
         }
+    }
+
+    // Native text and the preflight policies for existing Settings tables use the same
+    // shaping entry point. SwiftUI rows should measure their rendered subviews directly.
+    public static func lineAdvance(_ line: CTLine) -> CGFloat {
+        CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
+
+    public static func fittedWidth(_ text: String, font: NSFont) -> CGFloat {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        return max(lineAdvance(line), ink.maxX) - min(0, ink.minX)
+    }
+
+    public static func nativeLabelSize(_ text: String, font: NSFont) -> CGSize {
+        (text as NSString).size(withAttributes: [.font: font])
+    }
+
+    public static func nativeLineHeight(_ font: NSFont) -> CGFloat {
+        NSLayoutManager().defaultLineHeight(for: font)
+    }
+
+    public static func nativeWrappedLineCount(_ text: String, font: NSFont, width: CGFloat) -> CGFloat {
+        let bounds = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+        )
+        return max(1, (bounds.height / (font.ascender - font.descender + font.leading)).rounded())
+    }
+
+    public static func shapedLineCount(_ text: String, font: NSFont, width: CGFloat) -> Int {
+        let attributed = NSAttributedString(string: text, attributes: [.font: font])
+        let typesetter = CTTypesetterCreateWithAttributedString(attributed)
+        var lines = 0
+        var start = 0
+        while start < attributed.length {
+            let length = CTTypesetterSuggestLineBreak(typesetter, start, Double(width))
+            start += max(length, 1)
+            lines += 1
+        }
+        return max(lines, 1)
     }
 
     // MARK: - CoreText
