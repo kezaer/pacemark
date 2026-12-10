@@ -620,6 +620,22 @@ struct RememberedRowPresentationTests {
         #expect(PlanStatusActionRow.rowLabel(for: presentation) == "See\u{00A0}Go\u{00A0}Plans")
     }
 
+    /// A remembered Standard meter shows no per-window state, and VoiceOver hears none; an
+    /// engine row's stale meter still says "Last known".
+    @MainActor @Test func voiceOverHearsNoWindowStateOnARememberedStandardMeter() throws {
+        let snapshot = entry(.remembered).snapshot
+        let weekly = try #require(snapshot.windows.first { $0.kind == .weekly })
+        let reset = ResetPresentation(window: weekly, now: now,
+                                      health: ReadingHealth(snapshot: snapshot, isRemembered: true))
+        let remembered = UsageBarView(window: weekly, percentageMode: .remaining, now: now, meterStyle: .default,
+                                      reset: reset, showsWindowState: false)
+        #expect(!remembered.accessibilityValue.contains("Last known"))
+        #expect(!remembered.accessibilityValue.localizedCaseInsensitiveContains("read"))
+        let engine = UsageBarView(window: weekly, percentageMode: .remaining, now: now, meterStyle: .default,
+                                  reset: reset)
+        #expect(engine.accessibilityValue.contains("Last known"))
+    }
+
     @Test func voiceOverSaysNothingAboutReadingForARememberedRow() {
         let shown = presentation(entry(.remembered, readAgo: 2 * 86_400))
         let label = IdentityRowText.accessibilityParts(

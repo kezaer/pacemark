@@ -775,7 +775,8 @@ public struct UsageBarView: View {
     /// The word VoiceOver adds to a live Critical row's value.
     public static let criticalSpokenState = "critical"
 
-    private var accessibilityValue: String {
+    /// What VoiceOver reads for the row; public so tests can pin it.
+    public var accessibilityValue: String {
         // U8 (R8): the reset line is the row's whole statement; it carries no number.
         if compactLabel == nil, reset.isMissed { return reset.spoken }
         var parts: [String] = []
@@ -787,7 +788,8 @@ public struct UsageBarView: View {
         if reading.usesCriticalInk(dimmed: dimmed) {
             parts.append(Self.criticalSpokenState)
         }
-        if let stateText {
+        // U8: a remembered row shows no per-window state, so VoiceOver doesn't hear one either.
+        if showsWindowState, let stateText {
             parts.append(stateText)
         }
         parts.append(reset.spoken)

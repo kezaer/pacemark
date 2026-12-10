@@ -120,7 +120,8 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
         message = Self.status(provider: snapshot.providerID, health: readingHealth.status, attention: attention,
-                              hasReading: cells.contains { $0.value.displayedPercentage != nil })
+                              hasReading: cells.contains { $0.value.displayedPercentage != nil },
+                              showsPassedReset: cells.contains { $0.reset.isMissed && $0.reset.text != nil })
         // The reading's age is the footer's to tell, as it is on screen.
         accessibilityHint = UsageLimitSentence(snapshot: snapshot, now: now)?.text
     }
@@ -175,13 +176,14 @@ public struct LedgerRowRecipe: Sendable, Equatable {
 
     private static func status(
         provider: ProviderID, health: AccountHealth, attention: String?,
-        hasReading: Bool
+        hasReading: Bool, showsPassedReset: Bool
     ) -> String? {
         if let attention { return attention }
         switch health {
         case .remembered:
-            // A remembered row shows its cached reading and nothing about when it was read.
-            return hasReading ? nil : "No retained reading"
+            // A remembered row shows its cached reading, a value or the reset it last reported,
+            // and nothing about when it was read.
+            return hasReading || showsPassedReset ? nil : "No retained reading"
         case .transientStale where hasReading, .live where hasReading:
             return nil
         case .live:

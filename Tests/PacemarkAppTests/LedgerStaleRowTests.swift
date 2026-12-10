@@ -64,9 +64,11 @@ struct LedgerStaleRowTests {
         for stale in [withReading, withoutReading] {
             #expect(!LedgerAccountRow.dimsName(presentation(stale)))
         }
+        // A remembered row carries no status line or badge, so its name dims with its reading
+        // as a secondary row.
         let remembered = entry(.claude, label: "Personal", windows: windows(), freshness: offline,
                                capturedAt: readAt, kind: .remembered)
-        #expect(!LedgerAccountRow.dimsName(presentation(remembered)))
+        #expect(LedgerAccountRow.dimsName(presentation(remembered)))
     }
 
     @Test(arguments: DemoFixture.registeredProviderOrder, [

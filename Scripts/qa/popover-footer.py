@@ -101,6 +101,11 @@ def rendered_name_width(words, node, title):
     return 0
 
 
+# The remembered fixture (DemoFixture.rememberedRecords): Work keeps both cached values; both of
+# Studio's windows are past their reset, so it shows the two resets and no number.
+REMEMBERED_READINGS = {"Work": (2, 0), "Studio": (0, 2)}
+
+
 def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, status_titles=None):
     card = with_id(f"popover.card.codex#{fragment}")
     card_children = descendants_of(card)
@@ -114,6 +119,13 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
         children = descendants_of(rows[0])
         # A remembered row shows only its cached reading, never when it was read.
         check(f"{title} read-age label", sum("last read" in n["title"].lower() for n in children), 0)
+        if remembered and title in REMEMBERED_READINGS:
+            # At least the expected count where some are expected, none where none are.
+            percents, resets = REMEMBERED_READINGS[title]
+            found = sum(" percent " in n["title"] for n in children)
+            check(f"{title} cached percentages", min(found, percents) if percents else found, percents)
+            found = sum(n["title"].startswith("Reset ") for n in children)
+            check(f"{title} passed-reset lines", min(found, resets) if resets else found, resets)
         if status_titles and title in status_titles:
             check(f"{title} status message", sum(n["title"] == status_titles[title] for n in children), 1)
         names = [n for n in children if n["title"] == identity]
