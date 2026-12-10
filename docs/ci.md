@@ -42,7 +42,10 @@ leaves nothing cancelled. Then, right before the final statuses:
   a cancelled check run as failing even beside a passing status of the same name, so
   auto-merge would never fire. A run is deleted only if it is the first attempt, concluded
   `cancelled`, and no job in it passed or failed (a passed `Changed paths` helper is the one
-  exception).
+  exception). The same rule covers the PR's runs that an earlier run cancelled but never
+  cleaned up (a timeout or a slow cancel), so a retry clears them. A run where a job finished
+  while the cancel landed (a real result beside a cancelled check) is kept, with a warning that
+  gives the recovery command, `gh run rerun <id> --failed`.
 - It posts the final statuses after the deletions, because auto-merge re-checks on a status
   event, not on a deletion.
 

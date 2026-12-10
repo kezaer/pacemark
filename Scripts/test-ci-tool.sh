@@ -170,6 +170,7 @@ class HostedCleanup(unittest.TestCase):
         from unittest import mock
         import types
         events = []
+        self.cleared = []
         args = types.SimpleNamespace(pr=pr, rev=None if pr else "abc", job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
         wait = wait or (lambda ids, t: {i: {"state": "passed"} for i in ids})
         submitted = iter(range(100, 110))
@@ -184,7 +185,8 @@ class HostedCleanup(unittest.TestCase):
             mock.patch.object(ci, "wait_for_jobs", wait),
             mock.patch.object(ci, "summarize_job", lambda *a: ("success", "local", 1, None)),
             mock.patch.object(ci, "cancel_hosted", lambda *a, **k: events.append("cancel") or [(5, 1)]),
-            mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
+            mock.patch.object(ci, "owned_cancelled_runs", lambda *a: [(5, 1), (9, 1)]),
+            mock.patch.object(ci, "clear_cancelled_hosted", lambda slug, runs, **k: events.append("clear") or self.cleared.append(runs) or 1),
             mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{ctx}")),
             mock.patch.object(ci, "api", lambda path: {"base": {"ref": "main"}} if "/pulls/" in path else {"commit": {"sha": "b" * 40}}),
             mock.patch.object(ci, "say", lambda *a: None),
@@ -210,6 +212,29 @@ class HostedCleanup(unittest.TestCase):
         self.assertEqual(events[3:], ["cancel", "clear", "success:swift build + swift test", "success:Mac app tests",
                                       "success:QA display and rendered layout"])
 
+    def test_a_full_run_also_clears_runs_an_earlier_run_left_cancelled(self):
+        self.local(None, ui=True)
+        self.assertEqual(self.cleared, [[(5, 1), (9, 1)]])
+
+    def test_owned_cancelled_runs_are_this_prs_settled_first_attempts(self):
+        from unittest import mock
+        mine = {"event": "pull_request", "run_attempt": 1, "status": "completed", "conclusion": "cancelled", "pull_requests": [{"number": 7}]}
+        runs = [dict(mine, id=1), dict(mine, id=2, run_attempt=2), dict(mine, id=3, conclusion="failure"),
+                dict(mine, id=4, status="in_progress"), dict(mine, id=5, event="push"), dict(mine, id=6, pull_requests=[{"number": 8}]),
+                dict(mine, id=7, pull_requests=[])]
+        with mock.patch.object(ci, "pr_hosted_runs", lambda *a: runs):
+            self.assertEqual(ci.owned_cancelled_runs("o/r", "h" * 40, 7), [(1, 1)])
+
+    def test_a_run_mixed_by_a_job_finishing_mid_cancel_gets_a_rerun_hint(self):
+        from unittest import mock
+        said = []
+        run_ = {"status": "completed", "conclusion": "cancelled", "run_attempt": 1}
+        jobs = [{"name": "swift build + swift test", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": "cancelled"}]
+        with mock.patch.object(ci, "api", lambda path: {"jobs": jobs} if "/jobs" in path else run_), \
+                mock.patch.object(ci, "run", lambda *a, **k: self.fail("must not delete")), mock.patch.object(ci, "say", said.append):
+            self.assertEqual(ci.clear_cancelled_hosted("o/r", [(42, 1)], wait=0), 0)
+        self.assertTrue(any("gh run rerun 42 --failed --repo o/r" in line for line in said), said)
+
     def test_a_rev_run_never_cancels(self):
         events = self.local(None, ui=True, pr=None)
         self.assertNotIn("cancel", events)
@@ -234,6 +259,7 @@ class HostedCleanup(unittest.TestCase):
             {"id": 6, "status": "in_progress", "event": "pull_request", "run_attempt": 2, "pull_requests": [{"number": 7}]},
             {"id": 7, "status": "in_progress", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 7}]},
             {"id": 8, "status": "completed", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 7}]},
+            {"id": 9, "status": "queued", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 7}]},
         ]
         jobs = {1: [{"name": "Changed paths", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": None}],
                 7: [{"name": "swift build + swift test", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": None}]}
@@ -241,7 +267,10 @@ class HostedCleanup(unittest.TestCase):
 
         def api(path, *extra):
             if "/jobs" in path:
-                return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+                ident = int(path.split("/runs/")[1].split("/")[0])
+                if ident == 9:
+                    raise ci.CIError("HTTP 502")
+                return {"jobs": jobs[ident]}
             return {"workflow_runs": runs}
 
         def run(argv, **kwargs):

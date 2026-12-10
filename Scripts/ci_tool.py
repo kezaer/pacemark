@@ -370,7 +370,11 @@ def cancel_hosted(slug, head, number, *, dry_run):
         if attempt != 1:
             say(f"  left hosted run {ident} running: attempt {attempt}; cancelling a rerun would hide earlier results")
             continue
-        real = real_results((api(f"repos/{slug}/actions/runs/{ident}/jobs?per_page=100") or {}).get("jobs", []))
+        try:
+            real = real_results((api(f"repos/{slug}/actions/runs/{ident}/jobs?per_page=100") or {}).get("jobs", []))
+        except CIError as error:  # one run's lookup failing must not lose the cancels already made
+            say(f"  left hosted run {ident} alone: could not read its jobs ({str(error)[-80:]})")
+            continue
         if real:
             say(f"  left hosted run {ident} running: {', '.join(real)} already reported, so a cancel would leave a blocking check")
             continue
@@ -384,6 +388,16 @@ def cancel_hosted(slug, head, number, *, dry_run):
         say(f"  cancelled hosted run {ident} ({item['status']})")
         cancelled.append((ident, attempt))
     return cancelled
+
+
+def owned_cancelled_runs(slug, head, number):
+    """PR `number`'s own first-attempt runs on `head` that already concluded cancelled, e.g. by an
+    earlier `ci.sh local` that timed out before cleaning up. Returned as [(run id, 1)] for
+    clear_cancelled_hosted, which still deletes only those with no real result."""
+    return [(item["id"], 1) for item in pr_hosted_runs(slug, head)
+            if item.get("event") == "pull_request" and item.get("run_attempt") == 1
+            and item.get("status") == "completed" and item.get("conclusion") == "cancelled"
+            and [pr.get("number") for pr in item.get("pull_requests") or []] == [number]]
 
 
 def disposable_cancelled_run(run_, jobs, attempt):
@@ -419,6 +433,9 @@ def clear_cancelled_hosted(slug, cancelled, *, wait=60):
         if not disposable_cancelled_run(run_, jobs, attempt):
             say(f"  kept hosted run {ident} ({run_.get('status')}/{run_.get('conclusion')}, attempt {run_.get('run_attempt')})"
                 + ("; it may block the merge" if run_.get("status") != "completed" else ""))
+            if real_results(jobs) and any(job.get("conclusion") == "cancelled" for job in jobs):
+                say(f"  WARNING: hosted run {ident} has a real result and a cancelled job (a job finished mid-cancel); "
+                    f"its cancelled check blocks the merge. Recover with: gh run rerun {ident} --failed --repo {slug}")
             continue
         result = run(["gh", "api", "-X", "DELETE", f"repos/{slug}/actions/runs/{ident}"], check=False)
         detail = (result.stderr or result.stdout).strip()
@@ -593,6 +610,11 @@ def command_local(args):
         # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
         try:
             cancelled = cancel_hosted(slug, head, args.pr, dry_run=False)
+            # Also this PR's runs an earlier run cancelled but never cleaned up (timeout, slow cancel).
+            try:
+                cancelled += [item for item in owned_cancelled_runs(slug, head, args.pr) if item not in cancelled]
+            except CIError as error:
+                say(f"  could not look for earlier cancelled hosted runs: {str(error)[-120:]}")
             deleted = clear_cancelled_hosted(slug, cancelled) if cancelled else 0
         except CIError as error:
             say(f"  could not replace the hosted runs: {str(error)[-120:]}")
