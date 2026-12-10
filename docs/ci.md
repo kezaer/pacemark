@@ -18,7 +18,6 @@ Scripts/ci.sh local --pr 164 --job "Mac app tests"
 Scripts/ci.sh local --rev <sha>               # a pushed branch without a PR; statuses go on that SHA
 Scripts/ci.sh local --pr 164 --dry-run        # show the Xiabo submissions and status posts
 Scripts/ci.sh local --prs 164 165 166         # several PRs merged together, tested once
-Scripts/ci.sh local --prs 164 165 --merge     # then merge them in order
 Scripts/ci.sh gh --pr 164                     # rerun (or start) the hosted workflow
 Scripts/ci.sh status --pr 164                 # which source reported each job last
 ```
@@ -74,13 +73,15 @@ Each selected job runs once on that commit.
 
 - **All jobs pass:** every status description is built first and checked against GitHub's
   140 characters; a long PR list collapses to `#101…#117 (17 PRs)`. Then it checks that the base
-  tip and every PR head are still what was tested, and that every PR is still open. If anything
-  moved, it posts nothing and says so. Otherwise each head gets the same statuses as a `--pr`
-  run, ending `batch #A #B #C · merge together`; on a full run each PR's own hosted runs are
-  replaced first, by the `--pr` rule. It prints the order to merge them in, and warns about PRs
-  with auto-merge on, since those merge as soon as the statuses land.
-- **`--merge`:** after a pass, it merges the PRs in order with merge commits, retrying while
-  GitHub recomputes mergeability, and stops at the first PR that does not merge.
+  tip and every PR head are still what was tested, that every PR is still open, and that none
+  has auto-merge on (auto-merge would land that PR alone as soon as its statuses arrive). If any
+  check fails it posts nothing and exits 1; for auto-merge, disable it
+  (`gh pr merge N --disable-auto`) or run each PR with `--pr N`. On a full run it then replaces
+  each PR's own hosted runs by the `--pr` rule, checks everything again (the cleanup waits for
+  runs to settle), and only then posts the same statuses as a `--pr` run on every head, ending
+  `batch #A #B #C · merge together`.
+- **Merging is yours:** a pass means the PRs work together, not one by one. Merge the whole
+  batch, in the order the command prints. Leaving one out means testing the rest again.
 - **A job fails:** nothing is posted on the PR heads, because the run cannot tell which PR broke
   it. Hosted runs are left going. The command prints how to split the batch (two halves, or
   `--pr N` per PR).

@@ -428,31 +428,30 @@ class Batch(unittest.TestCase):
         self.assertEqual(seen[0][-4:], ["--rev", "m" * 40, "--base", "b" * 40])
         self.assertNotIn("--base", seen[1])
 
-    def run_batch(self, job, outcome, merge=False, prs=None, merges=None):
-        """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted, status and merge calls).
+    def run_batch(self, job, outcome, prs=None, prs_after_cleanup=None):
+        """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted and status calls).
 
-        `prs` overrides what GitHub reports for a PR right before posting; `merges` lists gh merge exit codes."""
+        `prs` overrides what GitHub reports for a PR once the batch passed; `prs_after_cleanup`
+        what it reports once the hosted cleanup ran."""
         from unittest import mock
         import types
         events = []
-        args = types.SimpleNamespace(prs=[1, 2], job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r", merge=merge)
+        args = types.SimpleNamespace(prs=[1, 2], job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
         submitted = iter(range(100, 110))
         heads = [(1, "a" * 40), (2, "c" * 40)]
-        merges = list(merges or [])
         reported = {1: {"state": "open", "head": {"sha": "a" * 40}, "base": {"ref": "main"}, "auto_merge": None},
                     2: {"state": "open", "head": {"sha": "c" * 40}, "base": {"ref": "main"}, "auto_merge": None}}
         reported.update(prs or {})
 
         def api(path):
             if "/pulls/" in path:
-                return reported[int(path.rsplit("/", 1)[1])]
+                number = int(path.rsplit("/", 1)[1])
+                if "clear" in events and prs_after_cleanup and number in prs_after_cleanup:
+                    return prs_after_cleanup[number]
+                return reported[number]
             return {"commit": {"sha": "b" * 40}}
 
         def run(argv, **k):
-            if argv[:3] == ["gh", "pr", "merge"]:
-                code = merges.pop(0)
-                events.append(f"merge:{argv[3]}:{code}")
-                return mock.Mock(returncode=code, stdout="", stderr="not mergeable")
             return mock.Mock(stdout=json.dumps({"id": next(submitted)}))
 
         patches = [
@@ -466,6 +465,7 @@ class Batch(unittest.TestCase):
             mock.patch.object(ci, "wait_for_jobs", lambda ids, t: {i: {"state": "passed"} for i in ids}),
             mock.patch.object(ci, "summarize_job", lambda *a: (outcome, "local", 1, None)),
             mock.patch.object(ci, "cancel_hosted", lambda slug, head, number, **k: events.append(f"cancel:{head[0]}") or [(5, 1)]),
+            mock.patch.object(ci, "owned_cancelled_runs", lambda *a: []),
             mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
             mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{sha[0]}:{ctx}")),
             mock.patch.object(ci, "api", api),
@@ -498,12 +498,16 @@ class Batch(unittest.TestCase):
         self.assertEqual(self.run_batch(None, "success", prs={2: moved}), (1, []))
         self.assertEqual(self.run_batch(None, "success", prs={1: dict(moved, state="closed")}), (1, []))
 
-    def test_merge_lands_the_batch_in_order_and_stops_at_the_first_failure(self):
-        code, events = self.run_batch(None, "success", merge=True, merges=[0, 0])
-        self.assertEqual((code, [e for e in events if e.startswith("merge")]), (0, ["merge:1:0", "merge:2:0"]))
-        self.assertLess(max(i for i, e in enumerate(events) if e.startswith("success")), events.index("merge:1:0"))
-        code, events = self.run_batch(None, "success", merge=True, merges=[1, 1, 1, 1])
-        self.assertEqual((code, [e for e in events if e.startswith("merge")]), (1, ["merge:1:1"] * 4))
+    def test_auto_merge_on_any_pr_posts_nothing(self):
+        auto = {"state": "open", "head": {"sha": "c" * 40}, "base": {"ref": "main"}, "auto_merge": {"merge_method": "merge"}}
+        self.assertEqual(self.run_batch(None, "success", prs={2: auto}), (1, []))
+
+    def test_a_change_during_the_hosted_cleanup_posts_nothing(self):
+        moved = {"state": "open", "head": {"sha": "d" * 40}, "base": {"ref": "main"}, "auto_merge": None}
+        code, events = self.run_batch(None, "success", prs_after_cleanup={1: moved})
+        self.assertEqual(code, 1)
+        self.assertIn("clear", events)
+        self.assertFalse([e for e in events if e.startswith("success")], events)
 
 
 class Arguments(unittest.TestCase):
@@ -514,7 +518,6 @@ class Arguments(unittest.TestCase):
         self.assertEqual(self.parse("local", "--pr", "7", "--job", "Mac app tests").pr, 7)
         self.assertEqual(self.parse("local", "--rev", "abc").rev, "abc")
         self.assertEqual(self.parse("local", "--prs", "174", "175", "--job", "QA display and rendered layout").prs, [174, 175])
-        self.assertTrue(self.parse("local", "--prs", "1", "2", "--merge").merge)
         for bad in (("local",), ("local", "--pr", "1", "--rev", "x"), ("local", "--pr", "1", "--prs", "2"),
                     ("local", "--prs"), ("status", "--prs", "1"), ("status",), ("nope", "--pr", "1")):
             with self.assertRaises(SystemExit), open(os.devnull, "w") as sink:

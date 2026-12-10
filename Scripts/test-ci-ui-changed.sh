@@ -21,6 +21,7 @@ check true
 # A batch commit on a branch other than main is diffed against its own captured base, given as
 # --base or as the Pacemark-CI-Base trailer ci.sh writes, never against origin/main.
 (
+    unset GITHUB_EVENT_NAME PACEMARK_CI_FORCE_UI  # the fixture checks the diff, not the push/force overrides
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
     export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@invalid
     mkdir -p "$tmp/Scripts" "$tmp/Sources/PacemarkApp" "$tmp/docs"
@@ -36,6 +37,7 @@ check true
     docs_only=$(git commit-tree "$(git write-tree)" -p "$base" -m "CI batch" -m "Pacemark-CI-Base: $base")
     [[ $(Scripts/ci-ui-changed.sh --rev "$docs_only") == false ]] || { echo "trailer base ignored" >&2; exit 1; }
     [[ $(Scripts/ci-ui-changed.sh --rev "$docs_only" --base "$base") == false ]] || { echo "--base ignored" >&2; exit 1; }
+    [[ $(GITHUB_EVENT_NAME=push Scripts/ci-ui-changed.sh --rev "$docs_only") == true ]] || { echo "push must run screen QA" >&2; exit 1; }
     plain=$(git commit-tree "$(git write-tree)" -p "$base" -m "no trailer")
     [[ $(Scripts/ci-ui-changed.sh --rev "$plain") == true ]] || { echo "origin/main fallback changed" >&2; exit 1; }
     echo 'let y = 2' > Sources/PacemarkApp/View.swift; git add -A

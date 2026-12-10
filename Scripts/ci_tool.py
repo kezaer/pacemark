@@ -719,8 +719,6 @@ def resolve_target(args, root, slug):
 def command_local(args):
     if getattr(args, "prs", None):
         return command_local_batch(args)
-    if getattr(args, "merge", False):
-        raise CIError("--merge goes with --prs.")
     root = git("rev-parse", "--show-toplevel")
     slug = repo_slug(args.repo_slug)
     head, tested, base, label = resolve_target(args, root, slug)
@@ -781,6 +779,14 @@ def command_local(args):
         ident = submitted[key]
         results[key] = summarize_job(ident, finished[ident], names[key])
         failed = failed or results[key][0] != "success"
+    # Every description is built (and checked against GitHub's limit) before hosted CI is touched.
+    final = []
+    for key in selected:
+        state, runner, seconds, note = results[key]
+        final.append((names[key], state, describe_status(state, job_id=submitted[key], runner=runner, tested=tested,
+                                                         base=base, seconds=seconds, note=note)))
+    reposts = [(names[key], "success", describe_status("success", job_id=0, runner="skipped", tested=tested, base=base,
+                                                       skipped=True)) for key in skipped]
     deleted = 0
     if replaces_hosted and not failed:
         # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
@@ -794,17 +800,9 @@ def command_local(args):
             deleted = clear_cancelled_hosted(slug, cancelled) if cancelled else 0
         except CIError as error:
             say(f"  could not replace the hosted runs: {str(error)[-120:]}")
-    if deleted and not selected:
-        for key in skipped:  # every job was skipped: re-post so a status event follows the deletion
-            post_status(slug, head, names[key], "success",
-                        describe_status("success", job_id=0, runner="skipped", tested=tested, base=base, skipped=True),
-                        dry_run=False)
-    for key in selected:
-        state, runner, seconds, note = results[key]
-        post_status(slug, head, names[key], state,
-                    describe_status(state, job_id=submitted[key], runner=runner, tested=tested, base=base,
-                                    seconds=seconds, note=note),
-                    dry_run=False)
+    # Every job skipped: re-post a skipped status so a status event follows the deletion.
+    for context, state, description in (reposts if deleted and not selected else []) + final:
+        post_status(slug, head, context, state, description, dry_run=False)
     if args.pr:
         # Not pull_request(): the statuses just posted may have let auto-merge close the PR.
         base_ref = api(f"repos/{slug}/pulls/{args.pr}")["base"]["ref"]
@@ -875,42 +873,39 @@ def command_local_batch(args):
         state, runner, seconds, note = results[key]
         statuses.append((names[key], state, describe_status(state, job_id=submitted[key], runner=runner, tested=tested,
                                                             base=base, seconds=seconds, note=note, batch=numbers)))
-    if not args.dry_run:
-        moved, auto = batch_state(slug, heads, base_ref, base)
-        if moved:
-            say("\nNOT POSTED: the batch passed, but what it tested changed since: " + "; ".join(moved)
-                + ". Run the batch again.")
-            return 1
-        if auto and not args.merge:
-            say("  note: auto-merge is on for " + ", ".join(f"#{n}" for n in auto)
-                + "; they merge as soon as these statuses land. Merge the rest of the batch with them.")
+    if not args.dry_run and not batch_still_tested(slug, heads, base_ref, base, "before touching hosted CI"):
+        return 1
 
     replaces_hosted = len(selected) == len(jobs)  # skipped jobs still count: they are reported too
-    for number, head in heads:
-        if replaces_hosted:
-            # Only this PR's own runs, and only now that the batch passed; then delete what was cancelled.
+    if replaces_hosted:
+        for number, head in heads:
+            # Only this PR's own runs, and only now that the batch passed; then delete what was cancelled,
+            # plus this PR's runs an earlier batch cancelled but never cleaned up.
             try:
                 cancelled = cancel_hosted(slug, head, number, dry_run=args.dry_run)
-                if cancelled and not args.dry_run:
-                    clear_cancelled_hosted(slug, cancelled)
+                if not args.dry_run:
+                    cancelled += [item for item in owned_cancelled_runs(slug, head, number) if item not in cancelled]
+                    if cancelled:
+                        clear_cancelled_hosted(slug, cancelled)
             except CIError as error:
                 say(f"  could not replace the hosted runs of #{number}: {str(error)[-120:]}")
+    # The cleanup waits for runs to settle, so check again right before posting.
+    if not args.dry_run and not batch_still_tested(slug, heads, base_ref, base, "after the hosted cleanup"):
+        return 1
+    for number, head in heads:
         for context, state, description in statuses:
             post_status(slug, head, context, state, description, dry_run=args.dry_run)
-    order = ", then ".join(f"#{n}" for n in numbers)
     say(f"\n{'DRY RUN: would post statuses' if args.dry_run else 'PASSED: statuses posted'} on "
         + ", ".join(f"#{n} {short(h)}" for n, h in heads))
-    if args.dry_run:
-        return 0
-    if not args.merge:
-        say(f"These PRs passed together, not one by one. Merge the whole batch, in order: {order}"
-            f" (or rerun with --merge). Leaving one out means testing the rest again.")
-        return 0
-    return merge_batch(slug, numbers)
+    say("These PRs passed together, not one by one. Merge the whole batch, in order: "
+        + ", then ".join(f"#{n}" for n in numbers) + ". Leaving one out means testing the rest again.")
+    return 0
 
 
-def batch_state(slug, heads, base_ref, base):
-    """Right before posting: ([what changed since the batch was built], [PRs with auto-merge on])."""
+def batch_still_tested(slug, heads, base_ref, base, when):
+    """Is every PR still open, unchanged, on the tested base tip, and without auto-merge?
+
+    Auto-merge would land a PR alone as soon as its statuses arrive, so a batch refuses it."""
     moved, auto = [], []
     tip = api(f"repos/{slug}/branches/{base_ref}")["commit"]["sha"]
     if tip != base:
@@ -923,29 +918,18 @@ def batch_state(slug, heads, base_ref, base):
             moved.append(f"PR #{number} head moved {short(head)} -> {short(pr['head']['sha'])}")
         elif pr["base"]["ref"] != base_ref:
             moved.append(f"PR #{number} now targets {pr['base']['ref']}")
-        elif pr.get("auto_merge"):
+        if pr.get("auto_merge"):
             auto.append(number)
-    return moved, auto
-
-
-def merge_batch(slug, numbers, attempts=4):
-    """`--merge`: merge the batch PRs in order with merge commits, stopping at the first that fails."""
-    for index, number in enumerate(numbers):
-        for attempt in range(attempts):
-            result = run(["gh", "pr", "merge", str(number), "--merge", "--repo", slug], check=False)
-            if result.returncode == 0:
-                say(f"  merged #{number}")
-                break
-            if attempt + 1 < attempts:
-                time.sleep(10)  # GitHub recomputes mergeability after the previous merge
-        else:
-            rest = numbers[index:]
-            say(f"\nMERGE STOPPED at #{number}: {(result.stderr or result.stdout).strip()[-200:]}")
-            say("Not merged: " + ", ".join(f"#{n}" for n in rest) + ". They were tested together with the PRs already"
-                " merged; merge them next, or run the batch again.")
-            return 1
-    say("Merged the whole batch: " + ", ".join(f"#{n}" for n in numbers))
-    return 0
+    if auto:
+        say(f"\nNOT POSTED ({when}): auto-merge is on for " + ", ".join(f"#{n}" for n in auto)
+            + ", which would merge alone as soon as its statuses land. Disable auto-merge on it"
+            " (gh pr merge N --disable-auto) or run each PR with --pr N.")
+        return False
+    if moved:
+        say(f"\nNOT POSTED ({when}): the batch passed, but what it tested changed: " + "; ".join(moved)
+            + ". Run the batch again.")
+        return False
+    return True
 
 
 def summarize_job(ident, job, label):
@@ -1068,9 +1052,7 @@ def build_parser():
             target.add_argument("--rev", metavar="SHA", help="a pushed revision without a PR (statuses go on it)")
             target.add_argument("--prs", type=int, nargs="+", metavar="N",
                                 help="several PRs merged together onto their base and tested once; "
-                                     "on a pass every PR head gets the statuses, to be merged together")
-            item.add_argument("--merge", action="store_true",
-                              help="with --prs: after a pass, merge the PRs in order (merge commits), stopping at the first failure")
+                                     "on a pass every PR head gets the statuses; merge them together")
             item.add_argument("--worker", help="pin every job to one Xiabo runner")
             item.add_argument("--timeout", type=int, default=10800, help="seconds to wait for Xiabo")
         item.add_argument("--job", action="append", metavar="NAME", help="only this job (key or hosted name); repeatable")
