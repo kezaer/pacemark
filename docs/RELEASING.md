@@ -13,7 +13,7 @@ Finder, Sparkle and Homebrew use the same stapled Apple-silicon DMG. A successfu
 ## Cut a release with one command
 
 `Scripts/release-cut.sh X.Y.Z --notes notes.md` runs the whole local-signing path below, starting from a clean checkout of main:
-1. It opens the version bump PR (the next build number, `xcodegen`, the notes) and sets it to auto-merge. Main requires the three CI checks, so the PR merges only once they pass. `--ci local` runs them through Xiabo; the default is GitHub.
+1. It runs precheck, opens the version bump PR with the next build number and release notes, then runs the two required jobs through the [merge train](ci.md).
 2. It runs the live smoke on the merge commit, then tags it.
 3. It signs, notarizes and publishes on this Mac.
 4. It dispatches promotion. If no macOS runner takes promotion within 15 minutes, it verifies locally, promotes on Linux and bumps the tap here.
@@ -37,7 +37,7 @@ For a pre-integration rehearsal, run `Scripts/release.sh package v0.0.0-test --l
 
 ## Verification tiers
 
-1. **Fixture tests.** Run the build, copy, design and Swift tests in [AGENTS.md](../AGENTS.md). Run `Scripts/build-app.sh --deps-only` and `Scripts/test-mac-app.sh` for the hosted suite. Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server contract. It generates schema with a fresh empty CODEX_HOME and compares it to requests emitted to a local fixture peer and outcomes decoded by Pacemark.
+1. **Fixture tests.** Run precheck and land the release commit through the merge train as described in [AGENTS.md](../AGENTS.md). Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server contract. It generates schema with a fresh empty CODEX_HOME and compares it to requests emitted to a local fixture peer and outcomes decoded by Pacemark.
 2. **Virtual-display QA.** Run the relevant [UI pass](dev/LOCAL-MODELS.md) in both appearances. The native status item and active Space belong to tier 3. Use the `--real-shape` pass for the Codex popover and Accounts settings.
 3. **Live smoke.** Required for every release commit and changes to menu-bar, callout, status-item or account-discovery behavior. From a clean checkout, run `Scripts/qa/live-smoke.sh` in an unlocked macOS console session with Screen Recording access for the invoking host, ImageMagick and a writable `/Applications`. Keep the main screen awake and leave focus and the pointer alone during the run. Settings briefly takes focus as part of the check. The script stages and removes its dedicated demo bundle. It writes `.build/live-smoke/<sha>/report.json` and keeps the matching strip captures and filtered logs in the adjacent run directory. The screen captures can include the desktop beneath the strip. Review them before sharing.
 

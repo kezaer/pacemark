@@ -1,6 +1,6 @@
 #!/bin/bash
 # Self-test: live QA that reports "infrastructure unavailable" (exit 77) fails in CI with the
-# reason and is only skipped outside CI, and no workflow step swallows that exit again.
+# reason and is only skipped outside CI, and the on-demand recipe uses the wrapper.
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
 root=$(dirname "$scripts")
@@ -58,14 +58,14 @@ run - - 64 || true; expect 64 "usage-style status"
 # The wrapper insists on a label and a command.
 status=0; "$wrapper" "label" > /dev/null 2>&1 || status=$?; [[ $status == 64 ]] || fail "bad usage returned $status"
 
-# No workflow step may treat exit 77 as a pass again; live steps go through the wrapper.
+# On-demand QA still treats exit 77 as a failed capture.
 cd "$root"
-if grep -nE '== *77|!= *77|exit 77' .github/workflows/*.yml; then
-    echo "A workflow step handles exit 77 itself; use Scripts/qa/require-live.sh" >&2; exit 1
+if grep -nE '== *77|!= *77|exit 77' Scripts/qa/ci-live.sh; then
+    echo "The live recipe handles exit 77 itself; use Scripts/qa/require-live.sh" >&2
+    exit 1
 fi
-for step in 'display-smoke.sh --display-only' 'Scripts/qa/ledger-rhythm.sh' 'ledger-hover-tips.py' 'rendered-matrix.sh "$output" --profile smoke --live-only'; do
-    grep -F "$step" .github/workflows/ci.yml | grep -Eq 'require-live' \
-        || grep -B2 -F "$step" .github/workflows/ci.yml | grep -Fq 'require-live' \
-        || { echo "ci.yml runs '$step' without Scripts/qa/require-live.sh" >&2; exit 1; }
+for step in 'display-smoke.sh --display-only' 'Scripts/qa/ledger-rhythm.sh' 'ledger-hover-tips.py' '--profile smoke --live-only'; do
+    grep -B1 -F -- "$step" Scripts/qa/ci-live.sh | grep -Fq '"$live"' \
+        || { echo "The live recipe runs '$step' without require-live.sh" >&2; exit 1; }
 done
-echo 'Live QA that cannot run fails CI with its reason and only skips outside CI.'
+echo 'Live QA that cannot run reports its reason.'

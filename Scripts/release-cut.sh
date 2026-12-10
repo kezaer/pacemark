@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Cut a Pacemark release end to end: version bump PR → green CI → auto-merge → live smoke
+# Cut a Pacemark release end to end: version bump PR → merge train → live smoke
 # on the merge commit → tag → sign, notarize and publish → promote, Pages and Homebrew on
 # GitHub → verify the live feed → install the notarized DMG into /Applications.
 #
-#   Scripts/release-cut.sh 1.5.13 --notes path/to/notes.md [--ci gh|local] [--no-install]
+#   Scripts/release-cut.sh 1.5.13 --notes path/to/notes.md [--no-install]
 #
 # Each stage checks whether it already happened (PR merged, tag pushed, release published,
 # feed promoted), so rerunning after a failure resumes where it stopped.
@@ -18,18 +18,16 @@ feed=https://kezaer.github.io/pacemark/appcast.xml
 die() { echo "release-cut: $*" >&2; exit 1; }
 say() { printf '\n== %s\n' "$*"; }
 
-version= notes= ci=gh install=true
+version= notes= install=true
 while (($#)); do
   case $1 in
     --notes) notes=${2:?}; shift 2 ;;
-    --ci) ci=${2:?}; shift 2 ;;
     --no-install) install=false; shift ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) [[ -z $version ]] || die "unexpected argument: $1"; version=$1; shift ;;
   esac
 done
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: release-cut.sh X.Y.Z --notes FILE [--ci gh|local] [--no-install]"
-[[ $ci == gh || $ci == local ]] || die "--ci is gh or local"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: release-cut.sh X.Y.Z --notes FILE [--no-install]"
 tag=v$version
 branch=release-$version
 work=$root/.build/release-cut/$tag
@@ -45,7 +43,7 @@ caffeinate -dimsu -w $$ &
 
 git fetch --quiet origin main --tags
 
-# 1. Version bump and notes, through a PR that merges itself once CI passes.
+# 1. Version bump and notes, through the merge train.
 pr=$(retry gh pr list --repo $repo --head "$branch" --state all --json number,state \
   --jq 'map(select(.state != "CLOSED")) | .[0].number // empty')
 if [[ -z $pr ]]; then
@@ -64,6 +62,7 @@ if [[ -z $pr ]]; then
   grep -q "MARKETING_VERSION = $version;" "$bump/Pacemark.xcodeproj/project.pbxproj" || die "xcodegen didn't apply $version"
   git -C "$bump" add -A
   git -C "$bump" commit --quiet -m "Pacemark $version"
+  (cd "$bump" && Scripts/precheck.sh)
   git -C "$bump" push --quiet -u origin "$branch"
   pr=$(cd "$bump" && gh pr create --repo $repo --base main --head "$branch" --title "Pacemark $version" \
     --body "Version $version (build $build) and its release notes. Opened by Scripts/release-cut.sh." \
@@ -75,33 +74,15 @@ echo "Release PR #$pr"
 
 state=$(retry gh pr view "$pr" --repo $repo --json state --jq .state)
 if [[ $state == OPEN ]]; then
-  retry gh pr merge "$pr" --repo $repo --auto --merge >/dev/null
-  if [[ $ci == local ]]; then
-    say "CI through Xiabo"
-    Scripts/ci.sh local --pr "$pr" --timeout 7000
-  fi
-  say "Waiting for CI and auto-merge of #$pr"
-  # `ci.sh status` reads the latest report per job from either source, so a hosted run
-  # cancelled for a local one (or for want of a runner) doesn't count as a failure.
-  deadline=$((SECONDS + 3 * 3600)) ready_since=
-  while :; do
-    state=$(retry gh pr view "$pr" --repo $repo --json state --jq .state)
-    [[ $state == MERGED ]] && break
-    [[ $state == CLOSED ]] && die "#$pr was closed"
-    status=$(Scripts/ci.sh status --pr "$pr" 2>/dev/null || true)
-    if grep -Eq '^  [^:]+: (failure|error) ' <<<"$status"; then
-      grep -E '^  [^:]+: (failure|error) ' <<<"$status" >&2
-      die "CI failed on #$pr — fix it, or rerun the jobs (Scripts/ci.sh local --pr $pr), then rerun this"
-    fi
-    if grep -q 'Ready to merge on CI: yes' <<<"$status"; then
-      ready_since=${ready_since:-$SECONDS}
-      ((SECONDS - ready_since < 900)) || die "#$pr is green but auto-merge hasn't merged it in 15 minutes"
-    fi
-    ((SECONDS < deadline)) || die "#$pr hasn't merged after 3 hours"
-    sleep 60
-  done
+  say "Release merge train"
+  Scripts/ci.sh train "$pr" --timeout 7000
 fi
-sha=$(retry gh pr view "$pr" --repo $repo --json mergeCommit --jq .mergeCommit.oid)
+sha=
+for _ in {1..5}; do
+  sha=$(retry gh pr view "$pr" --repo $repo --json mergeCommit --jq '.mergeCommit.oid // empty')
+  [[ -n $sha ]] && break
+  sleep 1
+done
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "couldn't read the merge commit of #$pr"
 echo "Release commit $sha"
 

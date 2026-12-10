@@ -5,8 +5,11 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$scripts")
 cd "$root"
 PYTHONDONTWRITEBYTECODE=1 python3 -B - "$scripts" <<'PY'
-import json, os, sys, unittest
+import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+from unittest import mock
 sys.path.insert(0, sys.argv[1])
+import precheck
 import ci_tool as ci
 
 ROOT = os.path.dirname(sys.argv[1])
@@ -20,7 +23,6 @@ class JobMapping(unittest.TestCase):
         self.assertEqual(dict(JOBS), {
             "swift-package": "swift build + swift test",
             "mac-app-tests": "Mac app tests",
-            "qa-display-smoke": "QA display and rendered layout",
         })
 
     def test_every_job_has_one_recipe_that_replays_it(self):
@@ -28,21 +30,21 @@ class JobMapping(unittest.TestCase):
 
     def test_recipe_drift_is_reported(self):
         self.assertIn("no recipe for job mac-app-tests", ci.check_recipes(JOBS, {k: v for k, v in RECIPES.items() if k != "mac-app-tests"}))
-        self.assertIn("recipe extra has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "extra": {}}))
+        self.assertIn("recipe extra has no job in ci.yml (use qa-live or dev-* for on-demand runs)", ci.check_recipes(JOBS, {**RECIPES, "extra": {}}))
         self.assertTrue(ci.check_recipes(JOBS, {**RECIPES, "swift-package": {"command": ["true"], "requires": ["os=macos"]}}))
 
     def test_job_selection(self):
         keys = [k for k, _ in JOBS]
         self.assertEqual(ci.resolve_jobs(JOBS, None), keys)
         self.assertEqual(ci.resolve_jobs(JOBS, ["Mac app tests"]), ["mac-app-tests"])
-        self.assertEqual(ci.resolve_jobs(JOBS, ["qa-display-smoke", "swift-package", "swift-package"]), ["swift-package", "qa-display-smoke"])
+        self.assertEqual(ci.resolve_jobs(JOBS, ["mac-app-tests", "swift-package", "swift-package"]), keys)
         with self.assertRaises(ci.CIError):
             ci.resolve_jobs(JOBS, ["nope"])
 
     def test_only_the_graphical_jobs_are_pinned(self):
         pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items() if k in dict(JOBS)}
-        self.assertEqual(pins, {"swift-package": None, "mac-app-tests": "local", "qa-display-smoke": "local"})
-        argv = ci.xiabo_submit_argv("/r", "abc", "qa-display-smoke", RECIPES["qa-display-smoke"])
+        self.assertEqual(pins, {"swift-package": None, "mac-app-tests": "local"})
+        argv = ci.xiabo_submit_argv("/r", "abc", "qa-live", RECIPES["qa-live"])
         self.assertEqual(argv[argv.index("--worker") + 1], "local")
         self.assertNotIn("--worker", ci.xiabo_submit_argv("/r", "abc", "swift-package", RECIPES["swift-package"]))
         self.assertEqual(ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"], "air32")[-2:], ["--worker", "air32"])
@@ -56,21 +58,6 @@ class Statuses(unittest.TestCase):
         rev = ci.describe_status("failure", job_id=3, runner="local", tested="a" * 40, base=None)
         self.assertEqual(ci.parse_status_description(rev)["rev"], "aaaaaaa")
         self.assertIsNone(ci.parse_status_description("Build succeeded"))
-
-    def test_live_qa_that_could_not_run_is_named_in_the_status(self):
-        log = "x\nlive QA could not run: Ledger rhythm geometry: Accessibility permission required for python3.14 (/Users/me/Library/Application Support/Xiabo/Runner/python/bin/python3.14)\n"
-        note = ci.live_qa_note(log)
-        self.assertEqual(note, "live QA could not run: Accessibility permission required for python3.14 (/Users/me/Library/Application Support/Xiabo/Runner/python/bin/python3.14)")
-        text = ci.describe_status("failure", job_id=32, runner="local", tested="1" * 40, base="2" * 40, seconds=754, note=note)
-        self.assertLessEqual(len(text), 140)
-        self.assertIn("failed: live QA could not run", text)
-        self.assertEqual(ci.parse_status_description(text), {"job": 32, "runner": "local", "merge": "1111111", "base": "2222222", "rev": None})
-        self.assertTrue(text.endswith("12m34s"))
-        self.assertEqual(ci.live_qa_note("**live QA could not run: Ledger rhythm geometry: Screen Recording permission required for x**\n"),
-                         "live QA could not run: Screen Recording permission required for x")
-        self.assertIsNone(ci.live_qa_note("ordinary failure\n"))
-        self.assertIn("failed", ci.describe_status("failure", job_id=1, runner="local", tested="1" * 40, base=None))
-        self.assertNotIn("live QA", ci.describe_status("success", job_id=1, runner="local", tested="1" * 40, base=None, note=note))
 
     def test_xiabo_states(self):
         self.assertEqual([ci.state_for(s) for s in ("passed", "failed", "unresolved", "withdrawn")], ["success", "failure", "error", "error"])
@@ -102,7 +89,7 @@ class AdHoc(unittest.TestCase):
             self.assertEqual(RECIPES[key]["command"][0], "Scripts/dev-run.sh")
         self.assertEqual({k: (RECIPES[k].get("ci") or {}).get("pin") for k in dev},
                          {"dev-swift-test": None, "dev-mac-app-tests": "local", "dev-ui-pass": "local", "dev-ledger-rhythm": "local"})
-        self.assertIn("recipe stray has no job in ci.yml (name non-CI recipes dev-*)", ci.check_recipes(JOBS, {**RECIPES, "stray": {"command": ["x"], "requires": ["os=macos"]}}))
+        self.assertIn("recipe stray has no job in ci.yml (use qa-live or dev-* for on-demand runs)", ci.check_recipes(JOBS, {**RECIPES, "stray": {"command": ["x"], "requires": ["os=macos"]}}))
 
     def test_adhoc_command_form(self):
         argv = ci.xiabo_adhoc_argv("/r", "abc", ["Scripts/dev-run.sh", "ui-pass", "--pace-states"], pin_local=True)
@@ -110,6 +97,80 @@ class AdHoc(unittest.TestCase):
         self.assertEqual(argv[argv.index("--worker") + 1], "local")
         self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "--requires"], ["os=macos", "xcode=27"])
         self.assertNotIn("--worker", ci.xiabo_adhoc_argv("/r", "abc", ["true"], pin_local=False))
+
+
+class Train(unittest.TestCase):
+    def test_order_and_conflict(self):
+        with tempfile.TemporaryDirectory() as root:
+            def git(*args):
+                return ci.run(["git", *args], cwd=root, env={**os.environ, **ci.MERGE_IDENTITY}).stdout.strip()
+
+            def commit(name, path, value):
+                Path(root, path).write_text(value)
+                git("add", ".")
+                git("commit", "-qm", name)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-qb", "main")
+            base = commit("base", "one", "base")
+            one = commit("one", "one", "change")
+            git("checkout", "--detach", base)
+            two = commit("two", "two", "separate")
+            conflict = commit("conflict", "one", "conflict")
+            pr = {"head": {"label": "owner:branch"}, "title": "Title"}
+            first = ci.merge_pr(root, base, base, 1, pr, one)
+            second = ci.merge_pr(root, base, first, 2, pr, two)
+            self.assertEqual(git("rev-list", "--parents", "-1", second).split(), [second, first, two])
+            self.assertEqual(git("rev-list", "--parents", "-1", first).split(), [first, base, one])
+            self.assertEqual(git("log", "-1", "--format=%s", first), "Merge pull request #1 from owner/branch")
+            self.assertEqual(git("show", f"{second}:one"), "change")
+            self.assertEqual(git("show", f"{second}:two"), "separate")
+            self.assertEqual(second, ci.merge_pr(root, base, first, 2, pr, two))
+            with self.assertRaisesRegex(ci.CIError, "PR #3 conflicts"):
+                ci.merge_pr(root, base, second, 3, pr, conflict)
+            self.assertEqual(git("rev-parse", "HEAD"), conflict)
+
+    def test_main_movement_rebuilds_the_train_and_keeps_status_targets(self):
+        args = ci.build_parser().parse_args(["train", "1", "--repo-slug", "o/r"])
+        pr = {"state": "open", "head": {"sha": "head"}, "base": {"ref": "main"}, "auto_merge": None}
+        finished = {name: ("success", idx, "local", 1) for idx, (_, name) in enumerate(JOBS, 10)}
+        calls = []
+        def record(root, tested, base, jobs, recipes, timeout, **kw):
+            calls.append(("run", tested, base))
+            return finished
+
+        with (mock.patch.object(ci, "git", return_value="/r"),
+              mock.patch.object(ci, "pull_request", return_value=pr),
+              mock.patch.object(ci, "fetch_head", return_value="head"),
+              mock.patch.object(ci, "fetch_base", side_effect=["base1", "base2"]),
+              mock.patch.object(ci, "main_tip", return_value="base2"),
+              mock.patch.object(ci, "merge_pr", side_effect=["train1", "train2"]),
+              mock.patch.object(ci, "load_definitions", return_value=(JOBS, RECIPES)),
+              mock.patch.object(ci, "run_jobs", side_effect=record),
+              mock.patch.object(ci, "post_status", side_effect=lambda repo, target, name, *a, **k: calls.append(("status", target, name))),
+              mock.patch.object(ci, "run", return_value=subprocess.CompletedProcess([], 1, "", "")) as run,
+              mock.patch.object(ci, "say")):
+            # Ancestry check returns 1 (merge needed), final push succeeds.
+            run.side_effect = lambda argv, **kw: subprocess.CompletedProcess(argv, 1 if argv[1] == "merge-base" else 0, "", "")
+            self.assertEqual(ci.command_train(args), 0)
+            pushes = [call.args[0][-1] for call in run.call_args_list if call.args[0][1] == "push"]
+            self.assertIn("train2:refs/heads/main", pushes)
+            self.assertNotIn("train1:refs/heads/main", pushes)
+        self.assertEqual([call for call in calls if call[0] == "run"], [("run", "train1", "base1"), ("run", "train2", "base2")])
+        self.assertEqual([call[1] for call in calls if call[0] == "status"], ["train1", "train1", "train2", "train2", "head", "head"])
+
+
+class Precheck(unittest.TestCase):
+    def test_changed_test_file_includes_multiple_suites(self):
+        suites = precheck.suites_for(precheck.APP_TESTS, [precheck.APP_TESTS / "AccountsSettingsInteractionTests.swift"], ())
+        self.assertIn("AccountsSettingsInteractionTests", suites)
+        self.assertIn("SettingsWaitingRowTests", suites)
+
+    def test_source_change_matches_tests_at_file_stem(self):
+        jobs = precheck.plan([Path("Sources/PacemarkApp/SettingsNavigation.swift")])
+        self.assertIn("mac-app-tests", jobs)
+        self.assertIn("SettingsNavigationTests", jobs["mac-app-tests"])
+        self.assertEqual(precheck.plan([Path("docs/ci.md")]), {"swift-package": []})
 
 
 class Arguments(unittest.TestCase):
@@ -130,16 +191,15 @@ unittest.main(argv=["ci-tool"], verbosity=1, exit=True)
 PY
 
 # The dry run needs no network, xiabo or credentials.
-if git rev-parse --verify HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:.xiabo/recipes.json" 2>/dev/null; then
+if git cat-file -e "HEAD:Scripts/precheck.sh" 2>/dev/null; then
     out=$("$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark)
     grep -F "would run: xiabo submit" <<<"$out" >/dev/null
-    [[ $(grep -c "would run: xiabo submit" <<<"$out") == 3 ]]
-    [[ $(grep -c -- "--recipe qa-display-smoke --worker local" <<<"$out") == 1 ]]
-    [[ $(grep -c -- "--recipe mac-app-tests --worker local" <<<"$out") == 1 ]]
-    [[ $(grep -c "would post status success" <<<"$out") == 3 ]]
+    [[ $(grep -c "would run: xiabo submit" <<<"$out") == 2 ]]
+    [[ $(grep -c -- "--worker local --check mac-app-tests" <<<"$out") == 1 ]]
+    [[ $(grep -c "would post status success" <<<"$out") == 2 ]]
+    grep -F -- "--profile pacemark-ci-swift-package" <<<"$out" >/dev/null
     grep -F "[swift build + swift test]" <<<"$out" >/dev/null
     grep -F "[Mac app tests]" <<<"$out" >/dev/null
-    grep -F "[QA display and rendered layout]" <<<"$out" >/dev/null
     one=$("$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job "Mac app tests")
     [[ $(grep -c "would run: xiabo submit" <<<"$one") == 1 ]]
     ran=$("$scripts/ci.sh" run dev-swift-test --dry-run)
@@ -147,11 +207,13 @@ if git rev-parse --verify HEAD >/dev/null 2>&1 && git cat-file -e "HEAD:.xiabo/r
     ran=$("$scripts/ci.sh" run --qa --dry-run -- Scripts/dev-run.sh ui-pass --pace-states)
     grep -F -- "--worker local" <<<"$ran" >/dev/null
     grep -F -- "-- Scripts/dev-run.sh ui-pass --pace-states" <<<"$ran" >/dev/null
-    if "$scripts/ci.sh" run --dry-run >/dev/null 2>err; then echo "run without a target accepted" >&2; exit 1; fi
-    if "$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job nope >/dev/null 2>err; then
+    err=$(mktemp)
+    trap 'rm -f "$err"' EXIT
+    if "$scripts/ci.sh" run --dry-run >/dev/null 2>"$err"; then echo "run without a target accepted" >&2; exit 1; fi
+    if "$scripts/ci.sh" local --rev HEAD --dry-run --repo-slug example/pacemark --job nope >/dev/null 2>"$err"; then
         echo "unknown job accepted" >&2; exit 1
     fi
-    grep -F "Unknown CI job" err >/dev/null; rm -f err
+    grep -F "Unknown CI job" "$err" >/dev/null
 else
     echo "dry-run check skipped: no committed .xiabo/recipes.json at HEAD"
 fi

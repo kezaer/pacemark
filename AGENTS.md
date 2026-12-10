@@ -4,61 +4,15 @@ Pacemark is a Swift 6 menu bar app for macOS 15 and later. Read [PRODUCT.md](PRO
 
 ## Build and test
 
-Run these commands from the checkout with Xcode 27 selected. The tests use fixtures. Use demo accounts for UI verification.
+Commit before testing. Run `Scripts/precheck.sh` before pushing and put its PASS line in the PR.
+Review the heads, then run `Scripts/ci.sh train N [M ...]` to test the batch once and fast-forward
+main on green. Use `Scripts/ci.sh local --pr N` for standalone CI and `Scripts/ci.sh status --pr N`
+to inspect results. See [CI](docs/ci.md).
 
-```sh
-swift build
-Scripts/check-pacemark-copy.sh
-Scripts/check-design-system.sh
-Scripts/check-no-credential-reads.sh
-Scripts/check-product-rules.sh
-Scripts/check-product-lints.sh
-Scripts/test-clean-test-preferences.sh
-Scripts/check-test-preferences.sh swift test
-Scripts/build-app.sh --deps-only
-Scripts/test-mac-app.sh
-```
-
-**Run builds, tests and QA through Xiabo.** Every local build, test and QA run goes through
-the Xiabo queue, so agents on one Mac never collide on the build slot, derived data or the
-QA display. Run directly only a quick single-file compile check while editing, if at all.
-Xiabo tests the *committed* revision, so commit (a work-in-progress commit is fine) and run
-on that SHA. Use [`Scripts/ci.sh`](docs/ci.md), never bare `Scripts/ci-local.sh` (the engine
-Xiabo runs) or a bare `swift test`:
-
-```sh
-Scripts/ci.sh run dev-swift-test                         # swift test (guarded)
-Scripts/ci.sh run dev-mac-app-tests                      # hosted Mac app tests
-Scripts/ci.sh run dev-ui-pass                            # UI pass, default mode (runs on `local`)
-Scripts/ci.sh run dev-ledger-rhythm                      # Ledger geometry (runs on `local`)
-Scripts/ci.sh run --qa -- Scripts/dev-run.sh ui-pass --pace-states   # a UI pass in another mode
-Scripts/ci.sh run -- <any command>                       # ad hoc; add --qa for QA-display work
-Scripts/ci.sh run dev-swift-test --rev <sha>             # a specific commit (default HEAD)
-```
-
-QA display work needs Accessibility and Screen Recording, and the hosted Mac app tests need a
-console GUI session, so those runs are pinned to the `local` runner. Receipts, logs and QA output are under `xiabo receipt <id>`.
-
-`.github/workflows/ci.yml` is the one definition of CI. Hosted and local runs are
-interchangeable: iterate locally, and run on GitHub when there is no hurry. Before pushing,
-and to test a PR as GitHub would (its merge result), run the jobs through Xiabo. The
-engine, `Scripts/ci-local.sh`, executes the workflow’s shell steps, including the serial
-timed suites and hosted layout tests with an explicit 1× backing scale. Run the rendered
-1×/2× matrix on an unlocked graphical worker when hosted CI reports that it could not
-complete capture.
-
-```sh
-Scripts/ci.sh local --pr N      # Xiabo runs the PR's merge result, then posts one commit status per job
-Scripts/ci.sh local --rev SHA   # same for a pushed branch without a PR
-Scripts/ci.sh local --pr N --job "Mac app tests"   # one job, for fast iteration
-Scripts/ci.sh gh --pr N         # run the hosted workflow instead
-Scripts/ci.sh status --pr N     # per job: which source reported last, and its state
-```
-
-**Merge rule.** A PR may merge when every CI job is green for its current head, from
-either source (hosted check run or Xiabo commit status), and the result tested contains
-the current base. `Scripts/ci.sh status --pr N` applies this rule. A push, or a new commit
-on the base, makes older results stale.
+Use Xiabo for every local build, test and QA run. Use `Scripts/ci.sh run dev-swift-test`,
+`Scripts/ci.sh run dev-mac-app-tests`, or `Scripts/ci.sh run -- <command>` for focused work.
+Run `Scripts/ci.sh run qa-live` for the display and rendered layout checks on `local`.
+Use demo accounts for UI verification. Find logs and artifacts with `xiabo receipt ID`.
 
 Inject `DemoMemoryDefaults` into unit tests. For integration coverage that needs real preferences, declare a suite in `PersistentDefaultsFixture`. It uses the test run's preference ID, resets the domain before each test, and clears the domain and plist during teardown.
 
@@ -73,7 +27,7 @@ releases it with the fixture at the end. Use `Scripts/qa/display-smoke.sh
 
 Verification has three tiers.
 
-1. Run the build and fixture tests above, plus `Scripts/test-mac-app.sh` for changes to the hosted app.
+1. Run precheck and the two CI jobs on the merge train.
 2. Run the relevant [virtual-display pass](docs/dev/LOCAL-MODELS.md) for UI changes. Use `--real-shape` for account discovery and Codex reset-chip changes.
 3. Run `Scripts/qa/live-smoke.sh` on the main display for any menu-bar, callout, status-item or account-discovery change and for every release SHA. Read its report and captures. See [the release guide](docs/RELEASING.md) for the publish gate.
 
