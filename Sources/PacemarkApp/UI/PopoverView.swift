@@ -217,6 +217,7 @@ struct PopoverView: View {
                     VStack(spacing: LedgerMetrics.summaryToCards) {
                         if !summary.tiles.isEmpty {
                             summaryStrip(summary, now: now, scrollProxy: scrollProxy)
+                                .ledgerFrame(.summaryBounds, in: "summary")
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("ledger.summary")
                                 .id("popover.summary")

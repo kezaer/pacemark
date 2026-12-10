@@ -349,10 +349,14 @@ private struct LedgerLoadingFrame: ViewModifier {
     let active: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
+#if DEBUG
         if active {
             content.ledgerFrame(.loadingStatus, in: "footer")
         } else {
             content
         }
+#else
+        content
+#endif
     }
 }

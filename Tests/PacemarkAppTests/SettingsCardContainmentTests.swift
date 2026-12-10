@@ -246,6 +246,16 @@ struct SettingsCardContainmentTests {
             return frame
         }
 
+        private func checkNonOverlapping(_ frames: [(String, CGRect)], state: String) {
+            for (index, (part, frame)) in frames.enumerated() {
+                for (other, sibling) in frames.dropFirst(index + 1) {
+                    let overlap = frame.intersection(sibling)
+                    #expect(overlap.isNull || overlap.width <= 0.5 || overlap.height <= 0.5,
+                            "\(state), \(part) \(frame) overlaps \(other) \(sibling)")
+                }
+            }
+        }
+
         func checkAccounts(_ store: UsageStore, state: String) throws {
             for provider in store.enabledFirstSettingsOrder {
                 if let surface = UsageSurface.subscription(for: provider), !store.isSurfaceEnabled(surface) { continue }
@@ -269,14 +279,18 @@ struct SettingsCardContainmentTests {
                     if health.showsLastReadStatus || (row.isRemembered ? row.lastReadAt : snapshot.capturedAt) != nil {
                         parts.append("lastRead")
                     }
+                    var cells: [(String, CGRect)] = []
                     for part in parts {
                         let content = try measured(prefix + part, state: state)
+                        check(content, in: card, state: "\(state), \(prefix)\(part)")
+                        cells.append((part, content))
                         let trackName = part == "remembered" ? "identity" : part
                         let heading = try #require(tracks.first { $0.name == trackName }?.frame,
                                                    "\(state), missing \(provider) \(trackName) heading")
                         #expect(content.minX >= heading.minX - 0.5 && content.maxX <= heading.maxX + 0.5,
                                 "\(state), \(prefix)\(part) \(content) exceeds track \(heading)")
                     }
+                    checkNonOverlapping(cells, state: "\(state), \(row.key)")
                 }
                 for row in available {
                     _ = try measured("cell.\(row.key).availableIdentity", state: state)
@@ -300,30 +314,36 @@ struct SettingsCardContainmentTests {
                 let name = try measured(prefix + "account", state: state)
                 #expect(abs(name.minX - account.minX) <= 0.5, "\(state), \(prefix)Account edges \(name.minX), \(account.minX)")
                 if row.account.isRemembered {
-                    _ = try measured(prefix + "remembered", state: state)
+                    let remembered = try measured(prefix + "remembered", state: state)
+                    checkNonOverlapping([("Account", name), ("Remembered", remembered)], state: "\(state), \(row.key)")
                     continue
                 }
                 let menu = try measured(prefix + "limit", state: state)
                 #expect(menu.minX >= limit.minX - 0.5 && menu.maxX <= left.minX + 0.5,
                         "\(state), \(prefix)Limit \(menu) crossed its column")
-                _ = try measured(prefix + "actions", state: state)
+                let action = try measured(prefix + "actions", state: state)
+                var cells = [("Account", name), ("Limit", menu), ("Actions", action)]
                 let reading = store.menuBarReading(for: row, at: DemoFixture.now).selected
                 if reading?.value.displayedPercentage != nil {
                     let amount = try measured(prefix + "left", state: state)
+                    cells.append(("Left", amount))
                     #expect(abs(amount.maxX - left.maxX) <= 0.5, "\(state), \(prefix)Left edges \(amount.maxX), \(left.maxX)")
                 }
                 if reading?.reset.text != nil {
                     let time = try measured(prefix + "resets", state: state)
+                    cells.append(("Resets", time))
                     #expect(abs(time.maxX - resets.maxX) <= 0.5, "\(state), \(prefix)Resets edges \(time.maxX), \(resets.maxX)")
                 }
                 if store.showMenuBarLabels {
                     let label = try measured(prefix + "label", state: state)
+                    cells.append(("Label", label))
                     if let labelRail {
                         #expect(abs(label.minX - labelRail) <= 0.5, "\(state), \(prefix)Label edges \(label.minX), \(labelRail)")
                     } else {
                         labelRail = label.minX
                     }
                 }
+                checkNonOverlapping(cells, state: "\(state), \(row.key)")
             }
         }
 

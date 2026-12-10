@@ -665,6 +665,26 @@ struct LedgerHostedGeometryTests {
         #expect(action.minY > heading.maxY)
     }
 
+    @Test func thePopoverKeepsTheSummaryAndProviderCardGaps() async throws {
+        let store = await demoGeometryStore(.ledgerGroups)
+        store.setExpandAccountsHorizontally(false)
+        store.popoverSummarySlot1 = .tightest
+        store.popoverSummarySlot2 = .off
+        let hosted = HostedReorder(store: store)
+        defer { hosted.close() }
+        await hosted.mount(PopoverView(store: store, onOpenSettings: { _ in }, forceSolidSurface: true)
+            .testHostDisplayScale())
+        let first = try #require(store.providerOrder.first)
+        let second = try #require(store.providerOrder.dropFirst().first)
+        let summary = try hosted.frame(.summaryBounds, row: "summary")
+        let firstCard = try hosted.card(first)
+        let secondCard = try hosted.card(second)
+        let summaryGap = firstCard.minY - summary.maxY
+        let cardGap = secondCard.minY - firstCard.maxY
+        #expect(abs(summaryGap - LedgerMetrics.summaryToCards) <= 0.5, "Summary to first card: \(summaryGap) pt")
+        #expect(abs(cardGap - LedgerMetrics.providerCardGap) <= 0.5, "\(first) to \(second): \(cardGap) pt")
+    }
+
     @Test func loadingPopoverShowsRefreshWhileItsRequestIsHeld() async throws {
         let owner = LoadingDemoController(loading: true, automaticCompletion: false,
                                           probeDelay: .zero, spendDelay: .zero)

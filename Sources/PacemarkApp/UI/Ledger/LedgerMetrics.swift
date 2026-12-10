@@ -211,7 +211,7 @@ enum LedgerFramePart: String {
     case resetLine, resetFeedback, resetButton, bankedChip, paceBar, resetRail
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAmount, spendAction
-    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue, loadingStatus
+    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue, summaryBounds, loadingStatus
     case windowLabel, windowPace, windowPercentage, windowReset, windowBand
 }
 
