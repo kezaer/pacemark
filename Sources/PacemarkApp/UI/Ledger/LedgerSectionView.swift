@@ -415,6 +415,16 @@ struct LedgerBankedColumnLayout {
     struct Presentation {
         let badge: LedgerIdentityBadge?
         let showsPlan: Bool
+        /// The width the name takes so this row's chips start where the card's other chips do.
+        var nameColumnWidth: CGFloat?
+        let nameWidth: CGFloat
+        let available: CGFloat
+
+        var chipsWidth: CGFloat? {
+            let width = (badge?.widthWithGap ?? 0) + (showsPlan ? planWidthWithGap : 0)
+            return width > 0 ? width : nil
+        }
+        private let planWidthWithGap: CGFloat
 
         init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
             let nameWidth = Self.nameWidth(for: title)
@@ -426,6 +436,25 @@ struct LedgerBankedColumnLayout {
             }
             let nameAndBadge = nameWidth + (self.badge?.widthWithGap ?? 0)
             showsPlan = plan.map { nameAndBadge + Self.planWidth(for: $0) <= available } ?? false
+            planWidthWithGap = plan.map(Self.planWidth(for:)) ?? 0
+            self.nameWidth = nameWidth
+            self.available = available
+        }
+
+        /// Names differ in width, even "100" and "200", so the chips after them start at the
+        /// card's widest chip-bearing name. A row whose chips would no longer fit there keeps
+        /// them beside its own name.
+        static func aligningChips(_ presentations: [Self]) -> [Self] {
+            let column = presentations.filter { $0.chipsWidth != nil }.map(\.nameWidth).max()
+            guard let column else { return presentations }
+            return presentations.map { presentation in
+                guard let chips = presentation.chipsWidth, column + chips <= presentation.available else {
+                    return presentation
+                }
+                var aligned = presentation
+                aligned.nameColumnWidth = column
+                return aligned
+            }
         }
 
         func truncationMode(isEmailTitle: Bool, hasBankedChip: Bool) -> Text.TruncationMode {
@@ -462,9 +491,9 @@ struct LedgerBankedColumnLayout {
         }
 
         column = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
-        presentations = identities.map { identity in
+        presentations = Presentation.aligningChips(identities.map { identity in
             Presentation(title: identity.title, plan: identity.plan, badge: identity.badge,
                          available: available(for: identity))
-        }
+        })
     }
 }

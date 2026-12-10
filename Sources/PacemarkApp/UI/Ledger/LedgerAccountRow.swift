@@ -231,6 +231,7 @@ struct LedgerAccountRow: View {
             nameLayoutPriority: identity.isEmailTitle ? 0 : 1,
             badge: fit.badge.map { .init(title: $0.title, icon: $0.icon, outlined: $0.isConnected) },
             plan: fit.showsPlan ? plan : nil,
+            nameColumnWidth: fit.nameColumnWidth,
             frameID: account.key.description
         )
     }
@@ -838,6 +839,8 @@ struct LedgerIdentityNameLine: View {
     var nameLayoutPriority: Double = 1
     var badge: Badge? = nil
     var plan: String? = nil
+    /// Set, the name takes this width so its chips line up with the other rows' chips.
+    var nameColumnWidth: CGFloat? = nil
     let frameID: String
     var namePart: LedgerFramePart = .name
 
@@ -854,6 +857,7 @@ struct LedgerIdentityNameLine: View {
                 .ledgerFrame(namePart, in: frameID)
                 .offset(y: LedgerMetrics.nameBaselineOffset)
                 .padding(.leading, -PopoverLedgerType.nameBearing(title))
+                .frame(minWidth: nameColumnWidth, alignment: .leading)
                 .layoutPriority(nameLayoutPriority)
             if let badge {
                 metadataChip(badge.title, icon: badge.icon, outlined: badge.outlined, part: .badge)

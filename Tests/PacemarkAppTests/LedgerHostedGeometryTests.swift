@@ -551,6 +551,30 @@ struct LedgerHostedGeometryTests {
         }
     }
 
+    /// "200" is wider than "100", yet their Stale chips start at the same x, and a plan chip
+    /// on one row does not move the other row's chips.
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func chipsAfterNamesOfDifferentWidthsShareOneLeadingEdge(scale: CGFloat) throws {
+        func stale(_ label: String, plan: String?) -> ProviderAccountEntry {
+            entry(UsageSnapshot(providerID: .codex, windows: DemoFixture.codexSnapshot.windows, planLabel: plan,
+                                bankedResets: 2, capturedAt: now.addingTimeInterval(-420),
+                                freshness: .stale(.transient("Offline"))), label: label)
+        }
+        let entries = [stale("100", plan: nil), stale("200", plan: "Pro")]
+        #expect(LedgerBankedColumnLayout.Presentation.nameWidth(for: "200")
+                > LedgerBankedColumnLayout.Presentation.nameWidth(for: "100"))
+        let readings = Dictionary(uniqueKeysWithValues: entries.map { ($0.account.key, presentation($0)) })
+        let section = LedgerSectionView(provider: .codex, name: "ChatGPT", entries: entries, fragment: nil,
+                                        capability: nil, percentageMode: .remaining, now: now, paceTolerance: .default,
+                                        readings: readings)
+        let (_, frames) = hostedCard(section, scale: scale)
+        let badges = try entries.map { try #require(frames[$0.account.key.description]?[.badge], "\($0.account.label)") }
+        #expect(abs(badges[0].minX - badges[1].minX) <= 1 / scale,
+                "Stale chips start \(badges[1].minX - badges[0].minX) pt apart at \(scale)x")
+        let plan = try #require(frames[entries[1].account.key.description]?[.plan])
+        #expect(plan.minX > badges[1].maxX)
+    }
+
     // P17: Connected uses the same cap centre as an interactive reset button.
     @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
     func connectedBadgeAndResetButtonShareTheNameCentre(scale: CGFloat, columns: Int) throws {

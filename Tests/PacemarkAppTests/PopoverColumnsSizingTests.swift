@@ -75,6 +75,17 @@ struct PopoverColumnsSizingTests {
         }
     }
 
+    @Test func chipsStartAtTheWidestChipBearingName() throws {
+        let narrow = LedgerBankedColumnLayout.Identity(title: "100", plan: nil, bankedChipWidth: 30,
+                                                       showsStatus: false, badge: .stale)
+        let wide = LedgerBankedColumnLayout.Identity(title: "200", plan: "Pro", bankedChipWidth: 30,
+                                                     showsStatus: false, badge: .stale)
+        let plain = LedgerBankedColumnLayout.Identity(title: "Customer Operations", plan: nil, bankedChipWidth: nil,
+                                                      showsStatus: false)
+        let layout = LedgerBankedColumnLayout(identities: [narrow, wide, plain], paceLeading: 156, hasBankedChips: true)
+        #expect(layout.presentations.map(\.nameColumnWidth) == [wide.nameWidth, wide.nameWidth, nil])
+    }
+
     @Test func bankedColumnDropsThePlanBeforeTruncatingAFullName() throws {
         let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: "Pro Lite",
                                                      bankedChipWidth: 36, showsStatus: false)
