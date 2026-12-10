@@ -1,113 +1,12 @@
-# Run CI on GitHub or locally
+# Pacemark CI
 
-CI is one set of jobs, defined once in `.github/workflows/ci.yml`. A PR gets the same three
-results whichever machine ran them. When iterating, run locally. When there is no hurry,
-run on GitHub.
+1. **Precheck.** Commit your changes, then run `Scripts/precheck.sh` before pushing. It runs the fast checks locally and submits a Swift build and any matched suites to Xiabo. Changes under `Sources/PacemarkApp`, `Sources/PacemarkSharedUI`, or `Tests/PacemarkAppTests` also compile the hosted tests and run matched classes on `local`. Selection uses changed test files and references to Swift source file names. If a Swift change cannot be mapped to suites, precheck runs the whole affected test target. Paste the final `Precheck PASS` line into the PR.
+2. **PR and review.** Open a PR against main. Review the exact heads that will go into the train. For a standalone check, use `Scripts/ci.sh local --pr N`. Add `--job "Mac app tests"` to run just that job. Local CI accepts same-repository PRs. Use hosted CI for forks. Use `Scripts/ci.sh status --pr N` to check whether the tested commit includes the current base.
+3. **Train to main.** Run `Scripts/ci.sh train N@SHA M@SHA` with the full reviewed commit SHAs in merge order. It creates one merge commit per PR, stops at the first conflict and runs both jobs once on the resulting tip. It posts the required statuses to the train commit and the tested PR heads. On green it fast-forwards main to the tested commit, then verifies in GitHub that each PR merged at its reviewed head. If main moves during a passing run, it rebuilds and retests with the same PR heads. A changed PR head stops the train. Turn off GitHub auto-merge on train PRs.
+4. **Inspect a run.** The tool prints the queue wait and execution time per job. Use `xiabo receipt ID` for logs. `Scripts/ci.sh train --dry-run N@SHA M@SHA` runs both jobs without posting or pushing. With no PRs, `train` tests the current main tip without publishing anything.
 
-| Job key | Hosted name (the status context) |
-| --- | --- |
-| `swift-package` | `swift build + swift test` |
-| `mac-app-tests` | `Mac app tests` |
-| `qa-display-smoke` | `QA display and rendered layout` |
+GitHub requires `swift build + swift test` and `Mac app tests`. The former is pinned to `air32` so it never shares `local` with the app tests (together they doubled the app tests and timed out process tests). The latter is pinned to `local` because AppKit layout tests need a console session. If air32 is offline, pass `--worker` to override. Actions runs the two jobs on fork PRs and manual dispatch. GitHub has no fork-only PR event filter, so internal PRs show skipped Actions entries under separate names and allocate no hosted runner. Main pushes trigger neither job.
 
-## Commands
+Xiabo jobs use a separate locked workspace per job and worker under `~/Library/Caches/pacemark-ci/ws`. Each run checks out the exact commit and cleans generated files while preserving compatible SwiftPM and Xcode caches. The train temporarily publishes its tip to a branch under `ci/train/` so GitHub can accept statuses for it before the push to main.
 
-```sh
-Scripts/ci.sh local --pr 164                  # all jobs on the PR's merge result, through Xiabo
-Scripts/ci.sh local --pr 164 --job "Mac app tests"
-Scripts/ci.sh local --rev <sha>               # a pushed branch without a PR; statuses go on that SHA
-Scripts/ci.sh local --pr 164 --dry-run        # show the Xiabo submissions and status posts
-Scripts/ci.sh gh --pr 164                     # rerun (or start) the hosted workflow
-Scripts/ci.sh status --pr 164                 # which source reported each job last
-```
-
-`local` tests what GitHub would test: `refs/pull/N/merge`, the PR merged into its current
-base. It stops if the PR is not mergeable or GitHub's merge ref lags the head or base. It
-submits one Xiabo recipe per job, so the three jobs spread across Mac runners, waits for
-the receipts, and posts a commit status on the **PR head SHA** per job. The context is the
-hosted job name, so required checks and the PR checks list see one name per job whichever
-source reported. The description names the runner, the Xiabo job and the merge and base
-SHAs. A full run also cancels queued or running hosted CI for that head so the PR keeps no
-stale pending check. It exits non-zero if any job did not pass and prints the log tail of
-each failure.
-
-Rerunning the same command while jobs are queued or running attaches to them (Xiabo reuses
-an identical queued request). Use `Scripts/ci.sh`, not bare `Scripts/ci-local.sh`: local
-runs go through Xiabo so they share the build queue and leave a receipt.
-
-## Merge rule
-
-A PR may merge when every CI job is green for its current head, from either source, and the
-result tested contains the current base. `Scripts/ci.sh status --pr N` prints each job's
-newest report and applies the rule. For a Xiabo status it compares the recorded base SHA with
-the branch tip. For a hosted run it checks that the run started after the base tip landed.
-A job whose newest report is a failure or pending is not green, even if an older report
-passed.
-
-## Other local runs
-
-Local builds, tests and QA also go through Xiabo, so agents on one Mac do not collide.
-Xiabo builds the committed revision, so commit first.
-
-```sh
-Scripts/ci.sh run dev-swift-test        # also dev-mac-app-tests, dev-ui-pass, dev-ledger-rhythm
-Scripts/ci.sh run --qa -- Scripts/dev-run.sh ui-pass --pace-states
-Scripts/ci.sh run -- Scripts/check-product-lints.sh
-```
-
-A recipe's command is fixed, so a mode or argument needs the ad hoc `--` form. `--qa` pins
-the run to `local`. Underneath, `ci.sh` calls
-`xiabo submit --repo . --rev SHA --app Pacemark --platform macos --requires os=macos
---requires xcode=27 [--worker local] [--recipe NAME | -- COMMAND]`. QA output of `dev-run.sh`
-is kept with the receipt (`xiabo receipt ID`).
-
-## Recipes and runners
-
-`.xiabo/recipes.json` has one recipe per CI job, plus `dev-*` recipes for the other runs. Each runs `Scripts/ci-local.sh <job>` and requires
-macOS with the Xcode 27 SDK. Xiabo reads the recipe from the revision it tests, so the merge
-result must contain the file. A test (`Scripts/test-ci-tool.sh`) fails if a recipe and a job
-in `ci.yml` drift apart.
-
-`qa-display-smoke` needs a virtual display plus Accessibility and Screen Recording, and
-`mac-app-tests` reads window-server geometry (on `air32`, which has no console GUI session,
-`MenuBarOverflowTests.calloutFrames…` saw no frames and failed). Only the `local` runner is
-known to have what both need, so their recipes carry `"ci": {"pin": "local"}`, which
-`ci.sh` turns into `--worker local`. `swift-package` runs on any Mac runner. To widen the
-pinned jobs: give another Mac a logged-in console session plus those permissions, tag it
-(`xiabo workers tag ID gui`), then replace the pin with `"tag=gui"` in that recipe's
-`requires`. `ci.sh local --worker ID` overrides the pin for one run.
-
-Xiabo stops a job after 15 minutes without output or 60 minutes in total.
-
-## Live QA that could not run fails the job
-
-The live-window steps of `qa-display-smoke` (display connection, Ledger geometry, hover tips and
-the 1×/2× rendered matrix) need an unlocked graphical session, a virtual display, Accessibility
-and Screen Recording. A runner without them used to report "infrastructure unavailable" and
-pass, so a green job could mean nothing was checked. Each of those steps now runs through
-`Scripts/qa/require-live.sh`. When the step exits 77 (unavailable):
-
-- **In CI** (`CI=true`, which GitHub and `Scripts/ci-local.sh` set) the job fails. The last line
-  of the step log is `live QA could not run: <step>: <reason>`, where the reason is the
-  tool's own message, for example `Accessibility permission required for python3.14
-  (~/Library/Application Support/Xiabo/Runner/python/bin/python3.14)`.
-- **Outside CI** (an ad-hoc run by a developer) the step is skipped with a `SKIPPED (not CI)`
-  notice and exits 0, as before.
-
-`Scripts/ci.sh local` posts a failure status whose description says so, for example
-`Xiabo #32 on local · failed: live QA could not run: Accessibility permission required…`, and
-prints `live QA could not run: …  (not a code failure …)` above the log tail. It is a
-runner problem, not a code problem.
-
-**To fix it:** on the runner Mac, unlock the console session, then in System Settings → Privacy &
-Security grant **Accessibility** and **Screen Recording** to the process path in the message
-(for Xiabo that is `~/Library/Application Support/Xiabo/Runner/python/bin/python3.14`; add it
-with the + button, or add the app that launches the runner). Restart the runner if the
-permission was added while it ran, then rerun `Scripts/ci.sh local --pr N`.
-`Scripts/qa/test-require-live.sh` covers this behaviour and also fails if a workflow step
-handles exit 77 on its own again.
-
-## What runs on a pull request
-
-- **Screen QA only for UI changes.** `Scripts/ci-ui-changed.sh` decides. The `QA display and rendered layout` job is skipped when every changed file is on its non-UI list (docs, CI and release tooling, data providers, agent access, core tests). Anything else runs it, and pushes to main always do. GitHub's `changes` job, `ci-local.sh` and `ci.sh local` all ask the same script; `ci.sh` posts `skipped: no UI paths changed` as a green status. Force the job locally with `PACEMARK_CI_FORCE_UI=1`.
-- **2x on PRs, 1x nightly.** PRs render the smoke fixtures at 2x. The nightly `Full rendered layout` workflow renders every fixture at 1x and 2x and reruns the app layout suites at a 1x backing scale.
+Run the QA package, rendered layout and display checks on demand with `Scripts/ci.sh run qa-live`. This needs ImageMagick, an unlocked GUI session, Accessibility and Screen Recording on `local`. Run a focused pass with `Scripts/ci.sh run dev-ui-pass` or the ad hoc form `Scripts/ci.sh run --qa -- Scripts/dev-run.sh ui-pass --pace-states`. All build and test jobs use committed code.

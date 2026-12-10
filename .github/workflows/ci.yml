@@ -1,11 +1,8 @@
 name: CI
 
-# Runs on pushes to main, on pull requests (including ones from forks) and on manual dispatch. It uses
-# `pull_request` (never `pull_request_target`), so fork code runs without repository secrets,
-# and it needs none: everything builds with signing turned off.
+# P18 Fork builds run without repository secrets. Same-repository builds run on Xiabo.
+# GitHub has no fork-only event filter, so internal PRs leave skipped jobs under separate names.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -17,23 +14,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Decides whether the change can affect what the app draws (Scripts/ci-ui-changed.sh). It is a
-  # helper, not a check: ci-local.sh and ci.sh evaluate the same script for the jobs gated on it.
-  changes:
-    name: Changed paths
-    runs-on: ubuntu-latest
-    outputs:
-      ui: ${{ steps.paths.outputs.ui }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: paths
-        run: echo "ui=$(Scripts/ci-ui-changed.sh)" >> "$GITHUB_OUTPUT"
-
-  # P18 Run build, fixture, hosted app and display checks on every pull request.
   swift-package:
-    name: swift build + swift test
+    # Use a separate check name for skipped jobs on same-repository PRs.
+    name: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository) && 'swift build + swift test' || 'Swift package (Xiabo)' }}
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
     # GitHub's Xcode 27 image (Apple silicon, macOS 27). The macos-26 and macos-latest labels
     # still carry Xcode 26, which can't build this project.
     runs-on: xcode-27
@@ -42,56 +26,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # The product-defaults guard compares against the merge base.
-      - run: xcodebuild -version && swift --version
-      - run: ./Scripts/check-pacemark-copy.sh
-      - run: ./Scripts/test-pacemark-copy.sh
-      - run: ./Scripts/check-codex-home.sh
-      - run: ./Scripts/check-no-credential-reads.sh --self-test
-      - run: ./Scripts/check-no-credential-reads.sh
-      - run: ./Scripts/check-design-system.sh
-      - run: ./Scripts/test-design-system.sh
-      - name: Check product rules
-        run: |
-          base=origin/main
-          if [[ -n "${GITHUB_EVENT_PATH:-}" ]]; then
-            base=$(python3 -c 'import json, sys; event = json.load(sys.stdin); print(event.get("pull_request", {}).get("base", {}).get("sha") or event.get("before") or "origin/main")' < "$GITHUB_EVENT_PATH")
-          fi
-          ./Scripts/check-product-rules.sh "$base"
-      - name: Check stored state
-        run: |
-          base=origin/main
-          if [[ -n "${GITHUB_EVENT_PATH:-}" ]]; then
-            base=$(python3 -c 'import json, sys; event = json.load(sys.stdin); print(event.get("pull_request", {}).get("base", {}).get("sha") or event.get("before") or "origin/main")' < "$GITHUB_EVENT_PATH")
-          fi
-          ./Scripts/check-stored-state.sh "$base"
-      - run: ./Scripts/check-product-lints.sh
-      - run: ./Scripts/test-product-rules.sh
-      - run: ./Scripts/test-stored-state.sh
-      - run: ./Scripts/test-ci-ui-changed.sh
-      - run: ./Scripts/test-ci-tool.sh
-      - run: ./Scripts/test-clean-test-preferences.sh
-      - run: bash Scripts/test-stamp-local-version.sh
+      - run: ./Scripts/ci-checks.sh
       - run: Scripts/check-test-preferences.sh bash Scripts/test-pacemark-install.sh
-      # The guard enforces the global inventory when CI=true.
       - run: swift build
-      # These suites launch real programs and time them against deadlines of a few seconds.
-      # On this 3-core runner the other ~2,400 tests running at once starved them: a 0.5 s
-      # deadline test measured 5.6 s, `git --version` missed a 5 s deadline, and the Copilot
-      # and OpenCode kill tests ran long (CI runs since 2026-11-13). Running them afterwards,
-      # one at a time, keeps every assertion as written. A new suite that times a real
-      # process belongs in this list, as does the usage-history cold-load budget (50 ms),
-      # which measured 54.6 ms under the parallel load and ~25 ms on its own.
-      # ManualResetTests and OpenCodeStoreTests wait on MainActor work against deadlines;
-      # under the parallel load their 10 s waits expired (hosted run 47357003595, local
-      # runs for #81 and #85) while each passes on its own.
-      - name: swift test (parallel)
-        run: Scripts/check-test-preferences.sh swift test --skip "$TIMED_PROCESS_SUITES"
-        env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|ManualResetTests|OpenCodeStoreTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
-      - name: swift test (timed process suites, one at a time)
-        run: Scripts/check-test-preferences.sh swift test --skip-build --filter "$TIMED_PROCESS_SUITES" --no-parallel
-        env:
-          TIMED_PROCESS_SUITES: AntigravityUsageSourceProcessTests|CLIVersionReaderTests|CopilotStatusSourceTests|ManualResetTests|OpenCodeStoreTests|OpenCodeUsageSourceProcessTests|StdioChildProcessTests|UsageHistoryLoadBudgetTests
+      - run: Scripts/check-test-preferences.sh swift test --parallel
 
       - name: Codex app-server schema contract
         run: |
@@ -99,77 +37,15 @@ jobs:
           PATH="$RUNNER_TEMP/pacemark-codex/node_modules/.bin:$PATH" Scripts/qa/check-codex-contract.sh
 
   mac-app-tests:
-    name: Mac app tests
+    name: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository) && 'Mac app tests' || 'Mac app (Xiabo)' }}
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack Sparkle
-        run: ./Scripts/build-app.sh --deps-only
+      - run: ./Scripts/build-app.sh --deps-only
       - name: Cold-host handoff cleanup
         run: |
           Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
         run: Scripts/test-mac-app.sh
-      # The 1x rerun of the layout suites runs nightly (rendered-layout.yml); PRs test at 2x.
-
-  qa-display-smoke:
-    name: QA display and rendered layout
-    # Skipped when every changed file is on the non-UI list; pushes to main always run it.
-    needs: changes
-    if: needs.changes.outputs.ui == 'true'
-    runs-on: xcode-27
-    # On the xcode-27 runners the timeout includes time queued for a machine, so allow
-    # the same 60 minutes as the app tests; a 15 minute limit cancelled the job unstarted.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-display-session.py
-      - run: Scripts/qa/test-require-live.sh
-      - run: Scripts/qa/test-display-smoke.sh
-      - run: Scripts/qa/test-ui-pass.sh
-      - run: Scripts/check-test-preferences.sh swift test --package-path Tools/PacemarkQA
-      - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
-      - run: Scripts/check-layout-literals.sh --self-test
-      - run: Scripts/check-layout-literals.sh --report
-      - run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          command -v magick >/dev/null || brew install imagemagick
-      - name: Xcode project matches project.yml
-        run: |
-          xcodegen generate --quiet
-          git diff --exit-code -- Pacemark.xcodeproj || { echo '::error::Pacemark.xcodeproj differs from `xcodegen generate`. Regenerate it and commit the result.'; exit 1; }
-      - run: PYTHONDONTWRITEBYTECODE=1 python3 Scripts/qa/test-rendered-layout.py
-      # Live QA that cannot run (no display, Accessibility or Screen Recording) has checked
-      # nothing. require-live.sh fails the job with "live QA could not run: <reason>" in CI.
-      - name: Verify one QA display connection and teardown
-        run: Scripts/qa/require-live.sh "QA display connection and teardown" -- Scripts/qa/display-smoke.sh --display-only
-      - name: Verify Ledger rhythm geometry
-        run: Scripts/qa/require-live.sh "Ledger rhythm geometry" -- Scripts/check-test-preferences.sh --allow-qa-profile Scripts/qa/ledger-rhythm.sh
-      - name: Check packaged product defaults
-        run: Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"
-      - name: Verify Ledger hover tips
-        run: |
-          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/require-live.sh "Ledger hover tips" -- \
-            Scripts/check-test-preferences.sh --allow-qa-profile \
-            Scripts/qa/pacemark-qa run -- python3 -B Scripts/qa/ledger-hover-tips.py .build/qa/ledger-hover-tips
-      - name: Render offscreen status combinations
-        run: |
-          output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          swift build
-          PACEMARK_QA_RASTER_BINARY="$PWD/.build/debug/Pacemark" Scripts/qa/rendered-matrix.sh "$output-raster" --raster-only
-      # 2x on PRs; the nightly full matrix (rendered-layout.yml) renders every fixture at 1x and 2x.
-      - name: Render smoke fixtures at 2x
-        timeout-minutes: 15
-        run: |
-          output=".build/qa/rendered-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          PACEMARK_QA_SOURCE_APP="$PWD/Pacemark Demo.app" Scripts/qa/require-live.sh "live 2x rendered matrix" -- \
-            Scripts/qa/rendered-matrix.sh "$output" --profile smoke --live-only --live-budget 720 --scale 2
-      - name: Upload QA display diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: qa-display-smoke
-          path: .build/qa/
-          include-hidden-files: true
-          if-no-files-found: ignore

@@ -7,7 +7,11 @@
     "requires": [
       "os=macos",
       "xcode=27"
-    ]
+    ],
+    "ci": {
+      "pin": "air32",
+      "why": "Keeps the package job off `local`, which runs the Mac app tests: both on one Mac doubled the app tests to ~12 min and timed out real-process tests (train bd7b4c3, 2026-12-11). Override with `ci.sh train --worker` if air32 is offline."
+    }
   },
   "mac-app-tests": {
     "command": [
@@ -23,10 +27,9 @@
       "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air32, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
     }
   },
-  "qa-display-smoke": {
+  "qa-live": {
     "command": [
-      "Scripts/ci-local.sh",
-      "qa-display-smoke"
+      "Scripts/qa/ci-live.sh"
     ],
     "requires": [
       "os=macos",
@@ -34,7 +37,7 @@
     ],
     "ci": {
       "pin": "local",
-      "why": "Needs a virtual display plus Accessibility and Screen Recording. Only `local` is known to have them. To widen: grant the permissions on another Mac, tag that runner (xiabo workers tag ID qa-display) and replace this pin with \"tag=qa-display\" in requires."
+      "why": "Needs a console session, virtual display, Accessibility and Screen Recording."
     }
   },
   "dev-swift-test": {
