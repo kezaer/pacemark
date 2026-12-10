@@ -343,6 +343,30 @@ def cancel_hosted(slug, head, *, dry_run):
     return cancelled
 
 
+def clear_cancelled_hosted(slug, head, names, *, wait=60):
+    """Delete hosted runs on `head` whose jobs for `names` were all cancelled.
+
+    A cancelled check run keeps its job's name, and GitHub's required checks count it as a
+    failure beside the passing local status of the same name, so auto-merge never fires.
+    A run with any of those jobs passed or failed is real evidence and stays.
+    """
+    deadline = time.time() + wait
+    while True:
+        runs = hosted_runs(slug, head)
+        if not any(item["status"] in HOSTED_ACTIVE for item in runs) or time.time() > deadline:
+            break
+        time.sleep(5)
+    for item in runs:
+        if item["status"] in HOSTED_ACTIVE:
+            say(f"  hosted run {item['databaseId']} is still {item['status']}; it may block the merge")
+            continue
+        jobs = (api(f"repos/{slug}/actions/runs/{item['databaseId']}/jobs") or {}).get("jobs", [])
+        required = [job for job in jobs if job["name"] in names]
+        if required and all(job.get("conclusion") in ("cancelled", "skipped") for job in required):
+            run(["gh", "api", "-X", "DELETE", f"repos/{slug}/actions/runs/{item['databaseId']}"], check=False)
+            say(f"  deleted cancelled hosted run {item['databaseId']} so its check runs stop blocking the merge")
+
+
 # ---------------------------------------------------------------- xiabo
 
 def xiabo_submit_argv(root, rev, key, recipe, worker=None):
@@ -495,6 +519,11 @@ def command_local(args):
                     describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds, note=note),
                     dry_run=False)
         failed = failed or state != "success"
+    if not failed:
+        try:
+            clear_cancelled_hosted(slug, head, set(names.values()))
+        except CIError as error:
+            say(f"  could not clear cancelled hosted runs: {str(error)[-120:]}")
     if args.pr:
         base_now = api(f"repos/{slug}/branches/{pull_request(slug, args.pr)['base']['ref']}")["commit"]["sha"]
         if base_now != base:

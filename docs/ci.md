@@ -28,7 +28,10 @@ the receipts, and posts a commit status on the **PR head SHA** per job. The cont
 hosted job name, so required checks and the PR checks list see one name per job whichever
 source reported. The description names the runner, the Xiabo job and the merge and base
 SHAs. A full run also cancels queued or running hosted CI for that head so the PR keeps no
-stale pending check. It exits non-zero if any job did not pass and prints the log tail of
+stale pending check. Once every local job passes, it deletes hosted runs on that head whose
+jobs were all cancelled: GitHub's required checks count a cancelled check run as failing even
+beside a passing status of the same name, so auto-merge would never fire. A hosted run with a
+job that passed or failed is kept. It exits non-zero if any job did not pass and prints the log tail of
 each failure.
 
 Rerunning the same command while jobs are queued or running attaches to them (Xiabo reuses
