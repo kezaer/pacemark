@@ -222,7 +222,9 @@ def menu_bar(events, out, process, report, skip_reason, click_tool):
         record.update(passed=False, expectedLabels=expected)
         session = None
         try:
-            begin = ctl(bar, "test-begin", "--hide", "all", "--show", SMOKE_BUNDLE,
+            # Hide nothing: with "all", Enclosure Bar also hid its own icon and couldn't put it
+            # back in its original slot. keep_visible plus wait_for_item reveals the item if needed.
+            begin = ctl(bar, "test-begin", "--hide", "none", "--show", SMOKE_BUNDLE,
                         "--label", "Pacemark live smoke", "--ttl-seconds", "300")
             session = begin.get("session_id")
             if not isinstance(session, str) or not session:
