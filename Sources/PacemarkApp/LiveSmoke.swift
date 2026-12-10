@@ -260,7 +260,12 @@ enum LiveSmoke {
                          element.accessibilityValue?() as? String] {
                 if let text, !text.isEmpty { texts.append(text) }
             }
-            for child in element.accessibilityChildren?() ?? [] { visit(child, depth: depth + 1) }
+            // SwiftUI's nodes aren't NSView or NSAccessibilityElement, and the protocol's
+            // `accessibilityChildren` doesn't resolve through optional chaining. Send the selector.
+            let selector = #selector(NSView.accessibilityChildren)
+            guard let object = element as? NSObject, object.responds(to: selector),
+                  let children = object.perform(selector)?.takeUnretainedValue() as? [Any] else { return }
+            for child in children { visit(child, depth: depth + 1) }
         }
         if let content = window.contentView { visit(content, depth: 0) }
         return texts
