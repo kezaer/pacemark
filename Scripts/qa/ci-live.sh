@@ -7,6 +7,8 @@ output=${STUDIO_RECEIPTS:-$PWD/.build/qa}
 mkdir -p "$output"
 live=Scripts/qa/require-live.sh
 guard=Scripts/check-test-preferences.sh
+"$guard" swift test --package-path Tools/PacemarkQA
+python3 -B Scripts/qa/test-rendered-layout.py
 "$live" "QA display connection and teardown" -- Scripts/qa/display-smoke.sh --display-only
 "$live" "Ledger rhythm geometry" -- "$guard" --allow-qa-profile Scripts/qa/ledger-rhythm.sh
 Scripts/check-product-rules.sh --packaged-defaults "Pacemark Demo.app"

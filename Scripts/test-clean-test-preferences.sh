@@ -87,6 +87,13 @@ touch "$LEGACY_PLIST"
 SH
 cp "$scratch/bin/swift" "$scratch/bin/xcodebuild"
 chmod +x "$scratch/bin/swift" "$scratch/bin/xcodebuild"
+# The fake swift and xcodebuild write synchronously. Keep the real guard's
+# flush delay in production and keep the fractional waits in the race below.
+cat > "$scratch/bin/sleep" <<'SH'
+#!/bin/sh
+[ "$1" = 11 ] || exec /bin/sleep "$@"
+SH
+chmod +x "$scratch/bin/sleep"
 export PATH="$scratch/bin:$PATH"
 expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/$legacy" "$guard" swift test
 grep -Fxq "  + $legacy" "$scratch/guard" || { cat "$scratch/guard" >&2; exit 1; }

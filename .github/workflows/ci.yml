@@ -27,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0 # The product-defaults guard compares against the merge base.
       - run: ./Scripts/ci-checks.sh
-      - run: ./Scripts/ci-qa-tests.sh
+      - run: Scripts/check-test-preferences.sh bash Scripts/test-pacemark-install.sh
       - run: swift build
       # These suites launch real programs and time them against deadlines of a few seconds.
       # On this 3-core runner the other ~2,400 tests running at once starved them: a 0.5 s
