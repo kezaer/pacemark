@@ -268,23 +268,22 @@ struct MenuBarMeterTable: View {
                        let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
                                                                     provider: meter.key.providerID) {
                         HStack(spacing: LedgerMetrics.nameGap) {
-                            accountName(visibleName)
+                            accountName(visibleName, full: meter.name)
                             LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
                         }.fixedSize()
                     }
-                    accountName(visibleName)
+                    accountName(visibleName, full: meter.name)
                 }
             }
         }
         .help("\(brand.name) · \(meter.name)")
     }
 
-    private func accountName(_ visible: String) -> some View {
-        // The rename field carries the spoken name.
+    private func accountName(_ visible: String, full: String) -> some View {
         Text(verbatim: visible)
             .font(PopoverLedgerType.name)
             .fixedSize()
-            .accessibilityHidden(true)
+            .accessibilityLabel(full)
             .pdsColumnGuide("pds.cell.text.account")
     }
 
