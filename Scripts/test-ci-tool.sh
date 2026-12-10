@@ -257,12 +257,30 @@ class HostedCleanup(unittest.TestCase):
         said = []
         run_ = {"status": "completed", "conclusion": "cancelled", "run_attempt": 1}
         jobs = [{"name": "swift build + swift test", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": "cancelled"}]
-        blocking = []
+        ci.record_cancel("o/r", 7, "h" * 40, 42, 1)
+        listed = [dict(run_, id=42, event="pull_request", pull_requests=[{"number": 7}])]
         with mock.patch.object(ci, "api", lambda path: {"jobs": jobs} if "/jobs" in path else run_), \
+                mock.patch.object(ci, "pr_hosted_runs", lambda *a: listed), \
                 mock.patch.object(ci, "run", lambda *a, **k: self.fail("must not delete")), mock.patch.object(ci, "say", said.append):
-            self.assertEqual(ci.clear_cancelled_hosted("o/r", [(42, 1)], wait=0, blocking=blocking), 0)
+            for _ in range(2):  # a retry finds the run again and reports it again
+                blocking = []
+                owned = ci.owned_cancelled_runs("o/r", "h" * 40, 7)
+                self.assertEqual(owned, [(42, 1)])
+                self.assertEqual(ci.clear_cancelled_hosted("o/r", owned, wait=0, blocking=blocking), 0)
+                self.assertEqual(blocking, [42])
         self.assertTrue(any("gh run rerun 42 --failed --repo o/r" in line for line in said), said)
-        self.assertEqual(blocking, [42])
+        self.assertEqual([e["run"] for e in ci.read_cancel_ledger()], [42])
+
+    def test_a_run_that_settled_without_a_cancelled_check_leaves_the_ledger(self):
+        from unittest import mock
+        ci.record_cancel("o/r", 7, "h" * 40, 43, 1)
+        ci.record_cancel("o/r", 7, "h" * 40, 44, 1)
+        finished = {"status": "completed", "conclusion": "success", "run_attempt": 1}
+        with mock.patch.object(ci, "api", lambda path: {"jobs": []} if "/jobs" in path else finished), \
+                mock.patch.object(ci, "say", lambda *_: None):
+            blocking = []
+            ci.clear_cancelled_hosted("o/r", [(43, 1)], wait=0, blocking=blocking)
+        self.assertEqual((blocking, [e["run"] for e in ci.read_cancel_ledger()]), ([], [44]))
 
     def test_a_rev_run_never_cancels(self):
         events = self.local(None, ui=True, pr=None)

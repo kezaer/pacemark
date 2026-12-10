@@ -413,20 +413,35 @@ def write_cancel_ledger(entries):
     os.replace(path + ".tmp", path)
 
 
+def update_cancel_ledger(change):
+    """Read, change and write the ledger under an exclusive lock, so concurrent ci.sh runs in
+    other worktrees of the same repository never drop each other's entries."""
+    import fcntl
+    path = cancel_ledger_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            entries = read_cancel_ledger()
+            changed = change(entries)
+            if changed != entries:
+                write_cancel_ledger(changed)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def record_cancel(slug, number, head, ident, attempt):
     """Note a cancel GitHub accepted, so a later run can clean it up and tell it from a hand cancel."""
+    entry = {"repo": slug, "pr": number, "head": head, "run": ident, "attempt": attempt}
     try:
-        entries = [e for e in read_cancel_ledger() if (e.get("run"), e.get("attempt")) != (ident, attempt)]
-        write_cancel_ledger(entries + [{"repo": slug, "pr": number, "head": head, "run": ident, "attempt": attempt}])
+        update_cancel_ledger(lambda entries: [e for e in entries if (e.get("run"), e.get("attempt")) != (ident, attempt)] + [entry])
     except (OSError, CIError) as error:
         say(f"  could not record the cancel of hosted run {ident}: {error}")
 
 
 def forget_cancel(ident):
     try:
-        entries = read_cancel_ledger()
-        if any(e.get("run") == ident for e in entries):
-            write_cancel_ledger([e for e in entries if e.get("run") != ident])
+        update_cancel_ledger(lambda entries: [e for e in entries if e.get("run") != ident])
     except (OSError, CIError) as error:
         say(f"  could not update the cancel record for hosted run {ident}: {error}")
 
@@ -483,10 +498,14 @@ def clear_cancelled_hosted(slug, cancelled, *, wait=60, blocking=None):
             if real_results(jobs) and any(job.get("conclusion") == "cancelled" for job in jobs):
                 say(f"  WARNING: hosted run {ident} has a real result and a cancelled job (a job finished mid-cancel); "
                     f"its cancelled check blocks the merge. Recover with: gh run rerun {ident} --failed --repo {slug}")
-            if blocking is not None and (run_.get("status") != "completed" or run_.get("conclusion") == "cancelled"):
-                blocking.append(ident)
-            if run_.get("status") == "completed":
-                forget_cancel(ident)  # kept on purpose; a still-running one stays for the next retry
+            # Its cancelled check still blocks while the run is running or settled as cancelled. Such a
+            # run stays in the ledger, so a retry finds it again and reports it again.
+            still_blocks = run_.get("status") != "completed" or run_.get("conclusion") == "cancelled"
+            if still_blocks:
+                if blocking is not None:
+                    blocking.append(ident)
+            else:
+                forget_cancel(ident)  # settled with no cancelled check, e.g. finished before the cancel
             continue
         result = run(["gh", "api", "-X", "DELETE", f"repos/{slug}/actions/runs/{ident}"], check=False)
         detail = (result.stderr or result.stdout).strip()

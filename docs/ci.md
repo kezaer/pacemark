@@ -47,7 +47,8 @@ leaves nothing cancelled. Then, right before the final statuses:
   cancelled from a record it writes as soon as GitHub accepts each cancel
   (`$(git rev-parse --git-common-dir)/pacemark-ci/cancelled.json`); a run someone cancelled by
   hand is never in it and is left alone. An entry goes once its run is deleted, already gone, or
-  kept on purpose. A run where a job finished
+  settled without a cancelled check; while its cancelled check still blocks, the entry stays, so
+  every retry reports it again. The record is updated under a file lock. A run where a job finished
   while the cancel landed (a real result beside a cancelled check) is kept, with a warning that
   gives the recovery command, `gh run rerun <id> --failed`.
 - It posts the final statuses after the deletions, because auto-merge re-checks on a status
