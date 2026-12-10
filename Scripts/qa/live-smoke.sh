@@ -25,8 +25,6 @@ staging=''
 stage_owned=0
 child=''
 signal_jobs=''
-# Bash assigns each background job its own process group with job control enabled.
-set -m
 is_smoke_bundle() {
     [[ -d "$stage" && ! -L "$stage" &&
        $(plutil -extract CFBundleIdentifier raw "$stage/Contents/Info.plist" 2>/dev/null) == org.pacemark.qa.live-smoke ]]
@@ -34,7 +32,7 @@ is_smoke_bundle() {
 cleanup() {
     local status=$? job attempt
     trap '' INT TERM HUP QUIT
-    for job in ${signal_jobs:-$(jobs -p)}; do
+    for job in ${signal_jobs:-$child}; do
         kill -TERM -- "-$job" 2>/dev/null || true
         for ((attempt=0; attempt<30; attempt++)); do
             kill -0 -- "-$job" 2>/dev/null || break
@@ -53,7 +51,7 @@ cleanup() {
 }
 interrupted() {
     local name=$1 status=$2 job
-    signal_jobs=$(jobs -p)
+    signal_jobs=$child
     for job in $signal_jobs; do kill "-$name" -- "-$job" 2>/dev/null || true; done
     exit "$status"
 }
@@ -87,8 +85,10 @@ run_dir=$(mktemp -d "${TMPDIR:-/tmp}/pacemark-live-smoke.XXXXXX")
 if [[ $# == 0 ]]; then
     source_bundle="$PWD/.build/live-smoke/Pacemark Live Smoke.app"
     echo "Building the isolated live smoke bundle for $sha (log: $attempt_dir/build.log)"
+    set -m
     Scripts/build-app.sh live-smoke 9<&- > "$attempt_dir/build.log" 2>&1 &
     child=$!
+    set +m
     if ! wait "$child"; then
         tail -40 "$attempt_dir/build.log" >&2
         exit 1
@@ -120,6 +120,8 @@ fi
 stage_owned=1
 python3 -I -c 'import os, sys; os.rename(*sys.argv[1:])' "$staging/Pacemark Live Smoke.app" "$stage"
 "$register" -f "$stage" 9<&-
+set -m
 python3 -I Scripts/qa/live-smoke.py "$stage" "$run_dir" "$attempt_dir" "$sha" 9<&- &
 child=$!
+set +m
 wait "$child"

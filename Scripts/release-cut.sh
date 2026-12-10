@@ -65,7 +65,6 @@ run=$(mktemp -d "$work/run.XXXXXX")
 exec > >(tee -a "$run/release.log" 8<&-) 2>&1
 start=$SECONDS
 workers=""
-set -m
 caffeinate -dimsu -w $$ 8<&- &
 caffeinate_pid=$!
 
@@ -105,6 +104,8 @@ trap 'exit 143' TERM
 start_stage() {
   local label=$1
   shift
+  # Only stage workers need their own group for cancellation.
+  set -m
   (
     set +m
     trap - EXIT
@@ -115,6 +116,7 @@ start_stage() {
     "$@"
   ) &
   stage_pid=$!
+  set +m
   workers="$workers $stage_pid"
 }
 
