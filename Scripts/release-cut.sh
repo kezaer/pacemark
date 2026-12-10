@@ -146,7 +146,8 @@ promoted() { curl -fsSL "$feed?cut=$RANDOM" 2>/dev/null | grep -q "sparkle:versi
 dispatch() {
   local before id
   before=$(retry gh run list --repo $repo --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-  retry gh workflow run release.yml --repo $repo --ref main "$@"
+  # Newer gh prints the run's URL; keep it out of the id this function returns.
+  retry gh workflow run release.yml --repo $repo --ref main "$@" >&2
   for _ in $(seq 30); do
     id=$(gh run list --repo $repo --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null || echo 0)
     [[ $id != "$before" && $id != 0 ]] && { echo "$id"; return 0; }
@@ -160,7 +161,8 @@ if ! promoted; then
   echo "https://github.com/$repo/actions/runs/$run"
   # Give a macOS runner 15 minutes to pick up promotion before switching to the Linux path.
   waited=0
-  while [[ $(retry gh run view "$run" --repo $repo --json jobs --jq '[.jobs[] | select(.name | startswith("promote")) | .status] | first // "queued"') == queued ]]; do
+  [[ $run =~ ^[0-9]+$ ]] || die "couldn't read the release workflow run id: $run"
+  while [[ $(retry gh run view "$run" --repo $repo --json jobs --jq '[.jobs[] | select(.name | startswith("promote")) | .status] | first // "queued"' || echo queued) == queued ]]; do
     if ((waited >= 900)); then
       say "No macOS runner for promotion; verifying here and promoting on Linux"
       gh run cancel "$run" --repo $repo >/dev/null 2>&1 || true
