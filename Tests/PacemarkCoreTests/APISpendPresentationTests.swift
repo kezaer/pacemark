@@ -238,7 +238,7 @@ struct APISpendPresentationTests {
         ).message == "Key can’t read team billing")
     }
 
-    @Test func transientFailureKeepsTheStaleBehaviour() {
+    @Test func transientFailureKeepsTheStaleBadgeAndUsesTypedRetryCopy() {
         for reason in [FailureReason.transient("Network unavailable"), .decode("Couldn’t read Anthropic cost response")] {
             let status = APISpendPresentation.rowStatus(
                 freshness: .stale(reason),
@@ -248,8 +248,7 @@ struct APISpendPresentationTests {
 
             #expect(status.badge == "Stale")
             #expect(status.tone == .neutral)
-            #expect(status.message == reason.message)
-            // Transient staleness is not a Mac-only fix — the next poll may clear it.
+            #expect(status.message == "Couldn’t refresh Anthropic. Pacemark will try again.")
         }
     }
 
@@ -385,7 +384,6 @@ struct APISpendPresentationTests {
             )
 
             #expect(!status.keyNeedsAttention)
-            #expect(status.message == "Couldn’t refresh Anthropic. Pacemark will try again.")
             #expect(status.callToAction == nil)
             #expect(!status.showsCTA(hasAmount: true))
             #expect(!status.showsCTA(hasAmount: false))
