@@ -99,8 +99,9 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
 public struct AnthropicAPISpendProvider: APISpendProvider {
     public let id = ProviderID.claude
     public let displayName = "Anthropic API"
-    /// `/v1/organizations/cost_report` answers an admin key (`sk-ant-admin…`) or a personal or
-    /// service account key scoped to the organization, with that account's permissions.
+    /// `/v1/organizations/cost_report` answers an admin key (`sk-ant-admin01-…`). The docs also
+    /// list organization-scoped service account keys, but live (2026-12-10) one whose account
+    /// has the Admin role got 403 "Missing permissions" on every Admin API endpoint.
     public let credential = APISpendCredentialDescriptor.anthropicAdminKey
 
     private let credentials: CredentialStore

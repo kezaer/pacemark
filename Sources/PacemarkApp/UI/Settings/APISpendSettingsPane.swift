@@ -190,15 +190,16 @@ struct APISpendSettingsPane: View {
         // at the exact moment the user is pasting an org-wide admin key — one of them already
         // false — and neither named an action. Real failures are reported on the row that
         // fails ("Anthropic didn't accept the saved admin key"), where they can be acted on.
-        // Anthropic reads spend with an admin key or an organization-scoped service account
-        // key (with that account's role). Both need a Console organization, which an
-        // individual account sets up first.
+        // Live-checked 2026-12-10: an organization-scoped service account key whose account
+        // has the Admin role still gets 403 "Missing permissions" on every Admin API
+        // endpoint, so only an admin key reads spend. Admin keys need an organization
+        // admin, and the Admin API isn't offered on the claude.ai Team plan.
         let guidance: (text: String, linkLabel: String, url: URL) = switch provider {
         case .anthropic:
             (
-                "A regular API key can’t read organization spend. Use an admin key, or a service account key scoped to the organization whose role can read costs. Because it’s dedicated, you can revoke it without affecting other keys. An individual account must set up an organization first.",
-                "Open Service Accounts",
-                URL(string: "https://platform.claude.com/keys/service-accounts")!
+                "Regular and service account keys can’t read organization spend, even with the Admin role. Create a dedicated admin key; only an organization admin can. Because it’s dedicated, you can revoke it without affecting other keys. An individual account must set up an organization first.",
+                "Open Anthropic Console",
+                URL(string: "https://platform.claude.com/keys/admin-keys")!
             )
         case .openAI:
             (
@@ -301,7 +302,7 @@ extension APIKeyProvider {
 
     var keyPlaceholder: String {
         switch self {
-        case .anthropic: return "sk-ant-…"
+        case .anthropic: return "sk-ant-admin01-…"
         case .openAI: return "sk-…"
         case .xAI: return "xai-…"
         }

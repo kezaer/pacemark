@@ -52,7 +52,7 @@ can be revoked independently.
 
 | Spend provider | Required key and where to get it | Known limitation |
 |---|---|---|
-| Anthropic | [Admin key](https://platform.claude.com/keys/admin-keys), or a [service account](https://platform.claude.com/keys/service-accounts) key scoped to the organization | The key acts with its account's role, so a service account whose role can't read costs is denied; Settings shows Anthropic's own reason. Both need a Console organization: an individual account first sets one up in [Organization settings](https://platform.claude.com/settings/organization). A regular or workspace-scoped key is denied. |
+| Anthropic | [Admin key](https://platform.claude.com/keys/admin-keys) (`sk-ant-admin01-…`) | Only an organization admin can create one, and the Admin API isn't offered on the claude.ai Team plan; an individual account first sets up an organization in [Organization settings](https://platform.claude.com/settings/organization). Regular keys and service account keys are denied (an organization-scoped `sk-ant-svc-…` key with the Admin role got 403 "Missing permissions" on every Admin API endpoint). Settings shows Anthropic's own reason. |
 | OpenAI | [OpenAI organization admin key](https://platform.openai.com/settings/organization/admin-keys) | Reads every daily bucket of the period (31 per page, following `next_page`). Costs can lag usage by a few hours. |
 | Grok API | [Grok management key](https://console.x.ai/team/default/settings/management-keys) with only the required ACLs | Validated for one team; multi-team/multi-organization reporting is not supported. |
 
