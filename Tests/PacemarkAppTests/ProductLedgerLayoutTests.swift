@@ -153,7 +153,7 @@ struct ProductLedgerLayoutTests {
 
     // P7
     @Test(arguments: [1, 2])
-    func fixtureNamesFitWithoutTruncation(columns: Int) async throws {
+    func fixtureNamesFitOrElideLongAddresses(columns: Int) async throws {
         let width = LedgerMetrics.columnWidth(for: columns)
         let fixture = DemoFixture.multiFixture(for: .sixProviders, includesLedgerDetails: true)
         for (account, provider) in zip(fixture.accounts, fixture.providers) {
@@ -170,7 +170,16 @@ struct ProductLedgerLayoutTests {
             let name = try #require(rows[account.key.description]?[.name])
             let reference = LedgerIdentityNameLine(title: identity.title, frameID: "reference")
             let natural = try #require(frames(of: reference, width: width)["reference"]?[.name])
-            #expect(name.width + 0.5 >= natural.width, "\(columns) columns: \(identity.title), \(name.width) vs \(natural.width) pt")
+            let nameBudget = width - 2 * PDS.Metrics.cardHorizontalInset - LedgerMetrics.readingWidth - LedgerMetrics.rowGap
+            let context = "\(columns) columns: \(identity.title), \(name.width) vs \(natural.width) pt"
+            if identity.isEmailTitle && natural.width > nameBudget + 0.5 {
+                // P7 allows a long address to elide. It should use the available track
+                // after yielding optional metadata, up to the next complete glyph.
+                #expect(name.width < natural.width, Comment(rawValue: context))
+                #expect(name.width >= nameBudget - PDS.Space.l, Comment(rawValue: context))
+            } else {
+                #expect(name.width + 0.5 >= natural.width, Comment(rawValue: context))
+            }
         }
     }
 
