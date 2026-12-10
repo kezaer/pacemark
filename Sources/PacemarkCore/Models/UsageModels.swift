@@ -931,6 +931,10 @@ public enum APISpendPeriod: String, CaseIterable, Sendable, Codable, Equatable {
     /// Settings picker owns. Current-month renders the actual month name ("July") so the
     /// row reads like the design mock; rolling keeps the descriptive phrase.
     public func displayLabel(now: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
+        displayLabel(now: now, calendar: calendar, locale: .current, timeZone: .current)
+    }
+
+    func displayLabel(now: Date, calendar: Calendar, locale: Locale, timeZone: TimeZone) -> String {
         switch self {
         case .currentMonth:
             // CMM5 (Kyle, 2026-09-10): the three-letter month — "Sep", not "September" —
@@ -938,7 +942,7 @@ public enum APISpendPeriod: String, CaseIterable, Sendable, Codable, Equatable {
             // A format style, not a `DateFormatter` built per call: the spend card asks for
             // this label on every row of every popover pass, and the per-call formatter was
             // the app's own largest hot spot in the 2026-10-03 perf bench.
-            let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: .current, calendar: calendar, timeZone: .current)
+            let style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: timeZone)
                 .month(.abbreviated)
             return now.formatted(style)
         case .rolling30Days:

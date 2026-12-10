@@ -406,7 +406,7 @@ private struct FakeAgy {
     }
 
     func source(
-        deadline: TimeInterval = 10,
+        deadline: TimeInterval = 30,
         resolveCount: ResolveCounter? = nil,
         executable: String? = nil,
         found: Bool = true,
@@ -422,7 +422,7 @@ private struct FakeAgy {
             inheritedEnvironment: { environment.merging(["FAKE_AGY_DIR": dir]) { $1 } },
             workingDirectory: workingDirectory.path,
             deadline: deadline,
-            versionDeadline: 5,
+            versionDeadline: 30,
             interpreter: "/bin/sh",
             memory: memory
         )
@@ -456,7 +456,6 @@ private struct FakeAgy {
     func remove() { try? FileManager.default.removeItem(at: directory) }
 }
 
-private func isRunning(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
 
 private func userRequested(
     _ source: AntigravityCLIUsageSource, origin: UserRefreshOrigin = .fullRefresh
@@ -535,13 +534,11 @@ struct AntigravityUsageSourceProcessTests {
         let fake = try FakeAgy()
         defer { fake.remove() }
         try fake.hook("usage", pre: "sleep 120 &\necho $! > \"$dir/child.pid\"\nwait\n")
-        let started = Date()
-        #expect(await fake.source(deadline: 3).capture() == .failed(.transient(.deadline)))
-        #expect(Date().timeIntervalSince(started) < 30)
+        #expect(await fake.source(deadline: 12).capture() == .failed(.transient(.deadline)))
         let leader = try #require(fake.pids("usage").first)
         let child = try #require(pid_t(fake.text("child.pid")))
-        #expect(!isRunning(leader))
-        #expect(!isRunning(child))
+        #expect(await processHasExited(leader))
+        #expect(await processHasExited(child))
     }
 
     @Test func outputOverTheCapStopsPolling() async throws {
@@ -627,15 +624,25 @@ struct AntigravityUsageSourceProcessTests {
             at: try #require(Bundle.module.url(forResource: "antigravity-usage-signed-out", withExtension: "stderr")),
             to: fake.directory.appendingPathComponent("usage.stderr")
         )
-        try fake.hook("usage", pre: "cat \"$dir/usage.stderr\" >&2\nsleep 60 &\necho $! > \"$dir/child.pid\"\nwait\n")
-        let source = fake.source(deadline: 30)
-        let started = Date()
+        try fake.hook("usage", pre: """
+        sleep 300 &
+        worker=$!
+        echo "$worker" > "$dir/child.pid"
+        cat "$dir/usage.stderr" >&2
+        sleep 30
+        : > "$dir/waited-after-prompt"
+        kill "$worker"
+        wait "$worker"
+        exit 1
+        """)
+        let watchdog = fake.directory.appendingPathComponent("waited-after-prompt")
+        let source = fake.source(deadline: 120)
         #expect(await source.capture() == .failed(.signedOut))
-        #expect(Date().timeIntervalSince(started) < 10, "the read waited on the sign-in")
+        #expect(!FileManager.default.fileExists(atPath: watchdog.path))
         let leader = try #require(fake.pids("usage").first)
         let child = try #require(pid_t(fake.text("child.pid")))
-        #expect(!isRunning(leader))
-        #expect(!isRunning(child))
+        #expect(await processHasExited(leader))
+        #expect(await processHasExited(child))
         #expect(fake.count(.credits) == 0)
 
         let spawned = fake.argv.count
@@ -646,6 +653,7 @@ struct AntigravityUsageSourceProcessTests {
         // A full refresh while still signed out re-checks with browser launches suppressed and
         // stays signed out without letting routine polls resume.
         #expect(await userRequested(source, origin: .fullRefresh) == .failed(.signedOut))
+        #expect(!FileManager.default.fileExists(atPath: watchdog.path))
         #expect(fake.count(.usage) == 2)
         let afterFullRefresh = fake.argv.count
         #expect(await source.capture() == .failed(.signedOut))
@@ -831,7 +839,7 @@ struct AntigravityUsageSourceProcessTests {
             resolveLaunch: { .init(executable: fake.script, signInHome: home) },
             rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
             inheritedEnvironment: { ["FAKE_AGY_DIR": fake.directory.path] },
-            workingDirectory: fake.workingDirectory.path, deadline: 5, versionDeadline: 5,
+            workingDirectory: fake.workingDirectory.path, deadline: 30, versionDeadline: 30,
             interpreter: "/bin/sh", memory: .preferences(preferences)
         )
         #expect(await source.capture() == .failed(.t3SignInUnverified))
@@ -858,7 +866,7 @@ struct AntigravityUsageSourceProcessTests {
                 .t3Managed(instanceID: "fixture", probeHome: fake.directory))
         }, rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
            inheritedEnvironment: { ["FAKE_AGY_DIR": fake.directory.path] }, workingDirectory: fake.workingDirectory.path,
-           deadline: 5, versionDeadline: 5, interpreter: "/bin/sh", memory: .none)
+           deadline: 30, versionDeadline: 30, interpreter: "/bin/sh", memory: .none)
         #expect(try await source.warmUpLaunch() == nil)
         _ = await source.capture()
         #expect(try await source.warmUpLaunch() != nil)

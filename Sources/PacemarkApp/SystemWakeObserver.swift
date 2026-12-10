@@ -35,15 +35,16 @@ final class SystemWakeObserver {
         }
     }
 
+    @discardableResult
     func attach(
         to store: UsageStore,
         networkStatuses: () -> AsyncStream<NWPath.Status> = SystemWakeObserver.networkStatuses
-    ) {
+    ) -> Task<Void, Never> {
         start(willSleep: { [weak store] in store?.systemWillSleep() },
               didWake: { [weak store] in store?.systemDidWake() },
               clockDidChange: { [weak store] in store?.systemClockDidChange() })
         let statuses = networkStatuses()
-        networkTask = Task { [weak store] in
+        let task = Task { [weak store] in
             var wasOnline: Bool?
             for await status in statuses {
                 let online = status == .satisfied
@@ -51,6 +52,8 @@ final class SystemWakeObserver {
                 wasOnline = online
             }
         }
+        networkTask = task
+        return task
     }
 
     private nonisolated static func networkStatuses() -> AsyncStream<NWPath.Status> {

@@ -81,6 +81,7 @@ launchctl() {
 }
 
 quit_pacemark() {
+    local deadline
     touch "$quit_requested"
     if [[ -n $(sparkle_helper_pids "$bundle_id" "$cache") || -e "$cache/Installation" ]]; then
         echo "Sparkle was still staging an update when Pacemark quit." >&2
@@ -89,7 +90,8 @@ quit_pacemark() {
     "$autoupdate" "$bundle_id" "$scratch" fixture </dev/null >/dev/null 2>&1 &
     # The second pass must catch a new helper and cache entry created during quit.
     mkdir -p "$cache/Installation/late"
-    for ((attempt=0; attempt<40; attempt++)); do
+    deadline=$((SECONDS + 30))
+    while ((SECONDS < deadline)); do
         if [[ -n $(sparkle_helper_pids "$bundle_id" "$cache") ]]; then
             echo true
             return
@@ -108,7 +110,8 @@ touch "$services/$bundle_id-sparkle-updater" "$services/$bundle_id-sparkle-progr
 "$autoupdate" "$bundle_id" "$scratch" fixture & installer=$!
 "$updater" "$target" 0 & progress=$!
 "$autoupdate" "$bundle_id.other" "$scratch" fixture & other=$!
-for ((attempt=0; attempt<40; attempt++)); do
+deadline=$((SECONDS + 30))
+while ((SECONDS < deadline)); do
     pids=$(sparkle_helper_pids "$bundle_id" "$cache")
     if grep -Fxq "$installer" <<< "$pids" && grep -Fxq "$progress" <<< "$pids"; then break; fi
     sleep 0.05

@@ -16,6 +16,13 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
     public let bootTimeout: TimeInterval
     public let panelTimeout: TimeInterval
     private let cursorPathResolver: @Sendable () -> String?
+    private let timing: CaptureTiming
+
+    struct CaptureTiming: Sendable {
+        var auth: TimeInterval = 5
+        var bootSettle: TimeInterval = 1.5
+        var autocomplete: TimeInterval = 3
+    }
 
     public init(
         cursorPath: String? = CursorUsageCLIProbe.resolveCursorPath(),
@@ -28,19 +35,22 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         self.bootTimeout = bootTimeout
         self.panelTimeout = panelTimeout
         self.cursorPathResolver = { CursorUsageCLIProbe.resolveCursorPath() }
+        self.timing = CaptureTiming()
     }
 
     init(
         cursorPathResolver: @escaping @Sendable () -> String?,
         workingDirectory: String = CursorUsageCLIProbe.defaultWorkspace.path,
         bootTimeout: TimeInterval = 20,
-        panelTimeout: TimeInterval = 20
+        panelTimeout: TimeInterval = 20,
+        timing: CaptureTiming = CaptureTiming()
     ) {
         self.cursorPath = nil
         self.workingDirectory = workingDirectory
         self.bootTimeout = bootTimeout
         self.panelTimeout = panelTimeout
         self.cursorPathResolver = cursorPathResolver
+        self.timing = timing
     }
 
     public func capturePanel() async -> CursorPanelResult {
@@ -65,7 +75,7 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
 
         return await withCheckedContinuation { continuation in
             Thread.detachNewThread {
-                switch Self.runAuthStatus(cursorPath: cursorPath) {
+                switch Self.runAuthStatus(cursorPath: cursorPath, timeout: timing.auth) {
                 case .loggedOut:
                     continuation.resume(returning: .loginRequired)
                 case .unsupported:
@@ -77,7 +87,8 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
                         cursorPath: cursorPath,
                         workingDirectory: workingDirectory,
                         boot: bootTimeout,
-                        panel: panelTimeout
+                        panel: panelTimeout,
+                        timing: timing
                     ))
                 }
             }
@@ -112,10 +123,10 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         return authenticated ? .loggedIn : .loggedOut
     }
 
-    private static func runAuthStatus(cursorPath: String) -> CursorAuthStatus {
+    private static func runAuthStatus(cursorPath: String, timeout: TimeInterval) -> CursorAuthStatus {
         guard let data = captureStatusJSON(
             cursorPath: cursorPath,
-            timeout: 5,
+            timeout: timeout,
             isSufficient: { classifyAuthStatus($0) != .unsupported }
         ) else { return .transient }
         return classifyAuthStatus(data)
@@ -152,7 +163,8 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         cursorPath: String,
         workingDirectory: String,
         boot: TimeInterval,
-        panel: TimeInterval
+        panel: TimeInterval,
+        timing: CaptureTiming
     ) -> CursorPanelResult {
         var master: Int32 = -1
         var slave: Int32 = -1
@@ -255,7 +267,7 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         // through it, then classify again before the first keystroke: `/usage` contains
         // the trust menu's `[a]` key, so typing it into a late gate would approve the
         // workspace on the user's behalf (R2).
-        drain(master: master, maxSeconds: 1.5, quiet: 1.5, into: &buffer)
+        drain(master: master, maxSeconds: timing.bootSettle, quiet: timing.bootSettle, into: &buffer)
         let settledText = ANSI.strip(String(decoding: buffer, as: UTF8.self))
         if isLoginPrompt(settledText) {
             return .loginRequired
@@ -270,7 +282,7 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         var autocompleteBuffer = Data()
         _ = drainUntil(
             master: master,
-            maxSeconds: 3,
+            maxSeconds: timing.autocomplete,
             into: &autocompleteBuffer,
             condition: isUsageAutocompleteSelected
         )

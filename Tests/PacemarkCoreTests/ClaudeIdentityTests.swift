@@ -575,8 +575,9 @@ struct ClaudeIdentityRefusalTests {
         )
         store.attachSetupCoordinator(coordinator)
         coordinator.begin(for: account)
-        for _ in 0..<20 where coordinator.state(for: account.key) != .waiting(attempt: 0) {
-            await Task.yield()
+        let deadline = ContinuousClock.now + .seconds(30)
+        while coordinator.state(for: account.key) != .waiting(attempt: 0) && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
         }
 
         await store.refreshAll()

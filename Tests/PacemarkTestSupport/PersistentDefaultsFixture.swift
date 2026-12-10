@@ -1,5 +1,4 @@
 import CoreFoundation
-import Darwin
 import Foundation
 import Testing
 

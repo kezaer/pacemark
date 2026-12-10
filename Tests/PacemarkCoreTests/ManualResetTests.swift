@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import PacemarkCore
 
@@ -94,18 +95,19 @@ struct ManualResetTests {
             Issue.record("Missing reset offer")
             return
         }
-        // The full suite can delay the main actor. The scheduler timeout has its own test.
-        var actionReturned = false
+        let start = ContinuousClock.now
+        let budget: Duration = .seconds(300)
         let action = Task {
-            let refresh = await store.useManualReset(offer, refreshBudget: .seconds(90))
-            actionReturned = true
-            return refresh
+            await store.useManualReset(offer, refreshBudget: budget, now: { start }, sleepUntil: { deadline in
+                // Keep the budget timer parked and make the stale-reading retry immediate.
+                if deadline == start + budget { try await Task.sleep(until: deadline, clock: .continuous) }
+            })
         }
         await consumer.gate.waitUntilStarted()
         #expect(store.manualResetStatus(for: account.key) == .using)
         consumer.gate.release()
+        let refresh = try #require(await action.value)
         await provider.gate.waitUntilStarted()
-        #expect(actionReturned)
         #expect(store.manualResetStatus(for: account.key) == (usedReset ? .updating : .available(offer)))
         #expect(store.manualResetFeedback(for: account.key) == UsageStore.manualResetMessage(reply))
         #expect(store.snapshot(for: account.key).capturedAt == reading.capturedAt)
@@ -120,7 +122,6 @@ struct ManualResetTests {
             #expect(await consumer.keys.count == 1)
         }
         provider.gate.release()
-        let refresh = try #require(await action.value)
         await refresh.value
         #expect(await provider.fetches == (usedReset ? 2 : 1))
         #expect(store.snapshot(for: account.key).capturedAt != reading.capturedAt)
@@ -157,11 +158,19 @@ struct ManualResetTests {
             Issue.record("Missing reset offer")
             return
         }
-        let refresh = try #require(await store.useManualReset(offer, refreshBudget: .milliseconds(50)))
+        let budget: Duration = .seconds(300)
+        let clock = Mutex(ContinuousClock.now)
+        let timer = FetchGate()
+        timer.suspendNextFetch()
+        defer { timer.release() }
+        let refresh = try #require(await store.useManualReset(offer, refreshBudget: budget,
+            now: { clock.withLock { $0 } }, sleepUntil: { _ in await timer.enter() }))
         #expect(store.manualResetStatus(for: account.key) == .updating)
         await provider.invalidationGate.waitUntilStarted()
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while ContinuousClock.now < deadline && store.manualResetStatus(for: account.key) == .updating {
+        clock.withLock { $0 += budget }
+        timer.release()
+        let deadline = ContinuousClock.now + .seconds(60)
+        while store.manualResetStatus(for: account.key) == .updating && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(store.manualResetStatus(for: account.key) == .available(offer))
@@ -280,26 +289,34 @@ struct ManualResetTests {
         let account = ProviderAccount.builtIn(for: .codex)
         let provider = RefreshFixture(reading: Self.reading(), failsFirst: false)
         provider.gate.suspendNextFetch()
+        defer { provider.gate.release() }
         var store: UsageStore? = makeStore(accounts: [account], consumer: Consumer([]), providers: [provider])
         let scheduler = try #require(store?.scheduler)
         // The action requests a follow-up behind a probe that started before it.
         scheduler.requestPostAccountAction(account.key)
         await provider.gate.waitUntilStarted()
-        let deadline = ContinuousClock.now.advanced(by: reason == "timeout" ? .milliseconds(50) : .seconds(10))
-        let change = Task { @MainActor in
-            switch reason {
-            case "withdrawn": scheduler.withdraw([account.key])
-            case "ineligible":
-                store?.removingAccounts.insert(account.key)
-                provider.gate.release()
-            case "host gone": store = nil
-            default: break
-            }
+        let (completions, signal) = AsyncStream.makeStream(of: Bool.self)
+        let watchdog = Task.detached {
+            do { try await Task.sleep(for: .seconds(60)) }
+            catch { return }
+            signal.finish()
         }
-        let completed = await scheduler.refreshAfterAccountAction(account.key, until: deadline)
-        await change.value
-        #expect(!completed)
-        #expect(reason == "timeout" || ContinuousClock.now < deadline)
+        defer { watchdog.cancel() }
+        let deadline = reason == "timeout" ? ContinuousClock.now + .milliseconds(250) : nil
+        scheduler.requestPostAccountAction(account.key, until: deadline) {
+            signal.yield($0)
+            signal.finish()
+        }
+        switch reason {
+        case "withdrawn": scheduler.withdraw([account.key])
+        case "ineligible":
+            store?.removingAccounts.insert(account.key)
+            provider.gate.release()
+        case "host gone": store = nil
+        default: break
+        }
+        var iterator = completions.makeAsyncIterator()
+        #expect(await iterator.next() == false, "Expected a scheduler callback before the test watchdog")
         provider.gate.release()
         await scheduler.waitUntilLanesIdle()
     }

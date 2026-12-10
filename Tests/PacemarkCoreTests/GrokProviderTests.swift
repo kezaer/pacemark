@@ -238,7 +238,7 @@ struct GrokProviderTests {
         // Grok Build 2.0.5 takes 5–10 s to answer `usage --json`; the quick checks
         // keep the short limit, the usage read waits longer. The quick limit leaves
         // room for the scripted ACP and help steps under a loaded parallel run.
-        let fixture = try ScriptedGrok(usageDelay: 3, timeout: 2, usageTimeout: 10)
+        let fixture = try ScriptedGrok(usageDelay: 13, timeout: 12, usageTimeout: 45)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
         let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
@@ -248,12 +248,13 @@ struct GrokProviderTests {
 
     // P14
     @Test func usageReportPastItsLimitStaysATransientFailure() async throws {
-        let fixture = try ScriptedGrok(usageDelay: 1.5, usageTimeout: 0.5)
+        let fixture = try ScriptedGrok(usageDelay: 300, usageTimeout: 12)
         defer { fixture.remove() }
         try fixture.setUsage(to: 12)
         let snapshot = await GrokProvider(source: fixture.source, accountStatus: fixture.status).fetchSnapshot()
         #expect(snapshot.freshness == .stale(.providerSetup(.grokTransientCapture)))
         #expect(!snapshot.accountHealth.needsSignIn)
+        #expect(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path))
     }
 
     // P15
@@ -462,7 +463,7 @@ private struct ScriptedGrok {
     let source: GrokFallbackUsageSource
     let status: GrokCLIUsageSource
 
-    init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 8,
+    init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 30,
          usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

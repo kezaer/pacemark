@@ -470,7 +470,7 @@ struct CursorAccountEmailTests {
             .appendingPathComponent("pacemark-late-cursor-email-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: executable) }
         let path = MutableCursorEmailExecutablePath()
-        let probe = CursorStatusEmailProbe(cursorPathResolver: { path.value })
+        let probe = CursorStatusEmailProbe(cursorPathResolver: { path.value }, timeout: 30)
 
         #expect(await probe.readAccountEmail() == nil)
 

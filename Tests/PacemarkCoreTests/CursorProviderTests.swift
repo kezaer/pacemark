@@ -395,12 +395,7 @@ private struct StubCursorSource: CursorUsageSource {
     @Test func freshWorkspaceTrustNeverReceivesPTYInput() async throws {
         let (executable, workspace) = try fakeCursorAgent(named: "cursor-agent-trust")
         defer { try? FileManager.default.removeItem(at: workspace.deletingLastPathComponent()) }
-        let probe = CursorUsageCLIProbe(
-            cursorPath: executable.path,
-            workingDirectory: workspace.path,
-            bootTimeout: 4,
-            panelTimeout: 4
-        )
+        let probe = makePTYFixture(executable: executable, workspace: workspace)
 
         #expect(await probe.capturePanel() == .workspaceTrustRequired)
         #expect(!FileManager.default.fileExists(atPath: workspace.appendingPathComponent("unexpected-input").path))
@@ -409,12 +404,7 @@ private struct StubCursorSource: CursorUsageSource {
     @Test func mcpApprovalNeverReceivesPTYInput() async throws {
         let (executable, workspace) = try fakeCursorAgent(named: "cursor-agent-mcp")
         defer { try? FileManager.default.removeItem(at: workspace.deletingLastPathComponent()) }
-        let probe = CursorUsageCLIProbe(
-            cursorPath: executable.path,
-            workingDirectory: workspace.path,
-            bootTimeout: 4,
-            panelTimeout: 4
-        )
+        let probe = makePTYFixture(executable: executable, workspace: workspace)
 
         #expect(await probe.capturePanel() == .mcpApprovalRequired)
         #expect(!FileManager.default.fileExists(atPath: workspace.appendingPathComponent("unexpected-input").path))
@@ -425,12 +415,7 @@ private struct StubCursorSource: CursorUsageSource {
     @Test func signedOutScreenNeverReceivesPTYInput() async throws {
         let (executable, workspace) = try fakeCursorAgent(named: "cursor-agent-login")
         defer { try? FileManager.default.removeItem(at: workspace.deletingLastPathComponent()) }
-        let probe = CursorUsageCLIProbe(
-            cursorPath: executable.path,
-            workingDirectory: workspace.path,
-            bootTimeout: 4,
-            panelTimeout: 4
-        )
+        let probe = makePTYFixture(executable: executable, workspace: workspace)
 
         #expect(await probe.capturePanel() == .loginRequired)
         #expect(!FileManager.default.fileExists(atPath: workspace.appendingPathComponent("unexpected-input").path))
@@ -442,12 +427,7 @@ private struct StubCursorSource: CursorUsageSource {
     func gatePaintedAfterReadyPromptNeverReceivesPTYInput(_ fixture: String) async throws {
         let (executable, workspace) = try fakeCursorAgent(named: fixture)
         defer { try? FileManager.default.removeItem(at: workspace.deletingLastPathComponent()) }
-        let probe = CursorUsageCLIProbe(
-            cursorPath: executable.path,
-            workingDirectory: workspace.path,
-            bootTimeout: 4,
-            panelTimeout: 4
-        )
+        let probe = makePTYFixture(executable: executable, workspace: workspace)
 
         let expected: CursorPanelResult = fixture.hasSuffix("trust")
             ? .workspaceTrustRequired : .mcpApprovalRequired
@@ -458,12 +438,7 @@ private struct StubCursorSource: CursorUsageSource {
     @Test func currentCursorPromptOpensUsagePanelThroughPTY() async throws {
         let (executable, workspace) = try fakeCursorAgent(named: "cursor-agent-ready")
         defer { try? FileManager.default.removeItem(at: workspace.deletingLastPathComponent()) }
-        let probe = CursorUsageCLIProbe(
-            cursorPath: executable.path,
-            workingDirectory: workspace.path,
-            bootTimeout: 4,
-            panelTimeout: 4
-        )
+        let probe = makePTYFixture(executable: executable, workspace: workspace)
         let snapshot = await CursorProvider(source: probe, now: { augustFirst2026 }).fetchSnapshot()
 
         #expect(snapshot.freshness == .live)
@@ -483,6 +458,13 @@ private struct StubCursorSource: CursorUsageSource {
         ).fetchSnapshot()
     }
 
+    private func makePTYFixture(executable: URL, workspace: URL) -> CursorUsageCLIProbe {
+        CursorUsageCLIProbe(
+            cursorPathResolver: { executable.path }, workingDirectory: workspace.path,
+            bootTimeout: 30, panelTimeout: 30, timing: .init(auth: 30, bootSettle: 10, autocomplete: 30)
+        )
+    }
+
     private func fakeCursorAgent(named name: String) throws -> (URL, URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("pacemark-cursor-pty-\(UUID().uuidString)", isDirectory: true)
@@ -499,7 +481,7 @@ private struct StubCursorSource: CursorUsageSource {
             .appendingPathComponent("pacemark-late-cursor-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: executable) }
         let path = MutableCursorExecutablePath()
-        let probe = CursorUsageCLIProbe(cursorPathResolver: { path.value })
+        let probe = CursorUsageCLIProbe(cursorPathResolver: { path.value }, timing: .init(auth: 30))
 
         #expect(await probe.capturePanel() == .cliNotFound)
 

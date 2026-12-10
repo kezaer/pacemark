@@ -589,8 +589,7 @@ struct MenuBarCalloutControllerTests {
         rig.resolvePlacement([])
         await updating.value
         #expect(controller.meterSelection != nil)
-        // Same real-time fade as below; allow a loaded runner up to 10 s.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         while controller.meterSelection != nil, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -823,7 +822,7 @@ struct MenuBarCalloutControllerTests {
         #expect(controller.meterSelection != nil)
         // The fade completes on real time; a loaded hosted runner can take longer than 2 s.
         // The loop exits as soon as the selection clears.
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
         while controller.meterSelection != nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }

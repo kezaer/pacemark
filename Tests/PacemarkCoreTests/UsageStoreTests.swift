@@ -98,7 +98,7 @@ struct UsageStoreTests {
         let refresh = Task { await store.refreshAll() }
         await firstClaude.waitUntilFetchStarts()
 
-        for _ in 0..<20 where store.snapshot(for: .codex).freshness != .live { await Task.yield() }
+        await store.scheduler.waitForCompletion(of: ProviderAccount.builtIn(for: .codex).key)
         #expect(store.snapshot(for: .codex).freshness == .live)
         #expect(store.snapshot(for: .claude).freshness == .pending)
 
@@ -817,8 +817,9 @@ struct UsageStoreTests {
         )
         store.attachSetupCoordinator(coordinator)
         coordinator.begin(for: account)
-        for _ in 0..<20 where coordinator.state(for: account.key) != .waiting(attempt: 0) {
-            await Task.yield()
+        let deadline = ContinuousClock.now + .seconds(30)
+        while coordinator.state(for: account.key) != .waiting(attempt: 0) && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
         }
 
         await store.refreshAll()

@@ -96,22 +96,25 @@ struct UsageHistoryCompositionTests {
     @Test func networkMonitorRefreshesOnlyAfterAnOfflineToOnlineTransition() async {
         let center = NotificationCenter()
         let observer = SystemWakeObserver(center: center)
-        let (statuses, continuation) = AsyncStream.makeStream(of: NWPath.Status.self)
         let provider = DemoUsageProvider(id: .claude, displayName: "Claude", snapshot: DemoFixture.claudeSnapshot)
         let store = UsageStore(providers: [provider], preferences: Preferences(defaults: DemoMemoryDefaults()))
-        observer.attach(to: store, networkStatuses: { statuses })
         defer { observer.stop() }
 
-        continuation.yield(.satisfied)
-        continuation.yield(.satisfied)
-        continuation.yield(.unsatisfied)
-        for _ in 0..<100 { await Task.yield() }
+        func simulate(_ statuses: [NWPath.Status]) async {
+            let observation = observer.attach(to: store) {
+                AsyncStream { continuation in
+                    for status in statuses { continuation.yield(status) }
+                    continuation.finish()
+                }
+            }
+            await observation.value
+            await store.waitForAccountProbesToFinish()
+        }
+
+        await simulate([.satisfied, .satisfied, .unsatisfied])
         #expect(store.snapshot(for: provider.accountKey).freshness == .pending)
 
-        continuation.yield(.satisfied)
-        for _ in 0..<400 where store.snapshot(for: provider.accountKey).freshness == .pending {
-            await Task.yield()
-        }
+        await simulate([.unsatisfied, .satisfied])
         #expect(store.snapshot(for: provider.accountKey).freshness == .live)
     }
 }

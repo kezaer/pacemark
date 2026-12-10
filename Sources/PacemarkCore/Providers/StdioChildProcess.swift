@@ -233,10 +233,13 @@ struct StdioChildProcess: Sendable {
 
     /// Run-and-exit clients can leave a worker with stdout still open. Drain while
     /// the leader runs, then take any buffered output without waiting for EOF.
-    func collectOutput(within seconds: TimeInterval) -> (data: Data, timedOut: Bool) {
+    /// When supplied, the startup budget gives the child time to emit its first bytes
+    /// before the capture deadline begins.
+    func collectOutput(within seconds: TimeInterval, firstOutputTimeout: TimeInterval? = nil) -> (data: Data, timedOut: Bool) {
         var data = Data()
         guard stdout >= 0, fcntl(stdout, F_SETFL, O_NONBLOCK) != -1 else { return (data, true) }
-        let deadline = ContinuousClock.now + .seconds(seconds)
+        var deadline = ContinuousClock.now + .seconds(firstOutputTimeout ?? seconds)
+        var waitingForFirstOutput = firstOutputTimeout != nil
         // CLI reports and shell markers are small. Keep draining a noisy child's
         // stdout for the deadline without retaining an unlimited amount of output.
         let outputLimit = 1_048_576
@@ -246,6 +249,10 @@ struct StdioChildProcess: Sendable {
             let exited = CLIProcessGroups.hasExited(pid)
             let count = Darwin.read(stdout, &chunk, chunk.count)
             if count > 0 {
+                if waitingForFirstOutput {
+                    deadline = ContinuousClock.now + .seconds(seconds)
+                    waitingForFirstOutput = false
+                }
                 data.append(contentsOf: chunk.prefix(min(count, outputLimit - data.count)))
                 continue
             }

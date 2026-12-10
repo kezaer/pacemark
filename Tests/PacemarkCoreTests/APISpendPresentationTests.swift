@@ -9,18 +9,22 @@ struct APISpendPresentationTests {
     /// Pinned against the `setLocalizedDateFormatFromTemplate("MMM")` formatter the label
     /// used to build per call, so the format-style replacement prints the same string.
     @Test func currentMonthDisplayLabelMatchesLocalizedAbbreviatedMonth() {
-        let calendar = Calendar(identifier: .gregorian)
-        var zoned = calendar
-        zoned.timeZone = .current
+        let zone = TimeZone(identifier: "America/Los_Angeles")!
+        let locale = Locale(identifier: "en_US")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        calendar.locale = locale
         let reference = DateFormatter()
-        reference.calendar = zoned
-        reference.locale = .current
+        reference.calendar = calendar
+        reference.locale = locale
+        reference.timeZone = zone
         reference.setLocalizedDateFormatFromTemplate("MMM")
         let dates = [0, 2_000, 1_700_000_000, 1_790_000_000, 1_767_225_599].map {
             Date(timeIntervalSince1970: TimeInterval($0))
         }
         for date in dates {
-            #expect(APISpendPeriod.currentMonth.displayLabel(now: date, calendar: calendar) == reference.string(from: date))
+            #expect(APISpendPeriod.currentMonth.displayLabel(now: date, calendar: calendar, locale: locale, timeZone: zone)
+                == reference.string(from: date))
         }
     }
 

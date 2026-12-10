@@ -78,7 +78,10 @@ struct StatusItemContextMenuTests {
             quit: {}
         )
         #expect(controller.handle(try mouseDown(.rightMouseDown)) == nil)
-        for _ in 0..<20 where !presented { try await Task.sleep(for: .milliseconds(5)) }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !presented && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(presented)
     }
 
@@ -113,8 +116,9 @@ struct StatusItemContextMenuTests {
         #expect(controller.handle(control) == nil)
         #expect(presentations == 0)
         #expect(popover.closeCount == 0)
-        for _ in 0..<20 where presentations == 0 {
-            try await Task.sleep(for: .milliseconds(5))
+        let deadline = ContinuousClock.now + .seconds(30)
+        while presentations == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
         }
         #expect(presentations == 1)
     }

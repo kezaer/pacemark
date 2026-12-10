@@ -120,7 +120,7 @@ struct ClaudeUsageCLIProbeTests {
           exit 0
         fi
         printf '%s' "$PACEMARK_FIXTURE_BOOT"
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print -r -- "input:$captured" >> "$PACEMARK_FIXTURE_TRACE"
         fi
         """)
@@ -154,7 +154,7 @@ struct ClaudeUsageCLIProbeTests {
         print 'Claude Code v2.1.216'
         print 'Remote Control was turned off by your organization'"'"'s policy.'
         print '❯ Try "fix lint errors"'
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print 'Current session'
           print '12% used'
           print 'Current week (all models)'
@@ -197,7 +197,7 @@ struct ClaudeUsageCLIProbeTests {
         print 'Welcome to the brand new announcement screen'
         print 'Claude Code'
         print '1. Remind me later'
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print -r -- "input:$captured" >> "$PACEMARK_FIXTURE_TRACE"
         fi
         """)
@@ -248,7 +248,8 @@ struct ClaudeUsageCLIProbeTests {
         if [[ "$1" == "-p" ]]; then
           if [[ ! -e "$PACEMARK_FIXTURE_TRACE.slow" ]]; then
             : > "$PACEMARK_FIXTURE_TRACE.slow"
-            sleep 3
+            print 'fixture ready'
+            sleep 180
           fi
           print 'Current session: 10% used'
           print 'Current week (all models): 20% used'
@@ -258,7 +259,7 @@ struct ClaudeUsageCLIProbeTests {
         """)
         defer { fixture.remove() }
 
-        let (result, trace) = await fixture.probe(printTimeout: 1, printRetryTimeout: 10).captureWithTrace()
+        let (result, trace) = await fixture.probe(printTimeout: 1, printRetryTimeout: 45, awaitPrintOutput: true).captureWithTrace()
 
         guard case .panel(let text, _) = result else {
             Issue.record("expected the retried print report, got \(result)"); return
@@ -284,16 +285,15 @@ struct ClaudeUsageCLIProbeTests {
           exit 0
         fi
         if [[ "$1" == "-p" ]]; then
-          print 'Current session: 10% used'
-          print 'Current week (all models): 20% used'
-          sleep 3
+          print -r -- $'Current session: 10% used\\nCurrent week (all models): 20% used'
+          sleep 180
           exit 0
         fi
         print 'unexpected interactive launch'
         """)
         defer { fixture.remove() }
 
-        let (result, trace) = await fixture.probe(printTimeout: 1, printRetryTimeout: 10).captureWithTrace()
+        let (result, trace) = await fixture.probe(printTimeout: 1, printRetryTimeout: 45, awaitPrintOutput: true).captureWithTrace()
 
         guard case .panel(let text, _) = result else {
             Issue.record("expected the report printed before the hang, got \(result)"); return
@@ -317,19 +317,20 @@ struct ClaudeUsageCLIProbeTests {
           exit 0
         fi
         if [[ "$1" == "-p" ]]; then
-          sleep 3
+          print 'fixture ready'
+          sleep 180
           exit 0
         fi
         print 'Claude Code v2.1.302'
         print '❯ Try "fix lint errors"'
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print 'Current session'
           print '12% used'
         fi
         """)
         defer { fixture.remove() }
 
-        let (result, trace) = await fixture.probe(printTimeout: 1, printRetryTimeout: 1).captureWithTrace()
+        let (result, trace) = await fixture.probe(printTimeout: 1, printRetryTimeout: 1, awaitPrintOutput: true).captureWithTrace()
 
         guard case .panel(let text, _) = result else {
             Issue.record("expected the PTY panel, got \(result)"); return
@@ -354,7 +355,7 @@ struct ClaudeUsageCLIProbeTests {
         fi
         print 'Claude Code v2.1.216'
         print '❯ Try "fix lint errors"'
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print 'A redesigned usage panel the parser does not know'
         fi
         """)
@@ -385,7 +386,7 @@ struct ClaudeUsageCLIProbeTests {
         print 'Claude Code v2.1.216'
         print -r -- '\(banner)'
         print '❯ Try "fix lint errors"'
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print 'Current session'
           print '12% used'
         fi
@@ -410,9 +411,9 @@ struct ClaudeUsageCLIProbeTests {
         print 'Claude Code v2.1.216'
         print 'Opus 4.8 · Claude Max 20x'
         print '❯ Try "fix lint errors"'
-        if read -r -t 8 captured; then
+        if read -r captured; then
           print -r -- "input:$captured" >> "$PACEMARK_FIXTURE_TRACE"
-          read -r -t 8 second_enter
+          read -r second_enter
         fi
         """)
         defer { fixture.remove() }
@@ -445,8 +446,9 @@ private struct FakeClaude {
     }
 
     func probe(
-        printTimeout: TimeInterval = 20,
-        printRetryTimeout: TimeInterval = 40,
+        printTimeout: TimeInterval = 45,
+        printRetryTimeout: TimeInterval = 45,
+        awaitPrintOutput: Bool = false,
         extraEnvironment: [String: String] = [:]
     ) -> ClaudeUsageCLIProbe {
         let locator = CLIExecutableLocator(
@@ -454,15 +456,19 @@ private struct FakeClaude {
             hintStore: FakeClaudeHintStore(), shellSearch: { [executable] in .completed(candidates: [executable.path]) },
             validate: { _ in .executable }
         )
+        var timing = ClaudeUsageCLIProbe.CaptureTiming.processFixture
+        // The one-second timeout tests start their clock after the fixture's first output.
+        if awaitPrintOutput { timing.printStartup = 60 }
         return ClaudeUsageCLIProbe(
             locator: locator,
             workingDirectory: directory.path,
             environmentOverrides: ["PACEMARK_FIXTURE_TRACE": trace.path]
                 .merging(extraEnvironment) { current, _ in current },
-            bootTimeout: 4,
-            panelTimeout: 4,
+            bootTimeout: 45,
+            panelTimeout: 45,
             printTimeout: printTimeout,
-            printRetryTimeout: printRetryTimeout
+            printRetryTimeout: printRetryTimeout,
+            timing: timing
         )
     }
 
@@ -483,4 +489,8 @@ private final class FakeClaudeHintStore: CLIExecutableHintStoring, @unchecked Se
 
     func hint(for executableName: String) -> String? { lock.withLock { value } }
     func setHint(_ path: String?, for executableName: String) { lock.withLock { value = path } }
+}
+
+extension ClaudeUsageCLIProbe.CaptureTiming {
+    static var processFixture: Self { .init(version: 60, bootQuiet: 12, panelQuiet: 12) }
 }

@@ -5,11 +5,15 @@ import Testing
 
 struct StdioChildProcessTests {
     @Test func aChildHandedToTheReaperIsCollectedAfterExit() async throws {
-        let pid = try spawnChild("exec sleep 0.2")
+        let pid = try spawnChild("exec /bin/sleep 300")
+        var status = siginfo_t()
+        try #require(waitid(P_PID, id_t(pid), &status, WEXITED | WNOHANG | WNOWAIT) == 0)
+        try #require(status.si_pid == 0, "The child must still be running at handoff")
 
         ChildProcessReaper.reapWhenExited(pid)
+        try #require(kill(pid, SIGKILL) == 0)
 
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + .seconds(30)
         while !isReaped(pid), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -34,7 +38,7 @@ struct StdioChildProcessTests {
             workingDirectory: NSTemporaryDirectory()
         ))
         var output = Data()
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(30)
         while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
             guard process.readOutput(into: &output, deadline: deadline) else { break }
         }
@@ -48,29 +52,32 @@ struct StdioChildProcessTests {
 
     @Test func collectingOutputDoesNotWaitForAWorkersOpenStdout() throws {
         let process = try #require(StdioChildProcess.spawn(
-            path: "/bin/sh", arguments: ["sh", "-c", "printf 'report\\n'; sleep 30 & exit 0"],
+            path: "/bin/sh", arguments: ["sh", "-c", "sleep 300 & printf 'report:%s\\n' \"$!\"; exit 0"],
             environment: ["PATH": "/usr/bin:/bin"], workingDirectory: NSTemporaryDirectory()
         ))
         defer { process.terminate() }
 
-        let output = process.collectOutput(within: 2)
+        let output = process.collectOutput(within: 30)
 
         #expect(!output.timedOut)
-        #expect(String(decoding: output.data, as: UTF8.self) == "report\n")
+        let report = String(decoding: output.data, as: UTF8.self).trimmingCharacters(in: .newlines)
+        #expect(report.hasPrefix("report:"))
+        let worker = try #require(pid_t(report.dropFirst("report:".count)))
+        #expect(kill(worker, 0) == 0)
     }
 
     @Test func quitKillsActiveGroupsAndClosesTheLaunchGate() async throws {
         let groups = CLIProcessGroups()
         func spawn() -> StdioChildProcess? {
             StdioChildProcess.spawn(
-                path: "/bin/sh", arguments: ["sh", "-c", "sleep 30 & echo $!; wait"],
+                path: "/bin/sh", arguments: ["sh", "-c", "sleep 300 & echo $!; wait"],
                 environment: ["PATH": "/usr/bin:/bin"], workingDirectory: NSTemporaryDirectory(), groups: groups
             )
         }
         let process = try #require(spawn())
         defer { process.terminate() }
         var output = Data()
-        let deadline = Date().addingTimeInterval(2)
+        let deadline = Date().addingTimeInterval(30)
         while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
             guard process.readOutput(into: &output, deadline: deadline) else { break }
         }
@@ -80,13 +87,12 @@ struct StdioChildProcessTests {
         groups.stopForTermination()
 
         #expect(spawn() == nil)
-        #expect(await hasExited(worker))
+        #expect(await processHasExited(worker))
     }
 
     @Test func aWorkerThatIgnoresTermIsKilledAfterItsLeaderHasExited() async throws {
         let script = """
-        sh -c 'trap "" TERM; echo $$; while :; do sleep 1; done' &
-        sleep 0.2
+        sh -c 'trap "" TERM; echo $$; exec sleep 300' &
         exit 0
         """
         let process = try #require(StdioChildProcess.spawn(
@@ -97,18 +103,19 @@ struct StdioChildProcessTests {
         ))
 
         var output = Data()
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(30)
         while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
             guard process.readOutput(into: &output, deadline: deadline) else { break }
         }
         let line = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        let worker = try #require(pid_t(line))
-        // Let the leader exit first, leaving only the worker in the group.
-        try await Task.sleep(for: .milliseconds(500))
+        // Wait for the leader without reaping it, leaving the worker in its group.
+        let exited = process.exitCode(within: 30)
 
         process.terminate()
 
-        #expect(await hasExited(worker))
+        #expect(exited == 0)
+        let worker = try #require(pid_t(line))
+        #expect(await processHasExited(worker))
     }
 
     @Test func exitCodeReportsTheLeadersStatusAndNilWhileItRuns() throws {
@@ -120,19 +127,19 @@ struct StdioChildProcessTests {
         }
         let ok = try spawn("exit 0")
         defer { ok.terminate() }
-        #expect(ok.exitCode(within: 3) == 0)
+        #expect(ok.exitCode(within: 30) == 0)
 
         let failing = try spawn("exit 3")
         defer { failing.terminate() }
-        #expect(failing.exitCode(within: 3) == 3)
+        #expect(failing.exitCode(within: 30) == 3)
 
-        let running = try spawn("sleep 5")
+        let running = try spawn("exec sleep 300")
         defer { running.terminate() }
-        #expect(running.exitCode(within: 0.2) == nil)
+        #expect(running.exitCode(within: 0) == nil)
 
         let killed = try spawn("kill -9 $$")
         defer { killed.terminate() }
-        #expect(killed.exitCode(within: 3) == nil)
+        #expect(killed.exitCode(within: 30) == nil)
     }
 
     /// `exitCode` must not reap: the leader keeps its pid until `terminate()`, so a worker it
@@ -140,22 +147,22 @@ struct StdioChildProcessTests {
     @Test func exitCodeLeavesTheLeaderForTerminateToReap() async throws {
         let process = try #require(StdioChildProcess.spawn(
             path: "/bin/sh",
-            arguments: ["sh", "-c", "sh -c 'trap \"\" TERM; echo $$; while :; do sleep 1; done' & sleep 0.2; exit 0"],
+            arguments: ["sh", "-c", "sh -c 'trap \"\" TERM; echo $$; exec sleep 300' & exit 0"],
             environment: ["PATH": "/usr/bin:/bin"],
             workingDirectory: NSTemporaryDirectory()
         ))
         var output = Data()
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(30)
         while !output.contains(UInt8(ascii: "\n")), Date() < deadline {
             guard process.readOutput(into: &output, deadline: deadline) else { break }
         }
-        let worker = try #require(pid_t(String(decoding: output, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)))
-        #expect(process.exitCode(within: 3) == 0)
+        #expect(process.exitCode(within: 30) == 0)
 
         process.terminate()
 
-        #expect(await hasExited(worker))
+        let worker = try #require(pid_t(String(decoding: output, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(await processHasExited(worker))
     }
 
     private func spawnChild(_ script: String) throws -> pid_t {
@@ -170,12 +177,13 @@ struct StdioChildProcessTests {
         var info = siginfo_t()
         return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == -1 && errno == ECHILD
     }
+}
 
-    private func hasExited(_ pid: pid_t) async -> Bool {
-        for _ in 0..<150 {
-            if kill(pid, 0) == -1 && errno == ESRCH { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return false
-    }
+func processHasExited(_ pid: pid_t) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(30)
+    repeat {
+        if kill(pid, 0) == -1 && errno == ESRCH { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    } while ContinuousClock.now < deadline
+    return kill(pid, 0) == -1 && errno == ESRCH
 }

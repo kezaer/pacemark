@@ -123,7 +123,15 @@ sleep 1
 case "${1##*/}:${2:-}" in
     swift:test|xcodebuild:*)
         sleep 11
-        find "$preferences" -maxdepth 1 -type f -name "org.pacemark.tests.*.run-$run_id*.plist" -delete 2>/dev/null || true
+        # Remove only declared fixture suites. The inventory must still report unexpected domains.
+        if [[ -d "$preferences" ]]; then
+            find "$preferences" -maxdepth 1 -type f -name "org.pacemark.tests.*.run-$run_id.*.plist" \
+                -exec basename -a {} + | while IFS= read -r name; do
+                if [[ "$name" =~ $run_fixture ]]; then
+                    rm -f "$preferences/$name"
+                fi
+            done
+        fi
         ;;
 esac
 snapshot after

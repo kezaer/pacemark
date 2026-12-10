@@ -136,19 +136,18 @@ import Testing
             .waiting(.posix(.ENETDOWN)), .ready,
             .failed(.posix(.EADDRINUSE)),
         ])
+        let failureQueue = DispatchQueue(label: "Pacemark.AgentAccess.FixtureFailure")
         let server = AgentAccessServer(tools: [], serverVersion: "test", instructions: "", onFailure: { error in
             updates.yield(error)
-        }, makeListener: { _ in listener })
+        }, failureQueue: failureQueue, makeListener: { _ in listener })
         defer { server.stop() }
 
         #expect(try await server.start(port: 47_231) == 47_231)
-        let deadline = Task {
-            try? await Task.sleep(for: .seconds(2))
-            updates.finish()
-        }
+        // Stop waits behind the listener's script. Drain the separate callback queue as well.
+        server.stop()
+        failureQueue.sync { updates.finish() }
         var reported: [AgentAccessServerError] = []
         for await error in failures { reported.append(error) }
-        await deadline.value
         #expect(reported == [.portInUse(47_231)])
     }
 

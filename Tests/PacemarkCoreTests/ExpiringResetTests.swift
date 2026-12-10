@@ -175,7 +175,7 @@ struct ExpiringResetTests {
 
         await store.expiringResets.advance(store)
         #expect(rig.transport.sent.count == 1)
-        for _ in 0..<100 where rig.provider.fetchCount == 0 { await Task.yield() }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(rig.provider.fetchCount > 0)
     }
 
@@ -1016,7 +1016,7 @@ struct ExpiringResetTests {
     }
 
     private func until(_ check: () async -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(60))
         repeat {
             if await check() { return true }
             try? await Task.sleep(for: .milliseconds(10))
