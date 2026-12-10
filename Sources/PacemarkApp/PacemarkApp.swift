@@ -1417,6 +1417,12 @@ enum AppComposition {
         } else {
             borrowedHomes = nil
         }
+        let awakeTime: (@Sendable () -> TimeInterval)?
+        if capturingDemo || usesIsolatedServices() {
+            awakeTime = nil
+        } else {
+            awakeTime = { ProcessInfo.processInfo.systemUptime }
+        }
         return UsageStore(
             providers: providers(registry: registry),
             apiSpendProviders: apiSpendProviders(credentials: settingsCredentialStore),
@@ -1441,7 +1447,7 @@ enum AppComposition {
             ),
             expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
             consumeManualReset: makeManualResetConsumer(capturingDemo: capturingDemo),
-            awakeTime: capturingDemo || usesIsolatedServices() ? nil : { ProcessInfo.processInfo.systemUptime },
+            awakeTime: awakeTime,
             capturesAllAccounts: capturingDemo
         )
     }

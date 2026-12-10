@@ -404,7 +404,6 @@ public struct CursorProvider: UsageProvider {
     private func stale(_ reason: FailureReason) -> UsageProviderFetchResult {
         UsageProviderFetchResult(snapshot: .stale(for: id, reason: reason))
     }
-
 }
 
 public struct CursorOnDemandSpendProvider: APISpendProvider {
