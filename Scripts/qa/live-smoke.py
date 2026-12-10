@@ -103,6 +103,7 @@ def pixel_evidence(baseline, capture, region, ready, presentation):
 SMOKE_BUNDLE = "org.pacemark.qa.live-smoke"
 SKIP_MENU_BAR = "PACEMARK_LIVE_SMOKE_SKIP_MENU_BAR"
 ENCLOSURE_BAR_APP = "/Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar"
+ENCLOSURE_BAR_BUNDLE = "io.github.kezaer.enclosure-bar"
 
 
 def ctl_output(text):
@@ -129,7 +130,14 @@ def item_centre(frame):
 
 
 def session_restored(end):
-    return isinstance(end, dict) and end.get("active") is False and end.get("unrestored") == []
+    """The session ended and every item is back. Enclosure Bar 1.3.5 reports its own icon as
+    "original slot unavailable" even when the session hid nothing, so only that entry is
+    tolerated; the report keeps it."""
+    if not isinstance(end, dict) or end.get("active") is not False:
+        return False
+    unrestored = end.get("unrestored")
+    return isinstance(unrestored, list) and all(
+        isinstance(entry, str) and entry.startswith(ENCLOSURE_BAR_BUNDLE + ":") for entry in unrestored)
 
 
 def popover_region(opened):

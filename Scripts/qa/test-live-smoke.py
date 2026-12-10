@@ -199,7 +199,11 @@ class MenuBarStepTests(unittest.TestCase):
 
     def test_only_an_inactive_session_with_nothing_unrestored_counts_as_restored(self):
         self.assertTrue(smoke.session_restored({"active": False, "unrestored": []}))
+        self.assertTrue(smoke.session_restored(
+            {"active": False, "unrestored": ["io.github.kezaer.enclosure-bar: original slot unavailable."]}))
         for end in ({"active": True, "unrestored": []}, {"active": False, "unrestored": ["x"]},
+                    {"active": False, "unrestored": ["com.example.app: original slot unavailable."]},
+                    {"active": False, "unrestored": "io.github.kezaer.enclosure-bar: moved"},
                     {"active": False}, {"error": "failed"}, None):
             with self.subTest(end=end):
                 self.assertFalse(smoke.session_restored(end))
