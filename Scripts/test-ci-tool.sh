@@ -508,7 +508,7 @@ class Batch(unittest.TestCase):
 
         said = []
         from unittest import mock
-        with mock.patch.object(ci, "say", said.append):
+        with mock.patch.object(ci, "say", lambda text="": said.append(text)):
             code, events = self.run_batch(None, "success", owned=owned, clear=lambda slug, runs, **k: cleared.append(runs) or 1,
                                           quiet=False)
         self.assertEqual((code, cleared), (1, [[(5, 1)], [(5, 1)]]))
