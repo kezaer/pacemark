@@ -708,14 +708,15 @@ struct RememberedResetPresentationTests {
         let engine = compact(snapshot, remembered: false, lastReadAt: nil)
         let before = CompactAccountRowRecipe(
             snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
-            requiresStandardSection: false, showsCodexSparkCounters: true
+            requiresStandardSection: false, showsCodexSparkCounters: true, timeZone: utc, locale: locale
         )
         #expect(engine == before)
         #expect(engine.rowStateLabel == "Stale")
         #expect(engine.lastReadLabel == nil)
         #expect(engine.shownWindows.map(\.displayedPercentage) == [nil, 10])
         #expect(engine.tooltip.contains("Unavailable"))
-        #expect(engine.accessibilityValue.contains("last read 2 minutes ago"))
+        #expect(engine.accessibilityValue.contains("resets in 2 days"))
+        #expect(!engine.accessibilityValue.contains("last read"))
         #expect(!engine.tooltip.contains("not read since"))
     }
 
