@@ -637,10 +637,13 @@ struct LedgerHostedGeometryTests {
         let groups = store.providerOrder.map { ($0, PopoverView.accountEntries(for: $0, in: store)) }
         let spend = store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) }
         let actions = LedgerAccountActions(retry: { _ in }, canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
+        let hostWindow = TestHostWindow(size: CGSize(width: LedgerMetrics.width(for: 1), height: 300))
+        defer { hostWindow.close() }
         for width in Self.cardWidths {
             for scheme in [ColorScheme.light, .dark] {
                 let context = "\(scenario.rawValue), \(width) pt, \(scheme)"
                 var providerRails: [CGFloat] = []
+                var readingRails: [CGFloat] = []
                 for (provider, rows) in groups {
                     let capability = store.providerCapabilities[provider].map { status in
                         capabilityRecoveryPresentation(state: status.state, hasActiveSetupSession: false,
@@ -655,7 +658,7 @@ struct LedgerHostedGeometryTests {
                                                  fragment: nil, capability: capability, percentageMode: .remaining, now: now,
                                                  paceTolerance: .default, usesEmailAsName: true, providerPresentation: brand,
                                                  actions: actions, readings: readings, width: width, connectedAccounts: .constant(connected))
-                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
+                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width, window: hostWindow)
                     try checkInvariantRows(card: card, frames: frames, rows: rows.map(\.account.key.description),
                                            context: context, readings: readings)
                     providerRails += rows.compactMap { row in
@@ -664,18 +667,29 @@ struct LedgerHostedGeometryTests {
                             $0.minX + PopoverLedgerType.nameBearing(name) - card.minX
                         }
                     }
+                    readingRails += rows.compactMap { row in
+                        frames[row.account.key.description]?[.resetRail].map { card.maxX - $0.maxX }
+                    }
                 }
                 if !spend.isEmpty {
                     let view = LedgerSpendTable(snapshots: spend, period: "Current month", width: width, onOpenSettings: {})
-                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
+                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width, window: hostWindow)
                     try checkInvariantRows(card: card, frames: frames, rows: spend.map { "spend:\($0.providerID.raw)" },
                                            context: context)
                     for row in spend {
-                        let frame = try #require(frames["spend:\(row.providerID.raw)"]?[.spendName], "\(context), spend name")
+                        let parts = try #require(frames["spend:\(row.providerID.raw)"], "\(context), spend row")
+                        let frame = try #require(parts[.spendName], "\(context), spend name")
                         let rail = frame.minX + PopoverLedgerType.nameBearing(row.displayName) - card.minX
                         for providerRail in Set(providerRails) {
                             #expect(abs(rail - providerRail) <= 0.5,
                                     "\(context), \(row.displayName) leading rail \(rail), account rail \(providerRail)")
+                        }
+                        if let amount = parts[.spendAmount], parts[.spendAction] == nil {
+                            let inset = card.maxX - amount.maxX
+                            for readingRail in Set(readingRails) {
+                                #expect(abs(inset - readingRail) <= 0.5,
+                                        "\(context), \(row.displayName) amount trailing inset \(inset), reading inset \(readingRail)")
+                            }
                         }
                     }
                 }
@@ -876,7 +890,8 @@ struct LedgerHostedGeometryTests {
     }
 
     private func hostedCard(
-        _ view: some View, width: CGFloat = LedgerMetrics.columnWidth(for: 1), scale: CGFloat = 2
+        _ view: some View, width: CGFloat = LedgerMetrics.columnWidth(for: 1), scale: CGFloat = 2,
+        window: TestHostWindow? = nil
     ) -> (CGRect, [String: [LedgerFramePart: CGRect]]) {
         var card = CGRect.zero
         var rows: [String: [LedgerFramePart: CGRect]] = [:]
@@ -892,8 +907,12 @@ struct LedgerHostedGeometryTests {
                     rows[key, default: [:]][part] = frame
                 }
             }))
-        host.frame.size = host.fittingSize
+        let size = host.fittingSize
+        host.frame.size = size
+        window?.setContentSize(size)
+        window?.contentView = host
         host.layoutSubtreeIfNeeded()
+        window?.contentView = nil
         return (card, rows)
     }
 

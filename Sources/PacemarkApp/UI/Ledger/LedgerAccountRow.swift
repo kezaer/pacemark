@@ -454,6 +454,7 @@ struct LedgerAccountRow: View {
 
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
         LedgerReadingTimeCell(window: window, alignsTrailingInk: true)
+            .ledgerFrame(.resetRail, in: account.key.description)
     }
 
     private func paceBar(_ window: LedgerRowRecipe.Window, dimmed: Bool) -> some View {

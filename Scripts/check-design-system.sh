@@ -459,8 +459,9 @@ def system_ink(code):
 
 def violations(path, code, literals):
     native_text_measurement = (
-        r"\.\s*(?:size\s*\(\s*withAttributes\s*:|boundingRect\s*\()"
-        r"|\b(?:CTLineGetTypographicBounds|CTTypesetterSuggestLineBreak|NSLayoutManager)\b"
+        r"\.\s*(?:size\s*\(\s*(?:withAttributes\s*:|\))|boundingRect\s*\()"
+        r"|\b(?:CTLineGetTypographicBounds|CTTypesetterSuggestLineBreak|CTFramesetterSuggestFrameSizeWithConstraints"
+        r"|CTFontGetAdvancesForGlyphs|NSTextLayoutManager|NSLayoutManager)\b"
     )
     if path != Path("Sources/PacemarkSharedUI/FontMetrics.swift"):
         for match in re.finditer(native_text_measurement, code):

@@ -208,7 +208,7 @@ enum LedgerFramePart: String {
     case paceHeading, percentageHeading, resetHeading
     case nameLine, name, badge, plan, status, hiddenStatus
     case recoveryChip, continueSetup, showTerminal, overflow, stopWaiting, helpLine
-    case resetLine, resetFeedback, resetButton, bankedChip, paceBar
+    case resetLine, resetFeedback, resetButton, bankedChip, paceBar, resetRail
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAmount, spendAction
     case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue

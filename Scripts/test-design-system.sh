@@ -103,13 +103,14 @@ SWIFT
 cat > "$shared/WidthPrediction.swift" <<'SWIFT'
 let width = CTLineGetTypographicBounds(line, nil, nil, nil)
 let layout = NSLayoutManager()
+let attributedWidth = attributed.size().width
 SWIFT
 cp "$shared/WidthPrediction.swift" "$shared/FontMetrics.swift"
 if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
     echo 'The native text measurement fixtures unexpectedly passed.' >&2
     exit 1
 fi
-test "$(grep -c 'native-text-measurement:' "$fixture/errors")" = 5
+test "$(grep -c 'native-text-measurement:' "$fixture/errors")" = 6
 rm "$ui/WidthPrediction.swift" "$shared/WidthPrediction.swift"
 "$fixture/Scripts/check-design-system.sh"
 rm "$shared/FontMetrics.swift"
