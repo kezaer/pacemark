@@ -188,9 +188,15 @@ struct MenuBarOverflowTests {
         var onSpace = true
         var orderedVisible = true
         var unobscured = true
+        /// The fixture's frame, reported as is. AppKit places a real window against the
+        /// runner's actual displays, which differ between machines (a hosted runner's
+        /// screen is not the 1800×1100 fixture), so these tests never read it back.
+        var fixtureFrame: CGRect?
         override var isOnActiveSpace: Bool { onSpace }
         override var isVisible: Bool { orderedVisible }
         override var occlusionState: NSWindow.OcclusionState { unobscured ? .visible : [] }
+        override var frame: NSRect { fixtureFrame ?? super.frame }
+        override var screen: NSScreen? { fixtureFrame == nil ? super.screen : nil }
     }
 
     @Test func onlyAnOrderedUnobscuredStatusWindowOnTheActiveSpaceProvesLocalVisibility() {
@@ -219,7 +225,7 @@ struct MenuBarOverflowTests {
         func window(x: CGFloat, onSpace: Bool = true, hidden: Bool = false) -> SpaceWindow {
             let bounds = statusFrame(on: notched, x: x).item
             let window = SpaceWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.setFrame(bounds, display: false)
+            window.fixtureFrame = bounds
             window.level = .statusBar
             window.onSpace = onSpace
             window.contentView?.isHidden = hidden
