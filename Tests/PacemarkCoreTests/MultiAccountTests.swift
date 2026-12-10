@@ -2018,7 +2018,6 @@ private enum SeededHomeOpenCodeScript {
         for _ in 0..<(90 * 12) {
             clock.advance(by: 5)
             store.dispatchDueNow()
-            for _ in 0..<3 { await Task.yield() }
             await store.waitForAccountProbesToFinish()
         }
 
