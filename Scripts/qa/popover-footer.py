@@ -101,11 +101,15 @@ def rendered_name_width(words, node, title):
     return 0
 
 
+# The remembered fixture (DemoFixture.rememberedRecords): Work keeps both cached values; both of
+# Studio's windows are past their reset, so it shows the two resets and no number.
+REMEMBERED_READINGS = {"Work": (2, 0), "Studio": (0, 2)}
+
+
 def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, status_titles=None):
     card = with_id(f"popover.card.codex#{fragment}")
     card_children = descendants_of(card)
     named_chips = []
-    status_starts = []
     words = capture_words(path.with_name(path.name.replace(".check.json", ".png"))) if name_widths else []
     for title, identity, count in expected:
         rows = [n for n in card_children if n["title"] == f"{title} account"]
@@ -113,11 +117,16 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
         if len(rows) != 1:
             continue
         children = descendants_of(rows[0])
-        status = [n for n in children if n["title"].startswith("Last read")]
-        if remembered:
-            check(f"{title} last-read label", len(status), 1)
-            if status:
-                status_starts.append(status[0]["x"])
+        # A remembered row shows only its cached reading, never when it was read.
+        check(f"{title} read-age label", sum("last read" in n["title"].lower() for n in children), 0)
+        if remembered and title in REMEMBERED_READINGS:
+            # At least the expected count where some are expected, none where none are.
+            percents, resets = REMEMBERED_READINGS[title]
+            found = sum(" percent " in n["title"] for n in children)
+            check(f"{title} cached percentages", min(found, percents) if percents else found, percents)
+            found = sum(n["title"].startswith("Reset ") for n in children)
+            check(f"{title} passed-reset lines", min(found, resets) if resets else found, resets)
+            check(f"{title} empty-state message", sum(n["title"] == "No retained reading" for n in children), 0)
         if status_titles and title in status_titles:
             check(f"{title} status message", sum(n["title"] == status_titles[title] for n in children), 1)
         names = [n for n in children if n["title"] == identity]
@@ -140,12 +149,8 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
         reading = next((n for n in children if " percent " in n["title"]), None)
         if reading is not None:
             check(f"{title} chip-to-pace gap (pt)", reading["x"] - right(chip), 12, 0.5)
-        elif remembered and status:
-            check(f"{title} chip-to-status gap (pt)", min(status[0]["x"] - right(chip), 8), 8, 0.5)
-        else:
+        elif not remembered:
             check(f"{title} reading", 0, 1)
-    if status_starts:
-        check("Difference between Last read leading edges (pt)", max(status_starts) - min(status_starts), 0, 0.5)
     if named_chips:
         edges = [right(chip) for chip in named_chips]
         check(f"Difference between fragment {fragment} chip trailing edges (pt)", max(edges) - min(edges), 0, 0.5)

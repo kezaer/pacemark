@@ -84,8 +84,7 @@ struct PopoverView: View {
         let rows = store.displayAccounts(for: providerID)
         return rows.map { row in
             ProviderAccountEntry(
-                account: row.account, snapshot: store.appDisplaySnapshot(for: row.key), kind: row.kind,
-                lastReadAt: row.lastReadAt
+                account: row.account, snapshot: store.appDisplaySnapshot(for: row.key), kind: row.kind
             )
         }
     }

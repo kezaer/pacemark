@@ -27,10 +27,6 @@ struct ProviderAccountEntry: Identifiable {
     /// KTD8: a remembered row is never probed, so it offers no retry or setup action
     /// (`DisplayAccountKind.offersRetry`).
     var kind: DisplayAccountKind = .engine
-    /// U8 (R7): when a remembered account was last read (`RememberedAccountSummary.lastReadAt`),
-    /// carried here so the row draws its "Last read …" tag without a store read of its own.
-    /// Nil on every engine row.
-    var lastReadAt: Date? = nil
     var id: AccountKey { account.key }
     var isRemembered: Bool { kind == .remembered }
 }
@@ -883,8 +879,7 @@ struct ProviderCardView: View {
             requiresStandardSection: compactRowNeedsStandardSection(entry.account),
             showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows,
-            isRemembered: entry.isRemembered,
-            lastReadAt: entry.lastReadAt
+            isRemembered: entry.isRemembered
         )
         return recipe.fallsBackToStandard ? nil : recipe
     }

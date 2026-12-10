@@ -96,7 +96,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         snapshot: UsageSnapshot, percentageMode: UsagePercentageMode, now: Date,
         paceTolerance: PaceTolerance = .default, windowChoice: MenuBarWindowChoice = .weekly,
         attention: String? = nil, showsCodexSparkCounters: Bool = false,
-        showsAntigravityFiveHourWindows: Bool = true, isRemembered: Bool = false, lastReadAt: Date? = nil
+        showsAntigravityFiveHourWindows: Bool = true, isRemembered: Bool = false
     ) {
         let readingHealth = ReadingHealth(snapshot: snapshot, isRemembered: isRemembered)
         self.readingHealth = readingHealth
@@ -119,9 +119,9 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         }
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
-        let lastRead = isRemembered ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now) : nil
         message = Self.status(provider: snapshot.providerID, health: readingHealth.status, attention: attention,
-                              lastRead: lastRead, hasReading: cells.contains { $0.value.displayedPercentage != nil })
+                              hasReading: cells.contains { $0.value.displayedPercentage != nil },
+                              showsPassedReset: cells.contains { $0.reset.isMissed && $0.reset.text != nil })
         // The reading's age is the footer's to tell, as it is on screen.
         accessibilityHint = UsageLimitSentence(snapshot: snapshot, now: now)?.text
     }
@@ -176,12 +176,14 @@ public struct LedgerRowRecipe: Sendable, Equatable {
 
     private static func status(
         provider: ProviderID, health: AccountHealth, attention: String?,
-        lastRead: String?, hasReading: Bool
+        hasReading: Bool, showsPassedReset: Bool
     ) -> String? {
         if let attention { return attention }
         switch health {
         case .remembered:
-            return lastRead ?? "No retained reading"
+            // A remembered row shows its cached reading, a value or the reset it last reported,
+            // and nothing about when it was read.
+            return hasReading || showsPassedReset ? nil : "No retained reading"
         case .transientStale where hasReading, .live where hasReading:
             return nil
         case .live:

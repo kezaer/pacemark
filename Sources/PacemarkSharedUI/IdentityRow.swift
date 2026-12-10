@@ -21,11 +21,6 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
     public var bankedResets: Int? = nil
     public var isCritical: Bool = false
     public var isRevealing: Bool = false
-    /// Default-login plan U8 (R7, R21): a remembered account's "Last read 2m ago"
-    /// (`Countdown.lastReadLabel`). Set, it draws as a state capsule in the place the "Stale"
-    /// capsule takes, and "Stale" is never drawn beside it. Nil, the default, leaves every
-    /// existing row exactly as it was.
-    public var lastReadLabel: String? = nil
     public var scale: CGFloat = 1
     public var onTruncatedTitle: ((String) -> Void)? = nil
     public var onPlanCapsuleTap: (() -> Void)? = nil
@@ -50,7 +45,6 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
         bankedResets: Int? = nil,
         isCritical: Bool = false,
         isRevealing: Bool = false,
-        lastReadLabel: String? = nil,
         scale: CGFloat = 1,
         onTruncatedTitle: ((String) -> Void)? = nil,
         onPlanCapsuleTap: (() -> Void)? = nil,
@@ -71,7 +65,6 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
         self.bankedResets = bankedResets
         self.isCritical = isCritical
         self.isRevealing = isRevealing
-        self.lastReadLabel = lastReadLabel
         self.scale = scale
         self.onTruncatedTitle = onTruncatedTitle
         self.onPlanCapsuleTap = onPlanCapsuleTap
@@ -114,13 +107,7 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
             // CMM9 (Kyle): the state chips sit *next to* the plan pill, leading-aligned,
             // rather than pushed to the row's trailing edge — one chip run reading
             // "Work · Pro · Stale" in order, not a tier on the left and a warning on the right.
-            if let lastReadLabel {
-                // U8: a remembered row's one state chip; it replaces "Stale" rather than
-                // joining it, so the row says what it is once.
-                stateTag(lastReadLabel)
-                    .transition(PacemarkMotion.fade(PacemarkMotion.settle, reduceMotion: reduceMotion))
-                    .accessibilityHidden(containsControls)
-            } else if isStale {
+            if isStale {
                 staleTag
                     // RM1: the freshness scope around it is `.movement`, so the tag keeps
                     // its fade under Reduce Motion on its own.
@@ -283,7 +270,7 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
         stateTag("Stale")
     }
 
-    /// The "Stale" capsule's recipe, shared by U8's last-read tag so the two can never drift.
+    /// The "Stale" capsule's recipe.
     private func stateTag(_ text: String) -> some View {
         Text(text)
             .kerning(IdentityRowMetrics.capsuleLabelKerning * scale)
@@ -306,8 +293,7 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
             isStale: isStale,
             email: email,
             showsConnectedChip: showsConnectedChip,
-            bankedPhrase: PlanCapsulePresentation.accessibilityPhrase(count: bankedResets),
-            lastReadLabel: lastReadLabel
+            bankedPhrase: PlanCapsulePresentation.accessibilityPhrase(count: bankedResets)
         )
     }
 
@@ -319,8 +305,7 @@ public struct IdentityRow<Mark: View, Accessory: View>: View {
             isStale: isStale,
             email: email,
             showsConnectedChip: showsConnectedChip,
-            bankedPhrase: PlanCapsulePresentation.accessibilityPhrase(count: bankedResets),
-            lastReadLabel: lastReadLabel
+            bankedPhrase: PlanCapsulePresentation.accessibilityPhrase(count: bankedResets)
         )
     }
 }
@@ -369,7 +354,6 @@ public extension IdentityRow where Accessory == EmptyView {
         bankedResets: Int? = nil,
         isCritical: Bool = false,
         isRevealing: Bool = false,
-        lastReadLabel: String? = nil,
         scale: CGFloat = 1,
         onTruncatedTitle: ((String) -> Void)? = nil,
         onPlanCapsuleTap: (() -> Void)? = nil,
@@ -381,7 +365,7 @@ public extension IdentityRow where Accessory == EmptyView {
             isMenuBarAccount: isMenuBarAccount, isStale: isStale, email: email,
             showsPersistentEmail: showsPersistentEmail, showsConnectedChip: showsConnectedChip,
             showsMark: showsMark, bankedResets: bankedResets, isCritical: isCritical,
-            isRevealing: isRevealing, lastReadLabel: lastReadLabel, scale: scale, onTruncatedTitle: onTruncatedTitle,
+            isRevealing: isRevealing, scale: scale, onTruncatedTitle: onTruncatedTitle,
             onPlanCapsuleTap: onPlanCapsuleTap, accessibilityIdentifierPrefix: accessibilityIdentifierPrefix,
             mark: mark, accessory: { EmptyView() }
         )
@@ -438,35 +422,27 @@ public enum IdentityRowText {
         isStale: Bool,
         email: String?,
         showsConnectedChip: Bool,
-        bankedPhrase: String?,
-        lastReadLabel: String? = nil
+        bankedPhrase: String?
     ) -> String {
         let detail = accessibilityDetail(
             planDisplayName: planDisplayName, isMenuBarAccount: isMenuBarAccount, isStale: isStale,
-            email: email, showsConnectedChip: showsConnectedChip, bankedPhrase: bankedPhrase,
-            lastReadLabel: lastReadLabel)
+            email: email, showsConnectedChip: showsConnectedChip, bankedPhrase: bankedPhrase)
         return detail.isEmpty ? title : "\(title), \(detail)"
     }
 
-    /// Everything the identity phrase says after the title, in the same order. U8: a
-    /// remembered row's `lastReadLabel` takes the place of "Stale", as its capsule does.
+    /// Everything the identity phrase says after the title, in the same order.
     public static func accessibilityDetail(
         planDisplayName: String?,
         isMenuBarAccount: Bool,
         isStale: Bool,
         email: String?,
         showsConnectedChip: Bool,
-        bankedPhrase: String?,
-        lastReadLabel: String? = nil
+        bankedPhrase: String?
     ) -> String {
         var parts: [String] = []
         if let planDisplayName { parts.append("\(planDisplayName) plan") }
         if isMenuBarAccount { parts.append("Main account, shown in the menu bar") }
-        if let lastReadLabel {
-            parts.append(Countdown.spokenAge(lastReadLabel))
-        } else if isStale {
-            parts.append("Stale")
-        }
+        if isStale { parts.append("Stale") }
         if let email { parts.append("signed in as \(email)") }
         if showsConnectedChip { parts.append("Connected") }
         if let bankedPhrase { parts.append(bankedPhrase) }

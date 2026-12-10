@@ -383,7 +383,7 @@ struct LedgerHostedGeometryTests {
         let fixture = DemoFixture.multiFixture(for: .signIn)
         for (account, provider) in zip(fixture.accounts, fixture.providers) {
             let entry = ProviderAccountEntry(account: account, snapshot: await provider.fetchSnapshot(),
-                                             kind: .engine, lastReadAt: nil)
+                                             kind: .engine)
             let reading = presentation(entry)
             var frames: [LedgerFramePart: CGRect] = [:]
             let section = LedgerSectionView(provider: account.providerID, name: account.providerID.displayName,
@@ -1030,7 +1030,7 @@ struct LedgerHostedGeometryTests {
         let provider = snapshot.providerID
         let account = label.map { ProviderAccount(id: AccountID($0.lowercased()), providerID: provider, label: $0) }
             ?? .builtIn(for: provider)
-        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind, lastReadAt: snapshot.capturedAt)
+        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind)
     }
 
     private func presentation(

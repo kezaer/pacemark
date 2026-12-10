@@ -515,18 +515,17 @@ struct RememberedRowPresentationTests {
         return ProviderAccountEntry(
             account: ProviderAccount(id: AccountID("remembered-work"), providerID: .claude, label: "Work"),
             snapshot: agedSnapshot(readAt: readAt),
-            kind: kind,
-            lastReadAt: kind == .remembered ? readAt : nil
+            kind: kind
         )
     }
 
     private func presentation(_ entry: ProviderAccountEntry) -> AccountRowKindPresentation {
-        AccountRowKindPresentation(entry: entry, now: now)
+        AccountRowKindPresentation(entry: entry)
     }
 
-    @Test func aRememberedRowCarriesLastReadInPlaceOfStale() {
+    /// A remembered row shows only its cached reading: no "Stale" and no read-age chip.
+    @Test func aRememberedRowCarriesNoStateChip() {
         let shown = presentation(entry(.remembered))
-        #expect(shown.lastReadLabel == "Last read 2m ago")
         #expect(shown.isStale == false)
         #expect(shown.showsWindowState == false)
     }
@@ -537,7 +536,6 @@ struct RememberedRowPresentationTests {
         let shown = presentation(entry(.engine))
         #expect(shown.isStale == providerCardHasTransientStaleState(entry(.engine).snapshot))
         #expect(shown.isStale)
-        #expect(shown.lastReadLabel == nil)
         #expect(shown.showsWindowState)
         #expect(shown.dimsWholeRow == false)
         #expect(AccountSectionContent(health: entry(.engine).snapshot.accountHealth) == .meters)
@@ -622,7 +620,23 @@ struct RememberedRowPresentationTests {
         #expect(PlanStatusActionRow.rowLabel(for: presentation) == "See\u{00A0}Go\u{00A0}Plans")
     }
 
-    @Test func voiceOverSaysLastReadAndWhenForARememberedRow() {
+    /// A remembered Standard meter shows no per-window state, and VoiceOver hears none; an
+    /// engine row's stale meter still says "Last known".
+    @MainActor @Test func voiceOverHearsNoWindowStateOnARememberedStandardMeter() throws {
+        let snapshot = entry(.remembered).snapshot
+        let weekly = try #require(snapshot.windows.first { $0.kind == .weekly })
+        let reset = ResetPresentation(window: weekly, now: now,
+                                      health: ReadingHealth(snapshot: snapshot, isRemembered: true))
+        let remembered = UsageBarView(window: weekly, percentageMode: .remaining, now: now, meterStyle: .default,
+                                      reset: reset, showsWindowState: false)
+        #expect(!remembered.accessibilityValue.contains("Last known"))
+        #expect(!remembered.accessibilityValue.localizedCaseInsensitiveContains("read"))
+        let engine = UsageBarView(window: weekly, percentageMode: .remaining, now: now, meterStyle: .default,
+                                  reset: reset)
+        #expect(engine.accessibilityValue.contains("Last known"))
+    }
+
+    @Test func voiceOverSaysNothingAboutReadingForARememberedRow() {
         let shown = presentation(entry(.remembered, readAgo: 2 * 86_400))
         let label = IdentityRowText.accessibilityParts(
             title: "Work",
@@ -631,11 +645,9 @@ struct RememberedRowPresentationTests {
             isStale: shown.isStale,
             email: nil,
             showsConnectedChip: false,
-            bankedPhrase: nil,
-            lastReadLabel: shown.lastReadLabel
+            bankedPhrase: nil
         )
-        #expect(label == "Work, Team plan, Last read 2 days ago")
-        #expect(!label.contains("Stale"))
+        #expect(label == "Work, Team plan")
         // An engine stale row's phrase is unchanged.
         #expect(IdentityRowText.accessibilityParts(
             title: "Work", planDisplayName: "Team", isMenuBarAccount: false, isStale: true,
@@ -650,17 +662,16 @@ struct RememberedRowPresentationTests {
             for isMain in [true, false] {
                 let shown = presentation(entry(kind))
                 let strings = [
-                    shown.lastReadLabel ?? "",
                     IdentityRowText.helpLines(title: "Work", titleIsTruncated: true, email: "w@example.com",
                                               isMenuBarAccount: isMain, bankedHelp: nil) ?? "",
                     IdentityRowText.accessibilityParts(
                         title: "Work", planDisplayName: "Team", isMenuBarAccount: isMain,
                         isStale: shown.isStale, email: "w@example.com", showsConnectedChip: false,
-                        bankedPhrase: nil, lastReadLabel: shown.lastReadLabel),
+                        bankedPhrase: nil),
                     CompactAccountRowRecipe(
                         snapshot: entry(kind).snapshot, meterStyle: .default, percentageMode: .remaining,
                         now: now, requiresStandardSection: false, showsCodexSparkCounters: true,
-                        isRemembered: kind == .remembered, lastReadAt: entry(kind).lastReadAt
+                        isRemembered: kind == .remembered
                     ).tooltip,
                 ]
                 for string in strings {

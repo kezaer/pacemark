@@ -67,7 +67,7 @@ struct ProductLedgerLayoutTests {
             #expect(later.minutesRemaining == expected.minutesRemaining - 1)
         case .missed:
             #expect(expected.isMissed)
-            #expect(expected.spoken.hasPrefix("Not read since reset "))
+            #expect(expected.spoken.hasPrefix("Reset "))
         case .unavailable, .unknownSchedule:
             #expect(expected.text == nil)
             #expect(expected.help == nil)
@@ -91,7 +91,7 @@ struct ProductLedgerLayoutTests {
             let multiple = UsageSnapshot(providerID: account.providerID, windows: [known, second],
                                          planLabel: snapshot.planLabel, capturedAt: now, freshness: .live)
             for (snapshot, count) in [(single, 1), (multiple, 2)] {
-                let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine, lastReadAt: nil)
+                let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine)
                 let reading = presentation(entry)
                 let section = LedgerSectionView(
                     provider: account.providerID, name: account.providerID.displayName, entries: [entry], fragment: nil,
@@ -159,7 +159,7 @@ struct ProductLedgerLayoutTests {
         let fixture = DemoFixture.multiFixture(for: .sixProviders, includesLedgerDetails: true)
         for (account, provider) in zip(fixture.accounts, fixture.providers) {
             let entry = ProviderAccountEntry(account: account, snapshot: await provider.fetchSnapshot(),
-                                             kind: .engine, lastReadAt: nil)
+                                             kind: .engine)
             let reading = presentation(entry)
             let identity = LedgerSectionView.identity(for: entry, usesEmailAsName: true)
             let section = LedgerSectionView(
@@ -263,7 +263,7 @@ struct ProductLedgerLayoutTests {
 
     private func entry(_ snapshot: UsageSnapshot, label: String, kind: DisplayAccountKind) -> ProviderAccountEntry {
         let account = ProviderAccount(id: AccountID("layout"), providerID: snapshot.providerID, label: label)
-        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind, lastReadAt: nil)
+        return ProviderAccountEntry(account: account, snapshot: snapshot, kind: kind)
     }
 
     private func presentation(

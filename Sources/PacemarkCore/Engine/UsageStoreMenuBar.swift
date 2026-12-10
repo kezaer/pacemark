@@ -190,7 +190,7 @@ extension UsageStore {
             snapshot: snapshot, choice: choice, ledgerChoice: menuBarWindowChoice(for: account.key.providerID),
             percentageMode: usagePercentageMode, now: date,
             showsCodexSparkCounters: false, showsAntigravityFiveHourWindows: true, paceTolerance: paceTolerance,
-            isRemembered: account.isRemembered, lastReadAt: account.lastReadAt
+            isRemembered: account.isRemembered
         )
     }
 

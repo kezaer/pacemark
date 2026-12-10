@@ -249,8 +249,8 @@ struct PopoverColumnsSizingTests {
         let recipe = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
         let positive = count.flatMap { $0 > 0 ? $0 : nil }
         let remembered = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now,
-                                         isRemembered: true, lastReadAt: now.addingTimeInterval(-120))
-        #expect(remembered.message?.hasPrefix("Last read") == true)
+                                         isRemembered: true)
+        #expect(remembered.message == nil)
         for reading in [recipe, remembered] {
             let presentation = LedgerAccountPresentation(recipe: reading)
             #expect(presentation.inlineWindow == nil)
@@ -263,7 +263,7 @@ struct PopoverColumnsSizingTests {
     @Test func ledgerQuotaRowGeometry() throws {
         let account = ProviderAccount.builtIn(for: .claude)
         let snapshot = DemoFixture.claudeSnapshot
-        let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine, lastReadAt: nil)
+        let entry = ProviderAccountEntry(account: account, snapshot: snapshot, kind: .engine)
         let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining,
                                               now: DemoFixture.now, paceTolerance: .default)
         let ids = recipe.windows.map(\.value.window.kind.persistentID)
@@ -294,9 +294,9 @@ struct PopoverColumnsSizingTests {
         let now = DemoFixture.now
         let account = ProviderAccount(id: AccountID("studio"), providerID: .claude, label: "Studio")
         let main = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: DemoFixture.claudeSnapshot,
-                                        kind: .engine, lastReadAt: nil)
+                                        kind: .engine)
         let entry = ProviderAccountEntry(account: account, snapshot: DemoFixture.claudeSnapshot,
-                                         kind: .engine, lastReadAt: nil)
+                                         kind: .engine)
         let recipe = LedgerSectionView.recipe(for: entry, percentageMode: .remaining, now: now, paceTolerance: .default)
         let hidden = Set(recipe.windows.dropFirst().map(\.value.window.kind.persistentID))
         let inline = LedgerAccountPresentation(recipe: recipe, hidden: hidden, recovery: .init(message: "Sign in again"))
@@ -322,7 +322,7 @@ struct PopoverColumnsSizingTests {
 
     @Test func capabilityCardHeightMatchesTheFirstFragmentBudget() throws {
         let entry = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
-                                         kind: .engine, lastReadAt: nil)
+                                         kind: .engine)
         let capability = try #require(capabilityRecoveryPresentation(
             state: .confirmedAbsent, hasActiveSetupSession: false
         ))
@@ -343,9 +343,9 @@ struct PopoverColumnsSizingTests {
     // P17
     @Test func ledgerKeepsTheRenderedProviderAndSpendGaps() throws {
         let claude = ProviderAccountEntry(account: .builtIn(for: .claude), snapshot: .pending(for: .claude),
-                                          kind: .engine, lastReadAt: nil)
+                                          kind: .engine)
         let grok = ProviderAccountEntry(account: .builtIn(for: .grok), snapshot: .pending(for: .grok),
-                                        kind: .engine, lastReadAt: nil)
+                                        kind: .engine)
         let capability = try #require(capabilityRecoveryPresentation(
             state: .confirmedAbsent, hasActiveSetupSession: false
         ))
@@ -401,7 +401,7 @@ struct PopoverColumnsSizingTests {
         let entries = (1...3).map { index in
             ProviderAccountEntry(
                 account: ProviderAccount(id: AccountID("account-\(index)"), providerID: .claude, label: "Account \(index)"),
-                snapshot: .pending(for: .claude), kind: .engine, lastReadAt: nil
+                snapshot: .pending(for: .claude), kind: .engine
             )
         }
         let capability = try #require(capabilityRecoveryPresentation(state: .confirmedAbsent, hasActiveSetupSession: hasActiveSetup))
