@@ -4,8 +4,8 @@ import SwiftUI
 import Testing
 @testable import Pacemark
 
-/// Transiently stale Ledger rows keep full-ink names, show their readings' age, and are
-/// named in the footer. The READ heading needs an age to show in every row.
+/// Transiently stale Ledger rows keep full-ink names, show the reset their reading last
+/// reported, and are named in the footer.
 @MainActor
 @Suite(.sharedAppState)
 struct LedgerStaleRowTests {
@@ -38,27 +38,23 @@ struct LedgerStaleRowTests {
         ), hidden: hidden)
     }
 
-    private func readHeading(_ entries: [ProviderAccountEntry], hidden: Set<String> = []) -> Bool {
-        LedgerSectionView.showsReadAge(entries.map { ($0, presentation($0, hidden: hidden)) })
-    }
-
-    @Test func theReadHeadingNeedsAnAgedReadingInEveryRow() {
+    @Test func staleRowsShowTheResetTheirReadingLastReported() {
         let readAt = now.addingTimeInterval(-2 * 3_600)
-        let read = entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt)
-        #expect(readHeading([read]))
-        #expect(presentation(read).shownWindows[0].reset.retainedReadAt == readAt)
+        let stale = presentation(entry(windows: windows(readAt: readAt), freshness: offline, capturedAt: readAt))
+        let resets = stale.shownWindows.map(\.reset)
+        #expect(resets.map(\.text) == ["1h", "1d"])
+        #expect(resets.map(\.deadline) == [now.addingTimeInterval(3_600), now.addingTimeInterval(86_400)])
+        #expect(resets.allSatisfy { $0.isRetained && !$0.isMissed && !$0.spoken.contains("read") })
+        #expect(resets.allSatisfy { $0.help?.hasSuffix("Stale reading\nOffline") == true })
 
-        // First poll failed: stale, but nothing was ever read.
-        #expect(!readHeading([entry(windows: [], freshness: offline)]))
-        // Every window hidden in Settings › Popover.
-        let ids = Set(read.snapshot.windows.map(\.kind.persistentID))
-        #expect(!readHeading([read], hidden: ids))
-        // A reading with no observation or capture date has no age to show.
-        #expect(!readHeading([entry(windows: windows(), freshness: offline)]))
-        // One live row keeps the countdowns that heading names.
-        let live = entry(label: "Work", windows: windows(), freshness: .live, capturedAt: now)
-        #expect(!readHeading([read, live]))
-        #expect(!readHeading([]))
+        // A cached reset that has since passed names when it reset instead of the stale amount.
+        let passed = presentation(entry(windows: [
+            UsageWindow(kind: .weekly, utilization: 44, resetsAt: now.addingTimeInterval(-3_600))
+                .withFreshness(.stale(observedAt: readAt)),
+        ], freshness: offline, capturedAt: readAt)).shownWindows[0].reset
+        #expect(passed.isMissed && passed.isRetained)
+        #expect(passed.text?.hasPrefix("Reset ") == true)
+        #expect(passed.deadline == nil)
     }
 
     @Test func staleNamesKeepFullInkWithOrWithoutAReading() {
@@ -97,9 +93,7 @@ struct LedgerStaleRowTests {
             #expect(shown.nameLineMessage == nil)
             #expect(shown.recovery.chips == recovery.chips)
             #expect(shown.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.pace == nil })
-            #expect(shown.shownWindows.allSatisfy { $0.reset.deadline == nil })
-            #expect(shown.shownWindows.allSatisfy { $0.reset.retainedReadAt == readAt })
-            #expect(LedgerSectionView.showsReadAge([(retained, shown)]))
+            #expect(shown.shownWindows.allSatisfy { $0.reset.isRetained && $0.reset.deadline != nil })
         }
         let hidden = LedgerAccountPresentation(recipe: recipe, hidden: ids, recovery: recovery)
         #expect(hidden.helpLineMessage == recovery.message)
@@ -113,9 +107,9 @@ struct LedgerStaleRowTests {
         ], freshness: freshness)
         let undatedRow = presentation(undated)
         #expect(undatedRow.showsSignedOutReading)
-        #expect(!LedgerSectionView.showsReadAge([(undated, undatedRow)]))
         #expect(undatedRow.shownWindows.allSatisfy { $0.reset.deadline == nil })
-        #expect(undatedRow.shownWindows.allSatisfy { $0.reset.spoken == "last reading time unknown" })
+        #expect(undatedRow.shownWindows[0].reset.text?.hasPrefix("Reset ") == true)
+        #expect(undatedRow.shownWindows[1].reset.spoken == "reset time unavailable")
     }
 
     @Test(arguments: [
@@ -139,8 +133,8 @@ struct LedgerStaleRowTests {
         #expect(row.helpLineMessage == recovery.message)
         #expect(row.helpLineMessage != "Signed out · showing last reading")
         #expect(!LedgerAccountRow.dimsName(row))
-        #expect(row.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.reset.deadline == nil && $0.reset.retainedReadAt == readAt })
-        #expect(row.shownWindows.allSatisfy { $0.reset.spoken == "last read 10 minutes ago" })
+        #expect(row.shownWindows.allSatisfy { recipe.dimsReading($0) && $0.reset.isRetained && $0.reset.deadline != nil })
+        #expect(row.shownWindows.map(\.reset.spoken) == ["resets in 1 hour", "resets in 1 day"])
     }
 
     @Test func summaryStripUsesItsPlannedHeight() {

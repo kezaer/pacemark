@@ -59,7 +59,7 @@ struct LedgerRecipeTests {
         #expect(row(windows).windows.map(\.detailLabel) == ["5h", "Weekly", "Fable"])
     }
 
-    /// A transiently stale account keeps every last reading for the dimmed rows and their age.
+    /// A transiently stale account keeps every last reading for the dimmed rows.
     @Test func aTransientlyStaleAccountKeepsEveryLastReading() {
         let windows = [window(.fiveHour, used: 30, resetsIn: 3_600), window(.weekly, used: 44, resetsIn: 86_400)]
         let stale = row(windows, freshness: .stale(.transient("Offline")), capturedMinutesAgo: 120)
@@ -69,7 +69,7 @@ struct LedgerRecipeTests {
         #expect(stale.windows.allSatisfy { $0.pace == nil })
     }
 
-    @Test func readAgeLabelsFitTheResetColumn() {
+    @Test func updatedAgesStayCompact() {
         func age(_ minutes: Double) -> String? {
             Countdown.updatedLabel(capturedAt: now.addingTimeInterval(-minutes * 60), now: now)
         }
@@ -91,7 +91,7 @@ struct LedgerRecipeTests {
         let row = LedgerRowRecipe(snapshot: stale, percentageMode: .remaining, now: now)
         #expect(row.health.isTransientlyStale)
         #expect(row.health.retainedReadingTip == "Stale reading\n\(reason.message)")
-        #expect(row.primary?.reset.text == "just now")
+        #expect(row.primary?.reset.text == "1h")
     }
 
     @Test func weeklyWinsEvenWhenTheSessionRunsOutFirst() {

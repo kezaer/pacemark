@@ -59,16 +59,12 @@ struct ProductLedgerLayoutTests {
         }
 
         switch state {
-        case .live, .remembered:
+        case .live, .remembered, .staleWindow, .retainedAccount:
             #expect(expected.text == "16d")
             #expect(expected.spoken == "resets in 16 days")
             #expect(expected.minutesRemaining == 23_040)
             let later = ResetPresentation(window: window, now: now.addingTimeInterval(60), health: health)
             #expect(later.minutesRemaining == expected.minutesRemaining - 1)
-        case .staleWindow, .retainedAccount:
-            #expect(expected.text == "10m ago")
-            #expect(expected.spoken == "last read 10 minutes ago")
-            #expect(expected.minutesRemaining == 0)
         case .missed:
             #expect(expected.isMissed)
             #expect(expected.spoken.hasPrefix("Not read since reset "))

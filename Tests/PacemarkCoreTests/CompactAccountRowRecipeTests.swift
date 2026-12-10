@@ -223,7 +223,7 @@ struct CompactAccountRowRecipeTests {
         #expect(result.shownWindows[1].window.freshness == .unavailable(since: observed))
         #expect(result.shownWindows[1].displayedPercentage == nil)
         #expect(result.shownWindows[1].shortLabel == "wk")
-        #expect(result.accessibilityValue.contains("last read 10 minutes ago"))
+        #expect(result.accessibilityValue.contains("resets in 2 hours"))
         #expect(result.tooltip.contains("Weekly: Unavailable"))
         #expect(!result.tooltip.contains("40%"))
     }
