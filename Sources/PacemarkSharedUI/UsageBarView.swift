@@ -268,9 +268,9 @@ public struct UsageBarView: View {
         switch window.freshness {
         case .live:
             nil
-        case .stale(let observedAt):
-            Countdown.updatedLabel(capturedAt: observedAt, now: now)
-                .map { "Last known \($0)" } ?? "Last known"
+        case .stale:
+            // The cached reading says what it last knew; its age is the footer's to tell.
+            "Last known"
         case .unavailable:
             "Unavailable"
         }
@@ -638,9 +638,7 @@ public struct UsageBarView: View {
     private var stateLabel: some View {
         if showsWindowState, let visibleStateText {
             Text("· \(visibleStateText)")
-                // PB11: "Last known 4m ago" ticks a digit at a time beside a countdown
-                // that already sets its digits monospaced, so it takes the same tabular
-                // figures — otherwise the whole label re-flows every minute.
+                // PB11: the same tabular figures as the countdown beside it.
                 .font(.system(size: resetSize, weight: .medium).monospacedDigit())
                 .foregroundStyle(ProviderStyle.tertiaryText(scheme: scheme))
                 .lineLimit(1)

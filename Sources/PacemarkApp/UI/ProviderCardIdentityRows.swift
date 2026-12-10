@@ -406,7 +406,6 @@ struct AccountSectionView: View {
             meterStyle: meterStyle,
             arrivalKey: account.key,
             health: ReadingHealth(snapshot: snapshot, isRemembered: kind?.dimsWholeRow == true),
-            capturedAt: snapshot.capturedAt,
             showsWindowState: kind?.showsWindowState ?? true,
             dimsLabels: kind?.dimsWholeRow ?? false
         )

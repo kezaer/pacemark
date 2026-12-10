@@ -1,7 +1,7 @@
 import Foundation
 
 /// Reset text shared by subscription readings. Freshness decides whether the cell shows a
-/// countdown, a retained reading's age, or the reset a remembered account has missed.
+/// countdown, the reset a stale reading last reported, or the reset a remembered account has missed.
 public struct ResetPresentation: Sendable, Equatable {
     public let text: String?
     public let shortText: String?
@@ -10,7 +10,6 @@ public struct ResetPresentation: Sendable, Equatable {
     public let minutesRemaining: Double
     public let deadline: Date?
     public let countdownSentence: String?
-    public let retainedReadAt: Date?
     public let isRetained: Bool
     public let isMissed: Bool
 
@@ -25,36 +24,37 @@ public struct ResetPresentation: Sendable, Equatable {
     }
 
     public init(
-        window: UsageWindow, now: Date, health: ReadingHealth? = nil, capturedAt: Date? = nil,
+        window: UsageWindow, now: Date, health: ReadingHealth? = nil,
         timeZone: TimeZone = .current, locale: Locale = .current
     ) {
         let remembered = health?.isRemembered == true
+        // A stale reading keeps the reset it last reported, so the cell still says when the
+        // window resets; the reading's age is the footer's to tell.
+        let retained = !remembered && (health?.failure != nil || !window.freshness.isLive)
+        let tip = health?.status.retainedReadingTip ?? AccountHealth.lastReadingLabel
+        let cachedDeadline = PaceEligibility.effectiveDeadline(for: window, now: now)
+            .flatMap { $0.timeIntervalSinceReferenceDate.isFinite ? $0 : nil }
         if remembered, let missed = Self.missedReset(for: window, now: now, timeZone: timeZone, locale: locale) {
             self = missed
+        } else if retained, let deadline = cachedDeadline, !(deadline > now) {
+            // The cached reset has passed, so the cached amount no longer holds. Checked before
+            // the hidden-value case: a failed refresh can keep the deadline of a window whose
+            // value it has already hidden, and the cell still says when it reset.
+            let short = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale, compact: true))"
+            let sentence = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale))"
+            self.init(text: short, spoken: sentence, help: "\(sentence)\n\(tip)", isRetained: true, isMissed: true)
         } else if UsageMeterReading(window: window).hidesValue {
             self.init(spoken: "reset time unavailable")
-        } else if !remembered, health?.failure != nil || !window.freshness.isLive {
-            let readAt = window.observedAt ?? capturedAt
-            let age = Countdown.updatedLabel(capturedAt: readAt, now: now)
-            let spoken = age.map { Countdown.spokenAge("last read \($0)") } ?? "last reading time unknown"
-            self.init(text: age, spoken: spoken, help: health?.status.retainedReadingTip ?? AccountHealth.lastReadingLabel,
-                      retainedReadAt: readAt, isRetained: true)
+        } else if retained {
+            if let deadline = cachedDeadline {
+                self.init(countdownTo: deadline, now: now, timeZone: timeZone, locale: locale,
+                          tip: tip, isRetained: true)
+            } else {
+                self.init(spoken: "reset time unavailable", help: tip, isRetained: true)
+            }
         } else if let deadline = PaceEligibility.effectiveDeadline(for: window, now: now),
                   deadline.timeIntervalSinceReferenceDate.isFinite {
-            let countdown = Countdown.string(to: deadline, now: now)
-            let clock = ResetClockFormatter.phrase(
-                for: deadline, now: now, timeZone: timeZone, locale: locale, includesTimeOnDistantDates: true)
-            let when = deadline < now ? "Reset \(clock)" : clock
-            let relative = switch countdown {
-            case "resets now": "Resets now"
-            case "<1m": "Resets in less than a minute"
-            default: "Resets in \(countdown)"
-            }
-            self.init(text: countdown == "resets now" ? "now" : countdown,
-                      shortText: Countdown.shortString(to: deadline, now: now),
-                      spoken: Countdown.spokenReset(countdown), help: "\(relative) · \(when)", deadline: deadline,
-                      countdownSentence: relative,
-                      minutesRemaining: max(0, (deadline.timeIntervalSince(now) / 60).rounded(.down)))
+            self.init(countdownTo: deadline, now: now, timeZone: timeZone, locale: locale)
         } else if window.freshness.isLive, window.utilization == 0,
                   window.resetSchedule == .unresolved(.absent) || window.resetSchedule == .unresolved(.elapsed),
                   !PaceEligibility.isUnusedPool(window, now: now) {
@@ -65,7 +65,7 @@ public struct ResetPresentation: Sendable, Equatable {
     }
 
     private static func missedReset(for window: UsageWindow, now: Date, timeZone: TimeZone, locale: Locale) -> Self? {
-        guard let deadline = window.resetSchedule.deadline,
+        guard let deadline = PaceEligibility.effectiveDeadline(for: window, now: now),
               deadline.timeIntervalSinceReferenceDate.isFinite, !(deadline > now) else { return nil }
         let short = Countdown.resetNotReadLine(
             resetAt: deadline, now: now, timeZone: timeZone, locale: locale, compact: true)
@@ -75,9 +75,30 @@ public struct ResetPresentation: Sendable, Equatable {
     }
 
     private init(
+        countdownTo deadline: Date, now: Date, timeZone: TimeZone, locale: Locale,
+        tip: String? = nil, isRetained: Bool = false
+    ) {
+        let countdown = Countdown.string(to: deadline, now: now)
+        let clock = ResetClockFormatter.phrase(
+            for: deadline, now: now, timeZone: timeZone, locale: locale, includesTimeOnDistantDates: true)
+        let when = deadline < now ? "Reset \(clock)" : clock
+        let relative = switch countdown {
+        case "resets now": "Resets now"
+        case "<1m": "Resets in less than a minute"
+        default: "Resets in \(countdown)"
+        }
+        self.init(text: countdown == "resets now" ? "now" : countdown,
+                  shortText: Countdown.shortString(to: deadline, now: now),
+                  spoken: Countdown.spokenReset(countdown),
+                  help: ["\(relative) · \(when)", tip].compactMap { $0 }.joined(separator: "\n"),
+                  deadline: deadline, countdownSentence: relative,
+                  minutesRemaining: max(0, (deadline.timeIntervalSince(now) / 60).rounded(.down)),
+                  isRetained: isRetained)
+    }
+
+    private init(
         text: String? = nil, shortText: String? = nil, spoken: String, help: String? = nil,
         deadline: Date? = nil, countdownSentence: String? = nil, minutesRemaining: Double = 0,
-        retainedReadAt: Date? = nil,
         isRetained: Bool = false, isMissed: Bool = false
     ) {
         self.text = text
@@ -87,7 +108,6 @@ public struct ResetPresentation: Sendable, Equatable {
         self.deadline = deadline
         self.countdownSentence = countdownSentence
         self.minutesRemaining = minutesRemaining
-        self.retainedReadAt = retainedReadAt
         self.isRetained = isRetained
         self.isMissed = isMissed
     }

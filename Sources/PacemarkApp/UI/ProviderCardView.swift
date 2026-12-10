@@ -1184,8 +1184,7 @@ struct ProviderCardView: View {
             dimmed: dimmed,
             meterStyle: meterStyle,
             arrivalKey: meterArrivalKey,
-            health: snapshot.readingHealth,
-            capturedAt: snapshot.capturedAt
+            health: snapshot.readingHealth
         )
         .padding(.leading, tuning.meterContentInset)
         .padding(.trailing, tuning.meterContentInset)
@@ -1998,7 +1997,6 @@ struct UsageBarsStack: View {
     /// first live view of that account this launch. `nil` keeps a stack static.
     var arrivalKey: AccountKey? = nil
     var health: ReadingHealth? = nil
-    var capturedAt: Date? = nil
     /// U8 (R7): false on a remembered row, whose identity row already says "Last read …".
     var showsWindowState: Bool = true
     /// U8: true on a remembered row, whose labels and countdowns dim with its meters.
@@ -2008,7 +2006,7 @@ struct UsageBarsStack: View {
     @Environment(\.pacemarkTuning) private var tuning
 
     func reset(for window: UsageWindow) -> ResetPresentation {
-        ResetPresentation(window: window, now: now, health: health, capturedAt: capturedAt)
+        ResetPresentation(window: window, now: now, health: health)
     }
 
     var body: some View {

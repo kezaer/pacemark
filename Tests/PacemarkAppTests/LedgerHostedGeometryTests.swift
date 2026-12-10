@@ -344,7 +344,7 @@ struct LedgerHostedGeometryTests {
         try checkReadingHeadings(snapshot.replacingWindows([window]), pace: "Pace",
                                  columns: columns, mode: mode)
         try checkReadingHeadings(snapshot.replacingWindows([window], freshness: .stale(.transient("Retrying"))),
-                                 pace: "Pace", columns: columns, mode: mode, reset: "Read")
+                                 pace: "Pace", columns: columns, mode: mode)
 
         let longName = WindowKind.other("A provider-supplied window name too long for the header")
         let longWindow = UsageWindow(kind: longName, utilization: 44, resetsAt: deadline)
@@ -353,8 +353,9 @@ struct LedgerHostedGeometryTests {
     }
 
     private func checkReadingHeadings(
-        _ snapshot: UsageSnapshot, pace: String, columns: Int, mode: UsagePercentageMode, reset: String = "Resets"
+        _ snapshot: UsageSnapshot, pace: String, columns: Int, mode: UsagePercentageMode
     ) throws {
+        let reset = "Resets"
         let provider = snapshot.providerID
         let entry = ProviderAccountEntry(account: .builtIn(for: provider), snapshot: snapshot)
         let width = LedgerMetrics.columnWidth(for: columns)

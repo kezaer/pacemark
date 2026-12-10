@@ -32,7 +32,7 @@ struct ProductLedgerLayoutTests {
         let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil, capturedAt: readAt,
                                      freshness: retained ? .stale(.transient("Retrying")) : .live)
         let health = ReadingHealth(snapshot: snapshot, isRemembered: remembered)
-        let expected = ResetPresentation(window: window, now: now, health: health, capturedAt: readAt)
+        let expected = ResetPresentation(window: window, now: now, health: health)
 
         let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, isRemembered: remembered)
         let table = MenuBarWindowResolver(
@@ -44,7 +44,7 @@ struct ProductLedgerLayoutTests {
             requiresStandardSection: false, showsCodexSparkCounters: true, isRemembered: remembered
         )
         let standard = UsageBarsStack(windows: [window], percentageMode: .remaining, now: now, dimmed: retained,
-                                      meterStyle: .default, health: health, capturedAt: readAt)
+                                      meterStyle: .default, health: health)
         let cell = try #require(compact.placedWindows(columns: [kind]).first ?? nil)
         let meter = UsageBarView(window: window, percentageMode: .remaining, now: now,
                                  meterStyle: .default, reset: standard.reset(for: window))
@@ -59,16 +59,12 @@ struct ProductLedgerLayoutTests {
         }
 
         switch state {
-        case .live, .remembered:
+        case .live, .remembered, .staleWindow, .retainedAccount:
             #expect(expected.text == "16d")
             #expect(expected.spoken == "resets in 16 days")
             #expect(expected.minutesRemaining == 23_040)
             let later = ResetPresentation(window: window, now: now.addingTimeInterval(60), health: health)
             #expect(later.minutesRemaining == expected.minutesRemaining - 1)
-        case .staleWindow, .retainedAccount:
-            #expect(expected.text == "10m ago")
-            #expect(expected.spoken == "last read 10 minutes ago")
-            #expect(expected.minutesRemaining == 0)
         case .missed:
             #expect(expected.isMissed)
             #expect(expected.spoken.hasPrefix("Not read since reset "))

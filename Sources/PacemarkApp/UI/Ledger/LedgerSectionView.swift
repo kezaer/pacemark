@@ -72,7 +72,6 @@ struct LedgerSectionView: View {
         let banked = accounts.map { entry, presentation in
             presentation.displayedBankedCount(isRemembered: entry.isRemembered)
         }
-        let showsReadAge = Self.showsReadAge(accounts)
         let columnLayout = Self.identityLayout(
             accounts: accounts, identities: identities, banked: banked,
             width: width, connected: connectedAccounts.wrappedValue
@@ -94,7 +93,7 @@ struct LedgerSectionView: View {
             if let capability, let account = entries.first?.account {
                 capabilityHeader(capability, account: account)
             } else if hasReading {
-                readingHeadings(paceHeading: paceHeading, showsReadAge: showsReadAge)
+                readingHeadings(paceHeading: paceHeading)
             }
         }) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, entry in
@@ -260,8 +259,8 @@ struct LedgerSectionView: View {
         Text(title).fixedSize().ledgerFrame(.paceHeading, in: title)
     }
 
-    private func readingHeadings(paceHeading: String, showsReadAge: Bool) -> some View {
-        let resetHeading = showsReadAge ? "Read" : "Resets"
+    private func readingHeadings(paceHeading: String) -> some View {
+        let resetHeading = "Resets"
         let percentageHeading = percentageMode == .used ? "Used" : "Left"
         // A longer heading can use the space before the pace bar while the numeric headings stay aligned.
         let leadingRoom = PDS.Space.l
@@ -299,13 +298,6 @@ struct LedgerSectionView: View {
             .ledgerDragControl()
             .disabled(state != .enabled)
             .pdsHoverTip(state == .enabled ? recovery.recovery.status : SetupSessionCopy.closeSetup)
-    }
-
-    /// The reset column becomes Read only when every row shows at least one stale reading's age.
-    static func showsReadAge(_ accounts: [(ProviderAccountEntry, LedgerAccountPresentation)]) -> Bool {
-        !accounts.isEmpty && accounts.allSatisfy { _, presentation in
-            presentation.shownWindows.contains { $0.reset.retainedReadAt != nil }
-        }
     }
 
     static func identity(for entry: ProviderAccountEntry, usesEmailAsName: Bool) -> DesktopAccountIdentity {

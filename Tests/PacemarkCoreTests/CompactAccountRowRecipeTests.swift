@@ -223,7 +223,7 @@ struct CompactAccountRowRecipeTests {
         #expect(result.shownWindows[1].window.freshness == .unavailable(since: observed))
         #expect(result.shownWindows[1].displayedPercentage == nil)
         #expect(result.shownWindows[1].shortLabel == "wk")
-        #expect(result.accessibilityValue.contains("last read 10 minutes ago"))
+        #expect(result.accessibilityValue.contains("resets in 2 hours"))
         #expect(result.tooltip.contains("Weekly: Unavailable"))
         #expect(!result.tooltip.contains("40%"))
     }
@@ -708,14 +708,16 @@ struct RememberedResetPresentationTests {
         let engine = compact(snapshot, remembered: false, lastReadAt: nil)
         let before = CompactAccountRowRecipe(
             snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
-            requiresStandardSection: false, showsCodexSparkCounters: true
+            requiresStandardSection: false, showsCodexSparkCounters: true, timeZone: utc, locale: locale
         )
         #expect(engine == before)
         #expect(engine.rowStateLabel == "Stale")
         #expect(engine.lastReadLabel == nil)
         #expect(engine.shownWindows.map(\.displayedPercentage) == [nil, 10])
-        #expect(engine.tooltip.contains("Unavailable"))
-        #expect(engine.accessibilityValue.contains("last read 2 minutes ago"))
+        // Its 5-hour window is past its cached reset: no number, and the reset it last reported.
+        #expect(engine.tooltip.contains(": Reset "))
+        #expect(engine.accessibilityValue.contains("resets in 2 days"))
+        #expect(!engine.accessibilityValue.contains("last read"))
         #expect(!engine.tooltip.contains("not read since"))
     }
 

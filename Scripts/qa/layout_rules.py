@@ -461,8 +461,8 @@ def check(path, report):
                 record("L2", f"{account} keeps its recovery message", int(help_line is not None),
                        help_line is not None and help_line["title"] == "Signed out · showing last reading")
                 if inline:
-                    age = "last read 15 minutes ago" in inline[0]["title"].lower()
-                    record("L2", f"{account} inline reading reports its age", int(age), age)
+                    resets = "resets in" in inline[0]["title"].lower()
+                    record("L2", f"{account} inline reading reports its cached reset", int(resets), resets)
                     delta = inline[0]["y"] + inline[0]["h"] / 2 - name["y"] - name["h"] / 2
                     record("L2", f"{account} inline reading to name center (pt)", delta, abs(delta) <= 0.5)
                     record("L2", f"{account} inline reading height (pt)", inline[0]["h"], inline[0]["h"] <= 20)
@@ -488,9 +488,9 @@ def check(path, report):
                footer.replace("1 minute ago", "1m ago") in ("Updated 1m ago · X Subscription, Copilot stale", "Updated 1m ago · 2 stale"))
         grok = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.grok#0"), None)
         leaves = [n for j in groups.get(grok, []) for n in [nodes[j]] + [nodes[k] for k in groups[j]]]
-        kept = any("Stale" in n["title"] for n in leaves) and any("2h ago" in n["title"] or "2 hours ago" in n["title"]
-                                                               for n in leaves)
-        record("L5", "stale X Subscription keeps its badge, reading and age", 0, kept)
+        kept = any("Stale" in n["title"] for n in leaves) and any("resets in" in n["title"].lower() for n in leaves)
+        aged = any(n["title"].endswith(" ago") for n in leaves)
+        record("L5", "stale X Subscription keeps its badge, reading and cached reset", 0, kept and not aged)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
         record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
         headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("Read", "Resets")
