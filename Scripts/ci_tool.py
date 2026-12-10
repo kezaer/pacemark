@@ -512,18 +512,23 @@ def command_local(args):
     finished = wait_for_jobs(set(submitted.values()), args.timeout)
     failed = False
     say()
+    results = {}
     for key in selected:
         ident = submitted[key]
-        state, runner, seconds, note = summarize_job(ident, finished[ident], names[key])
-        post_status(slug, head, names[key], state,
-                    describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds, note=note),
-                    dry_run=False)
-        failed = failed or state != "success"
+        results[key] = summarize_job(ident, finished[ident], names[key])
+        failed = failed or results[key][0] != "success"
     if not failed:
+        # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
         try:
             clear_cancelled_hosted(slug, head, set(names.values()))
         except CIError as error:
             say(f"  could not clear cancelled hosted runs: {str(error)[-120:]}")
+    for key in selected:
+        state, runner, seconds, note = results[key]
+        post_status(slug, head, names[key], state,
+                    describe_status(state, job_id=submitted[key], runner=runner, tested=tested, base=base,
+                                    seconds=seconds, note=note),
+                    dry_run=False)
     if args.pr:
         base_now = api(f"repos/{slug}/branches/{pull_request(slug, args.pr)['base']['ref']}")["commit"]["sha"]
         if base_now != base:
