@@ -453,7 +453,9 @@ struct LedgerBankedColumnLayout {
             }.max()
             guard let column else { return presentations }
             return presentations.map { presentation in
-                guard let chips = presentation.chipsWidth, column + chips <= presentation.room else {
+                // A truncated name is wider than the column; its chips stay beside it.
+                guard let chips = presentation.chipsWidth, presentation.nameWidth <= column,
+                      column + chips <= presentation.room else {
                     return presentation
                 }
                 var aligned = presentation
