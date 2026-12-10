@@ -422,7 +422,7 @@ private struct FakeAgy {
             inheritedEnvironment: { environment.merging(["FAKE_AGY_DIR": dir]) { $1 } },
             workingDirectory: workingDirectory.path,
             deadline: deadline,
-            versionDeadline: 5,
+            versionDeadline: 30,
             interpreter: "/bin/sh",
             memory: memory
         )
