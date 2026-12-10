@@ -131,7 +131,8 @@ struct LaunchAtLoginSwitchStateTests {
     @Test func externalApprovalClearsTheNoticeEvenWhenTheRequestMatches() {
         let control = FakeControl(status: .enabled)
         var state = LaunchAtLoginSwitchState(status: .requiresApproval)
-        #expect(!state.apply(requested: true, control: control, bundleURL: Self.installed))
+        let askedForApproval = state.apply(requested: true, control: control, bundleURL: Self.installed)
+        #expect(!askedForApproval)
         #expect(state == .init(status: .enabled))
         #expect(control.calls.isEmpty)
     }
