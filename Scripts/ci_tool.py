@@ -872,7 +872,8 @@ def command_local_batch(args):
         base_now = api(f"repos/{slug}/branches/{base_ref}")["commit"]["sha"]
         if base_now != base:
             say(f"\nNote: {base_ref} moved to {short(base_now)} while CI ran; the batch tested {short(base)}. Run again before merging.")
-    say(f"\nPASSED: statuses posted on " + ", ".join(f"#{n} {short(h)}" for n, h in heads))
+    say(f"\n{'DRY RUN: would post statuses' if args.dry_run else 'PASSED: statuses posted'} on "
+        + ", ".join(f"#{n} {short(h)}" for n, h in heads))
     return 0
 
 
