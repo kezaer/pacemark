@@ -56,6 +56,10 @@ def main(command, *args):
         if not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise ValueError(f"invalid appcast version {version!r}")
         print("v" + version)
+    elif command == "newer-version":
+        old, new = args
+        if tuple(map(int, new.split("."))) <= tuple(map(int, old.split("."))):
+            raise ValueError(f"release version {new} must be newer than {old}")
     elif command == "monotonic":
         old, new = map(Path, args)
         if old.read_bytes() != new.read_bytes() and latest(new)[0] <= latest(old)[0]:

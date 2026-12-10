@@ -163,7 +163,7 @@ print("\n".join(lines) or "- No merged pull requests since the previous release.
 }
 
 preflight() {
-  local sha build remote local_tag response bar pending previous published
+  local sha build remote local_tag response bar pending previous published main
   gh auth status >/dev/null 2>&1 || die "Sign in to GitHub with gh auth login"
   remote=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
   local_tag=$(git show-ref --verify --hash "refs/tags/$tag" 2>/dev/null || true)
@@ -177,11 +177,16 @@ preflight() {
     [[ -z $(git status --porcelain) ]] || die "Use a clean checkout for the candidate"
   else
     git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+    main=$(git rev-parse origin/main)
+    if [[ -d $work/plan && -z $remote && -z $local_tag && $(cat "$work/plan/sha") != "$main" ]]; then
+      echo "Main advanced before tagging; planning against $main"
+      mv "$work/plan" "$run/stale-plan"
+    fi
     if [[ -d $work/plan ]]; then
       sha=$(cat "$work/plan/sha")
       git merge-base --is-ancestor "$sha" origin/main || die "Saved release commit is outside main"
     else
-      sha=$(git rev-parse origin/main)
+      sha=$main
     fi
     response=$(gh api "repos/$repo/commits/$sha/status")
     pending=$(jq -r '
@@ -215,6 +220,7 @@ preflight() {
     build=$(next_build "$run/live.xml")
     if ! $candidate && [[ -f $run/live.xml ]]; then
       previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
+      python3 -I Scripts/release-metadata.py newer-version "${previous#v}" "$version"
       response=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
       [[ $response == "$previous" ]] || die "GitHub latest is $response while the feed is $previous. Finish promotion before cutting $tag."
     fi
@@ -250,7 +256,7 @@ push_tag() {
       git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
     else
       [[ $(git ls-remote --heads origin refs/heads/main | cut -f1) == "$sha" ]] \
-        || die "Main advanced during preflight. Remove the untagged plan at $work/plan and rerun."
+        || die "Main advanced during preflight. Rerun to plan from the new tip."
       git tag --annotate --no-sign "$tag" "$sha" -m "Pacemark $version"
     fi
   fi

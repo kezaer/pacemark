@@ -47,6 +47,10 @@ class MetadataTests(unittest.TestCase):
         feed(new, 23)
         self.metadata("monotonic", old, new)
 
+    def test_version_cannot_regress_while_the_build_increases(self):
+        self.metadata("newer-version", "1.9.1", "1.10.0")
+        self.assertIn("must be newer", self.metadata("newer-version", "1.10.0", "1.9.1", check=False).stderr)
+
     def test_inline_notes_are_escaped_and_preserve_enclosure_metadata(self):
         notes, new = self.root / "notes.md", self.root / "new.xml"
         notes.write_text("## Changes\n- Fix <script>alert(1)</script>\n- Save A & B\n")
