@@ -42,12 +42,13 @@ class JobMapping(unittest.TestCase):
         with self.assertRaises(ci.CIError):
             ci.resolve_jobs(JOBS, ["nope"])
 
-    def test_only_the_graphical_jobs_are_pinned(self):
+    def test_the_package_job_stays_off_the_graphical_runner(self):
         pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items() if k in dict(JOBS)}
-        self.assertEqual(pins, {"swift-package": None, "mac-app-tests": "local"})
+        self.assertEqual(pins, {"swift-package": "air32", "mac-app-tests": "local"})
         argv = ci.xiabo_submit_argv("/r", "abc", "qa-live", RECIPES["qa-live"])
         self.assertEqual(argv[argv.index("--worker") + 1], "local")
-        self.assertNotIn("--worker", ci.xiabo_submit_argv("/r", "abc", "swift-package", RECIPES["swift-package"]))
+        argv = ci.xiabo_submit_argv("/r", "abc", "swift-package", RECIPES["swift-package"])
+        self.assertEqual(argv[argv.index("--worker") + 1], "air32")
         self.assertEqual(ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"], "air32")[-2:], ["--worker", "air32"])
 
 

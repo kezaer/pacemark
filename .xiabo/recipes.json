@@ -7,7 +7,11 @@
     "requires": [
       "os=macos",
       "xcode=27"
-    ]
+    ],
+    "ci": {
+      "pin": "air32",
+      "why": "Keeps the package job off `local`, which runs the Mac app tests: both on one Mac doubled the app tests to ~12 min and timed out real-process tests (train bd7b4c3, 2026-12-11). Override with `ci.sh train --worker` if air32 is offline."
+    }
   },
   "mac-app-tests": {
     "command": [
