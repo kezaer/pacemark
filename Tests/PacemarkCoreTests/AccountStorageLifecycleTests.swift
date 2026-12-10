@@ -50,6 +50,8 @@ import Testing
         AccountStorage.clearSetupCompletionMarkers(marker)
         if superseded {
             let successor = try AccountStorage.prepareSetupCompletionMarker(marker)
+            AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: generation)
+            #expect(AccountStorage.setupHandoffIsActive(marker: marker))
             AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: successor)
         }
         #expect(!AccountStorage.setupHandoffIsActive(marker: marker))
