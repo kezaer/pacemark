@@ -9,6 +9,8 @@ public struct OpenCodeProvider: UsageProvider {
     public let displayName = ProviderID.opencode.displayName
     /// KTD12: its own serial lane behind the measured duty-cycle gate.
     public let pollingLane: ProviderPollingLane = .serial("opencode-cli")
+    /// A timer capture may reuse its CLI version verdict. Check Now queues a fresh verdict.
+    public let reusesCachedStatusOnTimerProbes = true
     /// KTD19: no workspace name or email is read, so no reading names its login.
     public let reportsAccountIdentity = false
 
@@ -20,8 +22,8 @@ public struct OpenCodeProvider: UsageProvider {
     private let now: @Sendable () -> Date
 
     /// - Parameters:
-    ///   - source: one shared `OpenCodeUsageCaptureCache` in the app (KTD8), so a user request
-    ///     during a timer probe joins the read already running for the same home.
+    ///   - source: one shared `OpenCodeUsageCaptureCache` in the app (KTD8) coalesces concurrent
+    ///     captures for the same home.
     ///   - home: required, with no default: an extra account must never fall back to the
     ///     built-in home and silently read another workspace (KTD10, AGENTS.md isolation).
     public init(

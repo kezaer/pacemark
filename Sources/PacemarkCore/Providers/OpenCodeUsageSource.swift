@@ -587,9 +587,8 @@ public struct OpenCodeVersion: Sendable, Equatable, Comparable {
 
 // MARK: - Capture cache
 
-/// KTD8: coalesces in-flight captures per account home, so a user request during a timer probe
-/// joins it instead of starting a second client. It keeps no finished result: one provider on
-/// one serial lane is the only consumer, unlike Cursor's cache.
+/// KTD8: coalesces in-flight captures per account home without keeping finished results.
+/// The scheduler waits for a timer capture before starting the user-requested version check.
 public actor OpenCodeUsageCaptureCache: OpenCodeUsageSource {
     private struct Entry {
         let id: UUID
