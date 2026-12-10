@@ -125,7 +125,8 @@ case "${1##*/}:${2:-}" in
         sleep 11
         # Remove only declared fixture suites. The inventory must still report unexpected domains.
         if [[ -d "$preferences" ]]; then
-            find "$preferences" -maxdepth 1 -type f -name "org.pacemark.tests.*.run-$run_id.*.plist" +                -exec basename -a {} + | while IFS= read -r name; do
+            find "$preferences" -maxdepth 1 -type f -name "org.pacemark.tests.*.run-$run_id.*.plist" \
+                -exec basename -a {} + | while IFS= read -r name; do
                 if [[ "$name" =~ $run_fixture ]]; then
                     rm -f "$preferences/$name"
                 fi

@@ -3,6 +3,17 @@ set -euo pipefail
 scripts=$(cd "$(dirname "$0")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/bin"
+cat > "$scratch/bin/sleep" <<'SH'
+#!/bin/sh
+# The fixture writes files directly and has no deferred cfprefsd or ColorSync work.
+case "$*" in
+    1|11) exit 0 ;;
+    *) exec /bin/sleep "$@" ;;
+esac
+SH
+chmod +x "$scratch/bin/sleep"
+export PATH="$scratch/bin:$PATH"
 export HOME="$scratch"
 preferences="$HOME/Library/Preferences"
 mkdir -p "$preferences"
@@ -80,14 +91,16 @@ export HOME="$scratch/attribution-home"
 preferences="$HOME/Library/Preferences"
 mkdir -p "$preferences"
 legacy="org.pacemark.tests.pace-tolerance.$uuid.plist"
-mkdir "$scratch/bin"
 cat > "$scratch/bin/swift" <<'SH'
 #!/bin/sh
-touch "$LEGACY_PLIST"
+if [ -n "${FIXTURE_PREFIX:-}" ]; then
+    touch "$TEST_PREFS_DIR/$FIXTURE_PREFIX.run-$PACEMARK_TEST_PREFERENCES_RUN_ID.00abcd12.plist"
+else
+    touch "$LEGACY_PLIST"
+fi
 SH
 cp "$scratch/bin/swift" "$scratch/bin/xcodebuild"
 chmod +x "$scratch/bin/swift" "$scratch/bin/xcodebuild"
-export PATH="$scratch/bin:$PATH"
 expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/$legacy" "$guard" swift test
 grep -Fxq "  + $legacy" "$scratch/guard" || { cat "$scratch/guard" >&2; exit 1; }
 expect_guard_status 1 env CI=false LEGACY_PLIST="$preferences/org.pacemark.update-test.$uuid.plist" "$scripts/test-mac-app.sh"
@@ -105,11 +118,16 @@ echo 'Local attribution and global CI enforcement passed.'
 
 export TEST_PREFS_DIR="$preferences"
 export OTHER_TEST_RUN_ID="$uuid"
+expect_guard_status 0 env CI=false FIXTURE_PREFIX=org.pacemark.tests.update "$guard" swift test
+grep -Eq '^Preference files before [0-9]+, after [0-9]+, new 0$' "$scratch/guard"
+expect_guard_status 1 env CI=false FIXTURE_PREFIX=org.pacemark.tests.unregistered "$guard" swift test
+grep -Fq 'org.pacemark.tests.unregistered.run-' "$scratch/guard"
 export CONCURRENT_PREFS_START="$scratch/concurrent-start"
 export CONCURRENT_PREFS_DONE="$scratch/concurrent-done"
 (
-    for _ in {1..100}; do
-        [[ ! -e "$CONCURRENT_PREFS_START" ]] || break
+    deadline=$((SECONDS + 30))
+    while [[ ! -e "$CONCURRENT_PREFS_START" ]]; do
+        ((SECONDS < deadline)) || exit 1
         sleep 0.02
     done
     touch "$preferences/org.pacemark.tests.update.run-$OTHER_TEST_RUN_ID.plist"
@@ -121,11 +139,11 @@ expect_guard_status 0 env CI=true PACEMARK_SHARED_TEST_MACHINE=1 "$guard" bash -
     [[ $PACEMARK_TEST_PREFERENCES_RUN_ID != "$OTHER_TEST_RUN_ID" ]]
     [[ $TEST_RUNNER_PACEMARK_TEST_PREFERENCES_RUN_ID == "$PACEMARK_TEST_PREFERENCES_RUN_ID" ]]
     touch "$CONCURRENT_PREFS_START"
-    for _ in {1..100}; do
-        [[ ! -e "$CONCURRENT_PREFS_DONE" ]] || exit 0
+    deadline=$((SECONDS + 30))
+    while [[ ! -e "$CONCURRENT_PREFS_DONE" ]]; do
+        ((SECONDS < deadline)) || exit 23
         sleep 0.02
     done
-    exit 23
 '
 wait "$foreign_writer"
 grep -Fxq 'Ignored 1 preference file(s) from other test runs.' "$scratch/guard"
