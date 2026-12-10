@@ -631,8 +631,9 @@ struct LedgerHostedGeometryTests {
         for (snapshot, chip) in zip(snapshots, badges) {
             let parts = try #require(frames["spend:\(snapshot.providerID.raw)"])
             let name = try #require(parts[.spendName])
-            let naturalName = LedgerIdentityNameLine.nameWidth(for: snapshot.displayName)
-                + PopoverLedgerType.nameBearing(snapshot.displayName)
+            let nameOnly = LedgerIdentityNameLine(title: snapshot.displayName, frameID: "reference", namePart: .spendName)
+            let (_, referenceFrames) = hostedCard(nameOnly.environment(\.colorScheme, scheme), width: width)
+            let naturalName = try #require(referenceFrames["reference"]?[.spendName]?.width)
             if snapshot.providerID == .claude {
                 #expect(name.width < naturalName - 0.5, "\(context): long name frame \(name), ideal width \(naturalName)")
             } else {
