@@ -12,6 +12,12 @@ struct OpenAICostsDTO: Decodable {
     }
 }
 
+/// `{"error": {"message": …}}` — the refusal shape Anthropic and OpenAI share.
+struct APIErrorEnvelopeDTO: Decodable {
+    struct Detail: Decodable { let message: String? }
+    let error: Detail?
+}
+
 struct AnthropicCostReportDTO: Decodable {
     let data: [AnthropicCostBucketDTO]
     let hasMore: Bool

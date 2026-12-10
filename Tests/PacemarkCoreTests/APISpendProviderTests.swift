@@ -152,6 +152,54 @@ struct APISpendProviderTests {
         #expect(fetcher.requestCount == 1)
     }
 
+    /// A refused key is fixed in the provider's console, and only the provider says why
+    /// (for example a service account whose role can't read costs).
+    @Test func anthropicRefusalCarriesTheProvidersOwnReason() async {
+        let body = #"{"type":"error","error":{"type":"permission_error","message":"The account linked to this API key does not have permission for this endpoint."}}"#
+        let fetcher = MockFetcher(status: 403, body: body)
+        let provider = AnthropicAPISpendProvider(credentials: store(.anthropic), http: fetcher, now: { now })
+
+        let snapshot = await provider.fetchSpend(period: .currentMonth)
+
+        let expected = "Anthropic said: “The account linked to this API key does not have permission for this endpoint.”"
+        #expect(snapshot.freshness == .stale(.scopeDenied(expected)))
+        let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: .claude,
+                                                    displayName: snapshot.displayName)
+        #expect(status.message == "Key can’t read the cost report")
+        #expect(status.detail == expected)
+    }
+
+    @Test func openAIRefusalCarriesTheProvidersOwnReason() async {
+        let body = #"{"error":{"message":"Incorrect API key provided: sk-proj-abcdefghijklmnop.","type":"invalid_request_error"}}"#
+        let fetcher = MockFetcher(status: 401, body: body)
+        let provider = OpenAIAPISpendProvider(credentials: store(.openAI), http: fetcher, now: { now })
+
+        let snapshot = await provider.fetchSpend(period: .currentMonth)
+
+        #expect(snapshot.freshness == .stale(.needsReauth("OpenAI said: “Incorrect API key provided: ‹redacted›.”")))
+    }
+
+    @Test func refusalWithoutAReadableBodyKeepsTheFixedCopy() async {
+        let fetcher = MockFetcher(status: 403, body: "<html>Forbidden</html>")
+        let provider = AnthropicAPISpendProvider(credentials: store(.anthropic), http: fetcher, now: { now })
+
+        let snapshot = await provider.fetchSpend(period: .currentMonth)
+
+        #expect(snapshot.freshness == .stale(.scopeDenied("Anthropic key lacks cost report access")))
+        let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: .claude,
+                                                    displayName: snapshot.displayName)
+        #expect(status.detail == nil)
+    }
+
+    @Test func providerReasonIsBoundedToOneLine() throws {
+        let long = String(repeating: "x ", count: 400)
+        let body = Data(#"{"error":{"message":"line one\nline two \#(long)"}}"#.utf8)
+        let reason = try #require(APISpendProviderDetail.reason(vendor: "Anthropic", body: body))
+        #expect(!reason.contains("\n"))
+        #expect(reason.hasPrefix("Anthropic said: “line one line two"))
+        #expect(reason.hasSuffix("…”"))
+    }
+
     @Test func anthropicConvertsFractionalCentsToDollars() async {
         let json = """
         { "data": [
