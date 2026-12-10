@@ -29,7 +29,7 @@ struct LedgerSpendTable: View {
         }, accessory: {
             PDSSectionHeader(period).ledgerTrailingInk(period)
         }) {
-            let badgeColumn = badgeColumn
+            let badgeColumn = self.badgeColumn
             ForEach(snapshots, id: \.providerID) { snapshot in
                 row(snapshot, badgeColumn: badgeColumn)
                     .accessibilityElement(children: .contain)

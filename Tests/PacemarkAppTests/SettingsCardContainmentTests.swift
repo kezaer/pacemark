@@ -132,6 +132,22 @@ struct SettingsCardContainmentTests {
         }
     }
 
+    @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
+    func demoSettingsTablesKeepTheirColumnEdges(scenario: DemoFixture.MultiAccountScenario) async throws {
+        let fixture = await Fixture(scale: TestHostWindow.requestedScale ?? 2, scenario: scenario)
+        for width in [SettingsView.minimumWindowWidth, SettingsView.windowWidth, SettingsView.windowWidth + PDS.Space.l] {
+            for scheme in [ColorScheme.light, .dark] {
+                for pane in [SettingsPane.accounts, .menuBar] {
+                    let state = "\(scenario.rawValue), \(pane.label), \(width) pt, \(scheme)"
+                    let host = fixture.host(pane, width: width, scheme: scheme)
+                    await host.layout(settle: pane == .menuBar)
+                    try host.check(state)
+                    host.checkSettingsEdges(state, trailingColumns: pane == .menuBar ? ["left", "resets"] : [])
+                }
+            }
+        }
+    }
+
     @MainActor private struct Fixture {
         let defaults = DemoMemoryDefaults()
         let store: UsageStore
@@ -139,13 +155,15 @@ struct SettingsCardContainmentTests {
 
         init(scale: CGFloat, warmUpSample: Bool = false, scenario: DemoFixture.MultiAccountScenario = .sixProviders) async {
             self.scale = scale
-            store = warmUpSample
-                ? MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
-                : AppComposition.demoMultiAccountStore(scenario: scenario, defaults: defaults)
-            await store.refreshAll()
+            if warmUpSample {
+                store = MenuBarRenderHarness.fixtureStore(preferences: Preferences(defaults: defaults), warmUpSample: true)
+                await store.refreshAll()
+            } else {
+                store = await demoGeometryStore(scenario, defaults: defaults)
+            }
         }
 
-        func host(_ pane: SettingsPane, width: CGFloat = SettingsView.minimumWindowWidth) -> Host {
+        func host(_ pane: SettingsPane, width: CGFloat = SettingsView.minimumWindowWidth, scheme: ColorScheme = .light) -> Host {
             Host(
                 SettingsView(store: store, navigation: SettingsNavigation(pane: pane),
                              softwareUpdates: DemoSoftwareUpdateController(),
@@ -154,6 +172,7 @@ struct SettingsCardContainmentTests {
                              launchControl: DemoLaunchAtLogin(),
                              duplicateDetector: AppComposition.makeSettingsDuplicateDetector(isDemo: true))
                     .environment(\.loadingDate, DemoFixture.now)
+                    .environment(\.colorScheme, scheme)
                     .defaultAppStorage(defaults),
                 scale: scale, width: width
             )
@@ -197,10 +216,30 @@ struct SettingsCardContainmentTests {
             hosting.frame.size = size
         }
 
-        func layout() async {
+        func layout(settle: Bool = true) async {
             hosting.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(35))
-            hosting.layoutSubtreeIfNeeded()
+            if settle {
+                try? await Task.sleep(for: .milliseconds(35))
+                hosting.layoutSubtreeIfNeeded()
+            }
+        }
+
+        func checkSettingsEdges(_ state: String, trailingColumns: Set<String>) {
+            for (name, frame) in columns.values where name.hasPrefix("cell.") && !frame.isEmpty {
+                let key = String(name.dropFirst("cell.".count))
+                let card = cards.values.filter { $0.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame) }
+                    .min { $0.bounds.height < $1.bounds.height }
+                let heading = columns.values.first { candidate in
+                    candidate.name == key && card?.bounds.contains(candidate.frame) == true
+                }
+                #expect(heading != nil, "\(state), missing heading for \(name) at \(frame)")
+                guard let heading else { continue }
+                let isTrailing = trailingColumns.contains(key)
+                let actual = isTrailing ? frame.maxX : frame.minX
+                let expected = isTrailing ? heading.frame.maxX : heading.frame.minX
+                #expect(abs(actual - expected) <= 0.5,
+                        "\(state), \(name) edge \(actual), heading edge \(expected), row y \(frame.minY)")
+            }
         }
 
         private func picker(_ label: String) throws -> NSPopUpButton {

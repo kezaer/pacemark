@@ -598,7 +598,7 @@ struct LedgerHostedGeometryTests {
                 "Spend Stale chips start \(badges[1].minX - badges[0].minX) pt apart at \(scale)x")
     }
 
-    private static let cardWidths = [LedgerMetrics.columnWidth(for: 2) - 1,
+    private static let cardWidths = [LedgerMetrics.columnWidth(for: 2),
                                      LedgerMetrics.columnWidth(for: 1),
                                      LedgerMetrics.columnWidth(for: 1) + 1]
 
@@ -613,48 +613,71 @@ struct LedgerHostedGeometryTests {
                              displayName: "Anthropic API for revenue operations and international billing",
                              amount: 142.67, currency: "usd", periodLabel: APISpendPeriod.currentMonth.label,
                              capturedAt: now, freshness: DemoFixture.anthropicSpendKeyRejectedRetained.freshness),
+            APISpendSnapshot(providerID: .grok, displayName: "Grok API", amount: nil, currency: "usd",
+                             periodLabel: APISpendPeriod.currentMonth.label, capturedAt: now,
+                             freshness: .stale(.notLoggedIn("Missing key"))),
+            APISpendSnapshot(providerID: .cursor, displayName: "Grok Build on-demand", amount: nil, currency: "usd",
+                             periodLabel: APISpendPeriod.currentMonth.label, capturedAt: now,
+                             freshness: .stale(.scopeDenied("Key denied"))),
         ]
-        let rows = snapshots
-        let view = LedgerSpendTable(snapshots: rows, period: "Current month", onOpenSettings: {})
+        let view = LedgerSpendTable(snapshots: snapshots, period: "Current month", width: width, onOpenSettings: {})
         let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
         let context = "spend fallback, \(width) pt, \(scheme)"
-        let badges = try rows.map { snapshot in
+        let badges = try snapshots.map { snapshot in
             try #require(frames["spend:\(snapshot.providerID.raw)"]?[.badge], "\(context), \(snapshot.displayName)")
         }
-        #expect(abs(badges[0].minX - badges[1].minX) <= 0.5,
+        #expect((badges.map(\.minX).max() ?? 0) - (badges.map(\.minX).min() ?? 0) <= 0.5,
                 "\(context): badge leading edges \(badges.map(\.minX))")
-        try checkInvariantRows(card: card, frames: frames, rows: rows.map { "spend:\($0.providerID.raw)" }, context: context)
+        try checkInvariantRows(card: card, frames: frames, rows: snapshots.map { "spend:\($0.providerID.raw)" }, context: context)
     }
 
     @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
     func demoCardsPreserveRowGeometry(scenario: DemoFixture.MultiAccountScenario) async throws {
-        let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: true)
-        var entries: [ProviderAccountEntry] = []
-        for (account, provider) in zip(fixture.accounts, fixture.providers) {
-            entries.append(ProviderAccountEntry(account: account, snapshot: await provider.fetchSnapshot()))
-        }
-        let groups = Dictionary(grouping: entries, by: { $0.account.providerID })
-        var spend: [APISpendSnapshot] = []
-        for provider in AppComposition.demoSpendProviders(for: scenario) {
-            spend.append(await provider.fetchSpend(period: .currentMonth))
-        }
+        let store = await demoGeometryStore(scenario)
+        let groups = store.providerOrder.map { ($0, PopoverView.accountEntries(for: $0, in: store)) }
+        let spend = store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) }
+        let actions = LedgerAccountActions(retry: { _ in }, canMakeMain: { _ in false }, makeMain: { _ in }, settings: {})
         for width in Self.cardWidths {
             for scheme in [ColorScheme.light, .dark] {
                 let context = "\(scenario.rawValue), \(width) pt, \(scheme)"
+                var providerRails: [CGFloat] = []
                 for (provider, rows) in groups {
-                    let readings = Dictionary(uniqueKeysWithValues: rows.map { ($0.account.key, presentation($0)) })
-                    let view = LedgerSectionView(provider: provider, name: provider.displayName, entries: rows,
-                                                 fragment: nil, capability: nil, percentageMode: .remaining, now: now,
-                                                 paceTolerance: .default, usesEmailAsName: true, readings: readings, width: width)
+                    let capability = store.providerCapabilities[provider].map { status in
+                        capabilityRecoveryPresentation(state: status.state, hasActiveSetupSession: false,
+                                                       hasRetainedReading: providerCardHasRetainedReading(entries: rows))
+                    } ?? nil
+                    let brand = store.subscriptionPresentation(for: provider)
+                    let readings = Dictionary(uniqueKeysWithValues: rows.map {
+                        ($0.account.key, LedgerAccountPresentation(entry: $0, store: store, now: now))
+                    })
+                    let connected = scenario == .bankedConnected ? Set(rows.map(\.account.key)) : []
+                    let view = LedgerSectionView(provider: provider, name: brand.name, entries: rows,
+                                                 fragment: nil, capability: capability, percentageMode: .remaining, now: now,
+                                                 paceTolerance: .default, usesEmailAsName: true, providerPresentation: brand,
+                                                 actions: actions, readings: readings, width: width, connectedAccounts: .constant(connected))
                     let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
                     try checkInvariantRows(card: card, frames: frames, rows: rows.map(\.account.key.description),
                                            context: context, readings: readings)
+                    providerRails += rows.compactMap { row in
+                        let name = LedgerSectionView.identity(for: row, usesEmailAsName: true).title
+                        return frames[row.account.key.description]?[.name].map {
+                            $0.minX + PopoverLedgerType.nameBearing(name) - card.minX
+                        }
+                    }
                 }
                 if !spend.isEmpty {
-                    let view = LedgerSpendTable(snapshots: spend, period: "Current month", onOpenSettings: {})
+                    let view = LedgerSpendTable(snapshots: spend, period: "Current month", width: width, onOpenSettings: {})
                     let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
                     try checkInvariantRows(card: card, frames: frames, rows: spend.map { "spend:\($0.providerID.raw)" },
                                            context: context)
+                    for row in spend {
+                        let frame = try #require(frames["spend:\(row.providerID.raw)"]?[.spendName], "\(context), spend name")
+                        let rail = frame.minX + PopoverLedgerType.nameBearing(row.displayName) - card.minX
+                        for providerRail in Set(providerRails) {
+                            #expect(abs(rail - providerRail) <= 0.5,
+                                    "\(context), \(row.displayName) leading rail \(rail), account rail \(providerRail)")
+                        }
+                    }
                 }
             }
         }
@@ -667,6 +690,8 @@ struct LedgerHostedGeometryTests {
         let tolerance: CGFloat = 0.5
         let renderedReadings = Dictionary(uniqueKeysWithValues: readings.map { ($0.key.description, $0.value) })
         var previousBottom: CGFloat?
+        var leadingChip: CGFloat?
+        var trailingAmount: CGFloat?
         for id in rows {
             let row = try #require(frames[id], "\(context), missing row \(id)")
             let line = try #require(row[.nameLine] ?? row[.spendLine], "\(context), \(id) name line")
@@ -681,7 +706,8 @@ struct LedgerHostedGeometryTests {
                         "\(context), \(id) \(part.rawValue) \(frame) exceeds card \(card)")
             }
             let capCentre = name.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
-            let parts: [LedgerFramePart] = [.name, .spendName, .badge, .plan, .bankedChip, .resetButton, .paceBar, .spendAction]
+            let parts: [LedgerFramePart] = [.name, .spendName, .badge, .plan, .bankedChip, .resetButton, .paceBar,
+                                           .spendAmount, .spendAction]
             let siblings = parts.compactMap { part in row[part].map { (part, $0) } }.sorted { $0.1.minX < $1.1.minX }
             for ((left, leading), (right, trailing)) in zip(siblings, siblings.dropFirst()) {
                 let overlap = leading.intersection(trailing)
@@ -692,6 +718,23 @@ struct LedgerHostedGeometryTests {
                 if let chip = row[part] {
                     #expect(abs(chip.midY - capCentre) <= tolerance,
                             "\(context), \(id) \(part.rawValue) center \(chip.midY), name cap center \(capCentre)")
+                }
+            }
+            if let chip = row[.badge] ?? row[.plan] {
+                if let leadingChip {
+                    #expect(abs(chip.minX - leadingChip) <= tolerance,
+                            "\(context), \(id) chip leading edge \(chip.minX), column \(leadingChip)")
+                } else {
+                    leadingChip = chip.minX
+                }
+            }
+            if let amount = row[.spendAmount], row[.spendAction] == nil {
+                // When a row has a Settings action, the amount yields the trailing rail to it.
+                if let trailingAmount {
+                    #expect(abs(amount.maxX - trailingAmount) <= tolerance,
+                            "\(context), \(id) amount trailing edge \(amount.maxX), column \(trailingAmount)")
+                } else {
+                    trailingAmount = amount.maxX
                 }
             }
             if let reading = renderedReadings[id], let last = reading.detailWindows.last, let label = row[.detailLabel] {

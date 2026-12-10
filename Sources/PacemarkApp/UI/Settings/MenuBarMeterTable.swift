@@ -112,12 +112,14 @@ struct MenuBarMeterTable: View {
                 .pdsColumnGuide("pds.heading.text.account")
                 .padding(.leading, LedgerMetrics.accountNameInset)
                 .pdsFittedColumn(Column.account)
-            columnTitle(.limit).pdsFittedColumn(Column.limit)
+            columnTitle(.limit).pdsSettingsTableHeadingColumn("limit").pdsFittedColumn(Column.limit)
             if plan[.label]?.isStacked == false {
                 columnTitle(.label).pdsFittedColumn(Column.label)
             }
-            columnTitle(.left).pdsColumnGuide("pds.heading.number.left").pdsFittedColumn(Column.left)
-            columnTitle(.resets).pdsColumnGuide("pds.heading.number.resets").pdsFittedColumn(Column.resets)
+            columnTitle(.left).pdsColumnGuide("pds.heading.number.left")
+                .pdsSettingsTableHeadingColumn("left").pdsFittedColumn(Column.left)
+            columnTitle(.resets).pdsColumnGuide("pds.heading.number.resets")
+                .pdsSettingsTableHeadingColumn("resets").pdsFittedColumn(Column.resets)
         }
     }
 
@@ -218,6 +220,7 @@ struct MenuBarMeterTable: View {
             accountCell(meter, width: plan[.account]?.width ?? 0).pdsFittedColumn(Column.account)
             if let limit = meter.limit, let track = plan[.limit] {
                 windowMenu(for: meter, limit: limit, width: track.width)
+                    .pdsSettingsTableCellColumn("limit")
                     .pdsFittedColumn(Column.limit)
                 if plan[.label] != nil {
                     MenuBarMeterLabelField(value: row.item.label ?? "", accountLabel: meter.name) {
@@ -225,8 +228,9 @@ struct MenuBarMeterTable: View {
                     }
                     .pdsFittedColumn(Column.label)
                 }
-                percentage(meter.reading).pdsFittedColumn(Column.left)
+                percentage(meter.reading).pdsSettingsTableCellColumn("left").pdsFittedColumn(Column.left)
                 resetTime(meter.reading, width: plan[.resets]?.width ?? LedgerMetrics.resetWidth)
+                    .pdsSettingsTableCellColumn("resets")
                     .pdsFittedColumn(Column.resets)
                 Button {
                     store.setMenuBarShown(!row.isShown, for: row)

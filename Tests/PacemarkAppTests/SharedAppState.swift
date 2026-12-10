@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 import Testing
+import PacemarkCore
+@testable import Pacemark
+
+@MainActor
+func demoGeometryStore(_ scenario: DemoFixture.MultiAccountScenario, defaults: DemoMemoryDefaults = DemoMemoryDefaults()) async -> UsageStore {
+    // The 20-account render fixture has the same displayed rows without simulated CLI delays.
+    let store = scenario == .envelope ? PopoverRenderHarness.multiStore(for: scenario)
+        : AppComposition.demoMultiAccountStore(scenario: scenario, defaults: defaults)
+    await store.refreshAll()
+    return store
+}
 
 /// Hosted tests can order windows for layout without appearing on a user's display.
 @MainActor

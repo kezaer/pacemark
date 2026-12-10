@@ -878,9 +878,9 @@ struct LedgerIdentityNameLine: View {
         }
     }
 
-    static func chipWidth(_ title: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false) -> CGFloat {
-        LedgerViewWidths.width(.chip(title, icon, outlined, compact)) {
-            LedgerChip(text: title, icon: icon, outlined: outlined, compact: compact).fixedSize()
+    static func chipWidth(_ title: String, icon: String? = nil, outlined: Bool = false) -> CGFloat {
+        LedgerViewWidths.width(.chip(title, icon, outlined)) {
+            LedgerChip(text: title, icon: icon, outlined: outlined).fixedSize()
         }
     }
 
@@ -960,7 +960,7 @@ private struct LedgerIdentityLineLayout: Layout {
 @MainActor
 enum LedgerViewWidths {
     enum Key: Hashable {
-        case name(String), chip(String, String?, Bool, Bool), banked(String), spendAmount(String), spendAction(String)
+        case name(String), chip(String, String?, Bool), banked(String), spendAmount(String), spendAction(String)
     }
 
     private static var widths: [Key: CGFloat] = [:]
