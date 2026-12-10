@@ -61,7 +61,7 @@ allowed = {
             'static let billingTeamsEndpoint = URL(string: "https://management-api.x.ai/v1/billing/teams")!',
         ],
         "authorization header": [
-            r'switch await http.get(url: Self.endpoint.withOpenAICostQuery(range), headers: ["Authorization": "Bearer \(key)"]) {',
+            r'return await fetchCosts(range: range, headers: ["Authorization": "Bearer \(key)"])',
             '"x-api-key": key,',
             r'let headers = ["Authorization": "Bearer \(key)"]',
         ],
