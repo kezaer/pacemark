@@ -575,6 +575,28 @@ struct LedgerHostedGeometryTests {
         #expect(plan.minX > badges[1].maxX)
     }
 
+    /// The API spend card follows the account rows' rule: "Stale" after "OpenAI API" and after
+    /// "Anthropic API" starts on one edge.
+    @Test(arguments: [1.0, 2.0] as [CGFloat])
+    func spendBadgesAfterNamesOfDifferentWidthsShareOneLeadingEdge(scale: CGFloat) throws {
+        let stale = Freshness.stale(.transient("Couldn’t reach the provider, retrying"))
+        let snapshots = [
+            APISpendSnapshot(providerID: .codex, displayName: "OpenAI API", amount: 58.90, currency: "usd",
+                             periodLabel: APISpendPeriod.currentMonth.label,
+                             capturedAt: now.addingTimeInterval(-7_200), freshness: stale),
+            APISpendSnapshot(providerID: .claude, displayName: "Anthropic API", amount: 142.67, currency: "usd",
+                             periodLabel: APISpendPeriod.currentMonth.label,
+                             capturedAt: now.addingTimeInterval(-7_200), freshness: stale),
+        ]
+        #expect(LedgerBankedColumnLayout.Presentation.nameWidth(for: "Anthropic API")
+                > LedgerBankedColumnLayout.Presentation.nameWidth(for: "OpenAI API"))
+        let (_, rows) = hostedCard(LedgerSpendTable(snapshots: snapshots, period: "Current month", onOpenSettings: {}),
+                                   scale: scale)
+        let badges = try snapshots.map { try #require(rows["spend:\($0.providerID.raw)"]?[.badge], "\($0.displayName)") }
+        #expect(abs(badges[0].minX - badges[1].minX) <= 1 / scale,
+                "Spend Stale chips start \(badges[1].minX - badges[0].minX) pt apart at \(scale)x")
+    }
+
     // P17: Connected uses the same cap centre as an interactive reset button.
     @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
     func connectedBadgeAndResetButtonShareTheNameCentre(scale: CGFloat, columns: Int) throws {

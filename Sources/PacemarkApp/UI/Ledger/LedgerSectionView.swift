@@ -418,7 +418,9 @@ struct LedgerBankedColumnLayout {
         /// The width the name takes so this row's chips start where the card's other chips do.
         var nameColumnWidth: CGFloat?
         let nameWidth: CGFloat
-        let available: CGFloat
+        /// The width the row draws its identity in. It can be wider than the `available`
+        /// budget that decided which chips show, so moving admitted chips checks this one.
+        let room: CGFloat
 
         var chipsWidth: CGFloat? {
             let width = (badge?.widthWithGap ?? 0) + (showsPlan ? planWidthWithGap : 0)
@@ -426,7 +428,7 @@ struct LedgerBankedColumnLayout {
         }
         private let planWidthWithGap: CGFloat
 
-        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat) {
+        init(title: String, plan: String?, badge: LedgerIdentityBadge?, available: CGFloat, room: CGFloat? = nil) {
             let nameWidth = Self.nameWidth(for: title)
             if let badge, badge.isConnected, nameWidth + badge.widthWithGap > available {
                 let compact = LedgerIdentityBadge.connectedTextOnly
@@ -438,17 +440,20 @@ struct LedgerBankedColumnLayout {
             showsPlan = plan.map { nameAndBadge + Self.planWidth(for: $0) <= available } ?? false
             planWidthWithGap = plan.map(Self.planWidth(for:)) ?? 0
             self.nameWidth = nameWidth
-            self.available = available
+            self.room = max(room ?? available, available)
         }
 
         /// Names differ in width, even "100" and "200", so the chips after them start at the
-        /// card's widest chip-bearing name. A row whose chips would no longer fit there keeps
-        /// them beside its own name.
+        /// card's widest chip-bearing name. Only a name that fits whole beside its own chips sets
+        /// that edge: a truncated name would push it past every row. A row whose chips would no
+        /// longer fit at the edge keeps them beside its own name.
         static func aligningChips(_ presentations: [Self]) -> [Self] {
-            let column = presentations.filter { $0.chipsWidth != nil }.map(\.nameWidth).max()
+            let column = presentations.compactMap { presentation in
+                presentation.chipsWidth.flatMap { presentation.nameWidth + $0 <= presentation.room ? presentation.nameWidth : nil }
+            }.max()
             guard let column else { return presentations }
             return presentations.map { presentation in
-                guard let chips = presentation.chipsWidth, column + chips <= presentation.available else {
+                guard let chips = presentation.chipsWidth, column + chips <= presentation.room else {
                     return presentation
                 }
                 var aligned = presentation
@@ -480,20 +485,25 @@ struct LedgerBankedColumnLayout {
     let presentations: [Presentation]
 
     init(identities: [Identity], paceLeading: CGFloat, fittingPaceLeading: CGFloat? = nil, hasBankedChips: Bool) {
-        let fittingPaceLeading = fittingPaceLeading ?? paceLeading
-        let fittingColumn = hasBankedChips ? Column(trailing: fittingPaceLeading - LedgerMetrics.bankedChipPaceGap) : nil
-        func available(for identity: Identity) -> CGFloat {
-            if let fittingColumn {
-                if let width = identity.bankedChipWidth { return fittingColumn.identityWidth(chipWidth: width) }
-                if identity.alignsRememberedStatus { return fittingColumn.rememberedIdentityWidth }
+        func bankedColumn(at paceLeading: CGFloat) -> Column? {
+            hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
+        }
+        /// The identity's width with the reading column at `paceLeading`.
+        func width(for identity: Identity, paceLeading: CGFloat) -> CGFloat {
+            if let column = bankedColumn(at: paceLeading) {
+                if let width = identity.bankedChipWidth { return column.identityWidth(chipWidth: width) }
+                if identity.alignsRememberedStatus { return column.rememberedIdentityWidth }
             }
-            return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : fittingPaceLeading - LedgerMetrics.rowGap
+            return identity.showsStatus ? LedgerMetrics.statusIdentityWidth : paceLeading - LedgerMetrics.rowGap
         }
 
-        column = hasBankedChips ? Column(trailing: paceLeading - LedgerMetrics.bankedChipPaceGap) : nil
+        column = bankedColumn(at: paceLeading)
+        // Which chips show is decided at the established fitting width; where admitted chips
+        // can move is decided at the width the row actually draws.
         presentations = Presentation.aligningChips(identities.map { identity in
             Presentation(title: identity.title, plan: identity.plan, badge: identity.badge,
-                         available: available(for: identity))
+                         available: width(for: identity, paceLeading: fittingPaceLeading ?? paceLeading),
+                         room: width(for: identity, paceLeading: paceLeading))
         })
     }
 }

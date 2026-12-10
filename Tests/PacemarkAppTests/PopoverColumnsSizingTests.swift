@@ -86,6 +86,38 @@ struct PopoverColumnsSizingTests {
         #expect(layout.presentations.map(\.nameColumnWidth) == [wide.nameWidth, wide.nameWidth, nil])
     }
 
+    /// A name too long to sit whole beside its chips truncates and keeps its badge; it must not
+    /// set the chip edge, or every row would fall back and "100" and "200" would drift apart.
+    @Test func aTruncatedNameDoesNotStopTheOtherRowsAligning() {
+        let first = LedgerBankedColumnLayout.Identity(title: "100", plan: nil, bankedChipWidth: nil,
+                                                      showsStatus: false, badge: .stale)
+        let second = LedgerBankedColumnLayout.Identity(title: "200", plan: nil, bankedChipWidth: nil,
+                                                       showsStatus: false, badge: .stale)
+        let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: nil,
+                                                     bankedChipWidth: nil, showsStatus: false, badge: .stale)
+        let layout = LedgerBankedColumnLayout(identities: [first, second, long], paceLeading: 156, hasBankedChips: false)
+        let column = max(first.nameWidth, second.nameWidth)
+        #expect(long.nameWidth + LedgerIdentityBadge.stale.widthWithGap > 156 - LedgerMetrics.rowGap)
+        #expect(layout.presentations.map(\.nameColumnWidth) == [column, column, nil])
+        #expect(layout.presentations.map(\.badge) == [.stale, .stale, .stale])
+    }
+
+    /// Which chips show is decided at the established fitting width; moving chips that already
+    /// show is checked against the width the row draws, which can be a few points wider.
+    @Test(arguments: [4, -1] as [CGFloat])
+    func admittedChipsMoveWhenTheyFitTheDrawnWidth(spare: CGFloat) {
+        let short = LedgerBankedColumnLayout.Identity(title: "QA", plan: "Pro", bankedChipWidth: nil,
+                                                      showsStatus: false, badge: .stale)
+        let wide = LedgerBankedColumnLayout.Identity(title: "Customer Ops", plan: nil, bankedChipWidth: nil,
+                                                     showsStatus: false, badge: .stale)
+        let shortChips = LedgerIdentityBadge.stale.widthWithGap + LedgerBankedColumnLayout.Presentation.planWidth(for: "Pro")
+        let aligned = wide.nameWidth + shortChips + LedgerMetrics.rowGap
+        let layout = LedgerBankedColumnLayout(identities: [short, wide], paceLeading: aligned + spare,
+                                              fittingPaceLeading: aligned - 4, hasBankedChips: false)
+        #expect(layout.presentations.map(\.showsPlan) == [true, false])
+        #expect(layout.presentations.map(\.nameColumnWidth) == [spare >= 0 ? wide.nameWidth : nil, wide.nameWidth])
+    }
+
     @Test func bankedColumnDropsThePlanBeforeTruncatingAFullName() throws {
         let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: "Pro Lite",
                                                      bankedChipWidth: 36, showsStatus: false)
