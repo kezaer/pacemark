@@ -28,8 +28,9 @@ struct LedgerSpendTable: View {
         }, accessory: {
             PDSSectionHeader(period).ledgerTrailingInk(period)
         }) {
+            let badgeColumn = Self.badgeColumn(snapshots)
             ForEach(snapshots, id: \.providerID) { snapshot in
-                row(snapshot)
+                row(snapshot, badgeColumn: badgeColumn)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("ledger.spend.row")
             }
@@ -38,7 +39,15 @@ struct LedgerSpendTable: View {
         .environment(\.pdsCardDrawsDividers, false)
     }
 
-    private func row(_ snapshot: APISpendSnapshot) -> some View {
+    /// Like account rows, the badges in one card start at the widest badged name, so "OpenAI
+    /// API" and "Anthropic API" put "Stale" on one edge. Nil when fewer than two rows have one.
+    static func badgeColumn(_ snapshots: [APISpendSnapshot]) -> CGFloat? {
+        let badged = snapshots.filter { rowPresentation($0).status.shortBadge != nil }
+        guard badged.count > 1 else { return nil }
+        return badged.map { LedgerBankedColumnLayout.Presentation.nameWidth(for: $0.displayName) }.max()
+    }
+
+    private func row(_ snapshot: APISpendSnapshot, badgeColumn: CGFloat?) -> some View {
         let rowID = "spend:\(snapshot.providerID.raw)"
         let (status, amount, ctaLabel) = Self.rowPresentation(snapshot)
         let message = Self.helpMessage(status, ctaLabel: ctaLabel, snapshot: snapshot)
@@ -47,13 +56,28 @@ struct LedgerSpendTable: View {
         return HStack(alignment: .center, spacing: LedgerMetrics.rowGap) {
             VStack(alignment: .leading, spacing: LedgerMetrics.detailGap) {
                 HStack(spacing: LedgerMetrics.rowGap) {
-                    LedgerIdentityNameLine(
-                        title: snapshot.displayName,
-                        accessibilityLabel: amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName,
-                        badge: status.shortBadge.map { .init(title: $0) },
-                        frameID: rowID,
-                        namePart: .spendName
-                    )
+                    let badge = status.shortBadge.map { LedgerIdentityNameLine.Badge(title: $0) }
+                    let nameLine = { (column: CGFloat?) in
+                        LedgerIdentityNameLine(
+                            title: snapshot.displayName,
+                            accessibilityLabel: amount == nil ? "\(snapshot.displayName), amount unavailable" : snapshot.displayName,
+                            badge: badge,
+                            nameColumnWidth: column,
+                            frameID: rowID,
+                            namePart: .spendName
+                        )
+                    }
+                    Group {
+                        if let badgeColumn, badge != nil {
+                            // A row whose badge no longer fits at the shared edge keeps it beside its name.
+                            ViewThatFits(in: .horizontal) {
+                                nameLine(badgeColumn)
+                                nameLine(nil)
+                            }
+                        } else {
+                            nameLine(nil)
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if let amount {
                         let value = snapshot.kind == .balance ? "\(amount) left" : amount
