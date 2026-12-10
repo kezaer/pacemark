@@ -126,6 +126,7 @@ def check_banked_rows(expected, name_widths=None, fragment=0, remembered=False, 
             check(f"{title} cached percentages", min(found, percents) if percents else found, percents)
             found = sum(n["title"].startswith("Reset ") for n in children)
             check(f"{title} passed-reset lines", min(found, resets) if resets else found, resets)
+            check(f"{title} empty-state message", sum(n["title"] == "No retained reading" for n in children), 0)
         if status_titles and title in status_titles:
             check(f"{title} status message", sum(n["title"] == status_titles[title] for n in children), 1)
         names = [n for n in children if n["title"] == identity]
