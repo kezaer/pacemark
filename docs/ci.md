@@ -81,7 +81,9 @@ Each selected job runs once on that commit.
   runs to settle), and only then posts the same statuses as a `--pr` run on every head, ending
   `batch #A #B #C · merge together`. If a cancelled hosted check still blocks a PR after the
   cleanup (a run kept above, e.g. one where a job finished mid-cancel), it says so and exits 1
-  instead of reporting PASSED.
+  instead of reporting PASSED. The same goes when its earlier recorded cancels could not be
+  looked up ("unable to verify earlier cancelled runs for #N"); the cancels just made are still
+  cleaned up.
 - **Merging is yours:** a pass means the PRs work together, not one by one. Merge the whole
   batch, in the order the command prints. Leaving one out means testing the rest again.
 - **A job fails:** nothing is posted on the PR heads, because the run cannot tell which PR broke

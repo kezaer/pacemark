@@ -428,7 +428,7 @@ class Batch(unittest.TestCase):
         self.assertEqual(seen[0][-4:], ["--rev", "m" * 40, "--base", "b" * 40])
         self.assertNotIn("--base", seen[1])
 
-    def run_batch(self, job, outcome, prs=None, prs_after_cleanup=None, owned=None, clear=None):
+    def run_batch(self, job, outcome, prs=None, prs_after_cleanup=None, owned=None, clear=None, quiet=True):
         """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted and status calls).
 
         `prs` overrides what GitHub reports for a PR once the batch passed; `prs_after_cleanup`
@@ -470,8 +470,7 @@ class Batch(unittest.TestCase):
             mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{sha[0]}:{ctx}")),
             mock.patch.object(ci, "api", api),
             mock.patch.object(ci.time, "sleep", lambda _: None),
-            mock.patch.object(ci, "say", lambda *a: None),
-        ]
+        ] + ([mock.patch.object(ci, "say", lambda *a: None)] if quiet else [])
         for item in patches:
             item.start()
         try:
@@ -507,8 +506,14 @@ class Batch(unittest.TestCase):
         def owned(*a):
             raise ci.CIError("HTTP 502")
 
-        code, events = self.run_batch(None, "success", owned=owned, clear=lambda slug, runs, **k: cleared.append(runs) or 1)
-        self.assertEqual((code, cleared), (0, [[(5, 1)], [(5, 1)]]))
+        said = []
+        from unittest import mock
+        with mock.patch.object(ci, "say", said.append):
+            code, events = self.run_batch(None, "success", owned=owned, clear=lambda slug, runs, **k: cleared.append(runs) or 1,
+                                          quiet=False)
+        self.assertEqual((code, cleared), (1, [[(5, 1)], [(5, 1)]]))
+        self.assertTrue(any("unable to verify earlier cancelled runs for #1" in line for line in said), said)
+        self.assertFalse(any(line.startswith("\nPASSED") for line in said))
 
     def test_a_cancelled_check_left_after_cleanup_fails_the_batch(self):
         def clear(slug, runs, blocking=None, **k):

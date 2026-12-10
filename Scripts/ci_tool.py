@@ -878,6 +878,7 @@ def command_local_batch(args):
 
     replaces_hosted = len(selected) == len(jobs)  # skipped jobs still count: they are reported too
     blocked = []  # PRs a cancelled hosted check still blocks after cleanup
+    unverified = []  # PRs whose earlier recorded cancels could not be looked up
     if replaces_hosted:
         for number, head in heads:
             # Only this PR's own runs, and only now that the batch passed; then delete what was cancelled,
@@ -893,6 +894,7 @@ def command_local_batch(args):
                 cancelled += [item for item in owned_cancelled_runs(slug, head, number) if item not in cancelled]
             except CIError as error:  # still clean up the cancels GitHub already accepted
                 say(f"  could not look for earlier cancelled hosted runs of #{number}: {str(error)[-120:]}")
+                unverified.append(number)
             if not cancelled:
                 continue
             blocking = []
@@ -912,6 +914,10 @@ def command_local_batch(args):
     if blocked:
         say("\nWARNING: statuses posted, but a cancelled hosted check still blocks " + ", ".join(f"#{n}" for n in blocked)
             + " (see the runs kept above). Rerun or delete that run, then merge the batch.")
+    for number in unverified:
+        say(f"\nWARNING: statuses posted, but unable to verify earlier cancelled runs for #{number}; "
+            "run the batch again before merging.")
+    if blocked or unverified:
         return 1
     say(f"\n{'DRY RUN: would post statuses' if args.dry_run else 'PASSED: statuses posted'} on "
         + ", ".join(f"#{n} {short(h)}" for n, h in heads))
