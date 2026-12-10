@@ -325,28 +325,64 @@ def hosted_runs(slug, head):
                    "--json", "databaseId,status,event,url,createdAt,attempt", "--limit", "20") or []
 
 
-def cancel_hosted(slug, head, *, dry_run):
-    """Cancel queued or running hosted runs on `head`; return [(run id, attempt)] actually cancelled."""
+def real_results(jobs):
+    """Names of jobs that passed or failed: results worth keeping. A passed `Changed paths`
+    helper is not one; it says nothing about the change."""
+    return [job.get("name") for job in jobs
+            if job.get("conclusion") not in (None, "cancelled", "skipped")
+            and not (job.get("name") == HELPER_NAME and job.get("conclusion") == "success")]
+
+
+def pr_hosted_runs(slug, head):
+    """ci.yml runs on `head`, with the event, attempt and the PRs GitHub ties them to."""
+    data = api(f"repos/{slug}/actions/workflows/{CI_WORKFLOW}/runs?head_sha={head}&per_page=50") or {}
+    return data.get("workflow_runs", [])
+
+
+def cancel_hosted(slug, head, number, *, dry_run):
+    """Cancel PR `number`'s own active hosted runs on `head` that have no result yet.
+
+    Returns [(run id, attempt)] actually cancelled; only those may be deleted afterwards.
+    Left alone and reported: other events (push, workflow_dispatch), runs GitHub ties to another
+    PR or to none (fork PRs), reruns (attempt > 1: deleting would take earlier attempts with it),
+    and runs where a job already passed or failed (a cancelled check would then block the merge
+    and could not be deleted). Those finish on their own."""
     cancelled = []
     try:
-        runs = hosted_runs(slug, head)
+        runs = pr_hosted_runs(slug, head)
     except CIError as error:
         if not dry_run:
             raise
-        say(f"  would cancel any queued or running hosted run for {short(head)} (not looked up: {str(error)[-60:]})")
+        say(f"  would cancel PR #{number}'s queued or running hosted runs (not looked up: {str(error)[-60:]})")
         return cancelled
     for item in runs:
-        if item["status"] not in HOSTED_ACTIVE:
+        if item.get("status") not in HOSTED_ACTIVE:
+            continue
+        ident, attempt = item["id"], item.get("run_attempt") or 1
+        numbers = [pr.get("number") for pr in item.get("pull_requests") or []]
+        if item.get("event") != "pull_request":
+            say(f"  left hosted run {ident} alone: a {item.get('event')} run, not this PR's")
+            continue
+        if numbers != [number]:
+            why = "GitHub ties it to no PR (a fork PR?)" if not numbers else f"it belongs to PR {', '.join(f'#{n}' for n in numbers)}"
+            say(f"  left hosted run {ident} alone: {why}")
+            continue
+        if attempt != 1:
+            say(f"  left hosted run {ident} running: attempt {attempt}; cancelling a rerun would hide earlier results")
+            continue
+        real = real_results((api(f"repos/{slug}/actions/runs/{ident}/jobs?per_page=100") or {}).get("jobs", []))
+        if real:
+            say(f"  left hosted run {ident} running: {', '.join(real)} already reported, so a cancel would leave a blocking check")
             continue
         if dry_run:
-            say(f"  would cancel hosted run {item['databaseId']} ({item['status']}) {item['url']}")
+            say(f"  would cancel hosted run {ident} ({item['status']}) {item.get('html_url', '')}")
             continue
-        result = run(["gh", "run", "cancel", str(item["databaseId"]), "--repo", slug], check=False)
+        result = run(["gh", "run", "cancel", str(ident), "--repo", slug], check=False)
         if result.returncode:
-            say(f"  could not cancel hosted run {item['databaseId']}: {(result.stderr or result.stdout).strip()[-120:]}")
+            say(f"  could not cancel hosted run {ident}: {(result.stderr or result.stdout).strip()[-120:]}")
             continue
-        say(f"  cancelled hosted run {item['databaseId']} ({item['status']})")
-        cancelled.append((item["databaseId"], item.get("attempt") or 1))
+        say(f"  cancelled hosted run {ident} ({item['status']})")
+        cancelled.append((ident, attempt))
     return cancelled
 
 
@@ -355,19 +391,12 @@ def disposable_cancelled_run(run_, jobs, attempt):
 
     Only the first attempt (DELETE removes every attempt, and the jobs list shows only the
     latest), only when the run itself concluded cancelled, and only when no job passed or
-    failed, except the `Changed paths` helper, whose success says nothing about the change."""
+    failed (`real_results`)."""
     if attempt != 1 or run_.get("run_attempt") != 1:
         return False
     if run_.get("status") != "completed" or run_.get("conclusion") != "cancelled":
         return False
-    for job in jobs:
-        conclusion = job.get("conclusion")
-        if conclusion in (None, "cancelled", "skipped"):
-            continue
-        if job.get("name") == HELPER_NAME and conclusion == "success":
-            continue
-        return False
-    return True
+    return not real_results(jobs)
 
 
 def clear_cancelled_hosted(slug, cancelled, *, wait=60):
@@ -533,15 +562,18 @@ def command_local(args):
                     describe_status("pending", job_id=submitted[key] or "?", runner=None, tested=tested, base=base),
                     dry_run=args.dry_run)
 
-    # Decided before skipped jobs drop out: only a run that covers every job replaces hosted CI.
-    full_run = len(selected) == len(jobs)
-    cancelled = []
-    if full_run:
-        cancelled = cancel_hosted(slug, head, dry_run=args.dry_run)
-    else:
+    # Decided before skipped jobs drop out: only a run that covers every job of a PR replaces
+    # its hosted CI. The cancel waits until every local job has passed: until then the hosted
+    # run is a harmless fallback, and a timeout or failure leaves nothing cancelled behind.
+    replaces_hosted = len(selected) == len(jobs) and bool(args.pr)
+    if not args.pr:
+        say("  hosted runs left alone: --rev has no PR whose runs it could replace")
+    elif not replaces_hosted:
         say("  hosted runs left alone: only some jobs were selected")
     selected = [key for key in selected if key not in skipped]
     if args.dry_run:
+        if replaces_hosted:
+            cancel_hosted(slug, head, args.pr, dry_run=True)
         for key in selected:
             post_status(slug, head, names[key], "success",
                         describe_status("success", job_id="<id>", runner="<runner>", tested=tested, base=base, seconds=0),
@@ -557,12 +589,13 @@ def command_local(args):
         results[key] = summarize_job(ident, finished[ident], names[key])
         failed = failed or results[key][0] != "success"
     deleted = 0
-    if full_run and not failed and cancelled:
+    if replaces_hosted and not failed:
         # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
         try:
-            deleted = clear_cancelled_hosted(slug, cancelled)
+            cancelled = cancel_hosted(slug, head, args.pr, dry_run=False)
+            deleted = clear_cancelled_hosted(slug, cancelled) if cancelled else 0
         except CIError as error:
-            say(f"  could not clear cancelled hosted runs: {str(error)[-120:]}")
+            say(f"  could not replace the hosted runs: {str(error)[-120:]}")
     if deleted and not selected:
         for key in skipped:  # every job was skipped: re-post so a status event follows the deletion
             post_status(slug, head, names[key], "success",

@@ -27,16 +27,27 @@ submits one Xiabo recipe per job, so the three jobs spread across Mac runners, w
 the receipts, and posts a commit status on the **PR head SHA** per job. The context is the
 hosted job name, so required checks and the PR checks list see one name per job whichever
 source reported. The description names the runner, the Xiabo job and the merge and base
-SHAs. A full run also cancels queued or running hosted CI for that head so the PR keeps no
-stale pending check. Once every job of a full run passes, it deletes the hosted runs that
-it cancelled itself, once each has settled: GitHub's required checks count a cancelled check
-run as failing even beside a passing status of the same name, so auto-merge would never fire.
-It deletes a run only if it is the run's first attempt, the run concluded `cancelled`, and no
-job in it passed or failed (a passed `Changed paths` helper is the one exception). Anything
-else is kept: runs it did not cancel (manual dispatches, reruns, runs started later), reruns
-(deleting removes every attempt), and any run with a real result. A run with `--job` never
-cancels or deletes hosted runs. The final statuses are posted after the deletions, because
-auto-merge re-checks on a status event, not on a deletion. It exits non-zero if any job did not pass and prints the log tail of
+SHAs.
+
+A `--pr` run of every job replaces that PR's hosted CI, once every local job has passed.
+Until then the hosted run keeps going as a fallback, so a local failure or a Xiabo timeout
+leaves nothing cancelled. Then, right before the final statuses:
+
+- It cancels the PR's own queued or running hosted runs: `pull_request` runs that GitHub ties
+  to this PR number. It leaves alone, and reports, push and `workflow_dispatch` runs, runs tied
+  to another PR or to none (fork PRs), reruns (attempt 2 and later), and runs where a job has
+  already passed or failed. Cancelling those would leave a check that blocks the merge and
+  could not be deleted, so they finish on their own.
+- It deletes the runs it just cancelled, once each has settled. GitHub's required checks count
+  a cancelled check run as failing even beside a passing status of the same name, so
+  auto-merge would never fire. A run is deleted only if it is the first attempt, concluded
+  `cancelled`, and no job in it passed or failed (a passed `Changed paths` helper is the one
+  exception).
+- It posts the final statuses after the deletions, because auto-merge re-checks on a status
+  event, not on a deletion.
+
+A run of a strict subset of the jobs (`--job`) and any `--rev` run never cancel or delete
+hosted runs. It exits non-zero if any job did not pass and prints the log tail of
 each failure.
 
 Rerunning the same command while jobs are queued or running attaches to them (Xiabo reuses

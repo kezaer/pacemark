@@ -165,12 +165,13 @@ class HostedCleanup(unittest.TestCase):
         deleted, calls = self.clear({21: self.RUN, 22: self.RUN}, [(1, "HTTP 404: Not Found"), (1, "HTTP 403: Forbidden")])
         self.assertEqual((deleted, len(calls)), (0, 2))
 
-    def local(self, job, ui):
+    def local(self, job, ui, pr=7, wait=None):
         """command_local with Xiabo and GitHub stubbed; returns the order of hosted and status calls."""
         from unittest import mock
         import types
         events = []
-        args = types.SimpleNamespace(pr=7, rev=None, job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
+        args = types.SimpleNamespace(pr=pr, rev=None if pr else "abc", job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
+        wait = wait or (lambda ids, t: {i: {"state": "passed"} for i in ids})
         submitted = iter(range(100, 110))
         patches = [
             mock.patch.object(ci, "git", lambda *a, **k: "/r"),
@@ -180,7 +181,7 @@ class HostedCleanup(unittest.TestCase):
             mock.patch.object(ci, "ui_changed", lambda *a: ui),
             mock.patch.object(ci.shutil, "which", lambda *a: "/bin/xiabo"),
             mock.patch.object(ci, "run", lambda argv, **k: mock.Mock(stdout=json.dumps({"id": next(submitted)}))),
-            mock.patch.object(ci, "wait_for_jobs", lambda ids, t: {i: {"state": "passed"} for i in ids}),
+            mock.patch.object(ci, "wait_for_jobs", wait),
             mock.patch.object(ci, "summarize_job", lambda *a: ("success", "local", 1, None)),
             mock.patch.object(ci, "cancel_hosted", lambda *a, **k: events.append("cancel") or [(5, 1)]),
             mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
@@ -203,11 +204,53 @@ class HostedCleanup(unittest.TestCase):
         self.assertNotIn("clear", events)
         self.assertEqual(events, ["success:QA display and rendered layout"])
 
-    def test_a_full_run_posts_its_final_statuses_after_deleting(self):
+    def test_a_full_run_cancels_only_after_every_job_passed_then_posts(self):
         events = self.local(None, ui=True)
-        self.assertIn("cancel", events)
-        after = events[events.index("clear") + 1:]
-        self.assertEqual(after, ["success:swift build + swift test", "success:Mac app tests", "success:QA display and rendered layout"])
+        self.assertEqual(events[:3], ["pending:swift build + swift test", "pending:Mac app tests", "pending:QA display and rendered layout"])
+        self.assertEqual(events[3:], ["cancel", "clear", "success:swift build + swift test", "success:Mac app tests",
+                                      "success:QA display and rendered layout"])
+
+    def test_a_rev_run_never_cancels(self):
+        events = self.local(None, ui=True, pr=None)
+        self.assertNotIn("cancel", events)
+        self.assertNotIn("clear", events)
+
+    def test_a_timeout_cancels_nothing_and_the_retry_cleans_up(self):
+        def timeout(ids, t):
+            raise ci.CIError("Timed out waiting for Xiabo.")
+        with self.assertRaises(ci.CIError):
+            self.local(None, ui=True, wait=timeout)
+        events = self.local(None, ui=True)
+        self.assertEqual(events[events.index("cancel"):events.index("cancel") + 2], ["cancel", "clear"])
+
+    def test_cancel_takes_only_this_prs_first_attempts_without_results(self):
+        from unittest import mock
+        runs = [
+            {"id": 1, "status": "in_progress", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 7}]},
+            {"id": 2, "status": "queued", "event": "workflow_dispatch", "run_attempt": 1, "pull_requests": []},
+            {"id": 3, "status": "queued", "event": "push", "run_attempt": 1, "pull_requests": [{"number": 7}]},
+            {"id": 4, "status": "queued", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 8}]},
+            {"id": 5, "status": "queued", "event": "pull_request", "run_attempt": 1, "pull_requests": []},
+            {"id": 6, "status": "in_progress", "event": "pull_request", "run_attempt": 2, "pull_requests": [{"number": 7}]},
+            {"id": 7, "status": "in_progress", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 7}]},
+            {"id": 8, "status": "completed", "event": "pull_request", "run_attempt": 1, "pull_requests": [{"number": 7}]},
+        ]
+        jobs = {1: [{"name": "Changed paths", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": None}],
+                7: [{"name": "swift build + swift test", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": None}]}
+        cancels = []
+
+        def api(path, *extra):
+            if "/jobs" in path:
+                return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            return {"workflow_runs": runs}
+
+        def run(argv, **kwargs):
+            cancels.append(argv[3])
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(ci, "api", api), mock.patch.object(ci, "run", run), mock.patch.object(ci, "say", lambda *_: None):
+            self.assertEqual(ci.cancel_hosted("o/r", "h" * 40, 7, dry_run=False), [(1, 1)])
+        self.assertEqual(cancels, ["1"])
 
 
 class Arguments(unittest.TestCase):
