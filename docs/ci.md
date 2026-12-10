@@ -68,8 +68,8 @@ squashes the result into one commit whose only parent is the base tip, kept at
 the first parent, so a chain of merge commits would hide every PR but the last from it and
 could skip screen QA wrongly. Each selected job runs once on that commit.
 
-- **All jobs pass:** each PR head gets the same statuses as a `--pr` run, after its hosted runs
-  are cancelled (full runs only) and cancelled hosted runs are deleted. The description ends with
+- **All jobs pass:** each PR head gets the same statuses as a `--pr` run. On a full run its
+  hosted runs are cancelled first and the ones cancelled are deleted, by the same rule as `--pr`. The description ends with
   `batch #A #B #C`. Each PR was tested together with the others, which matches main once they
   all merge.
 - **A job fails:** nothing is posted on the PR heads, because the run cannot tell which PR broke

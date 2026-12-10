@@ -848,13 +848,14 @@ def command_local_batch(args):
                 + " / --prs " + " ".join(map(str, numbers[half:])) + ") or each PR with --pr N.")
         return 1
 
+    full_run = len(selected) == len(jobs)  # skipped jobs still count: they are reported too
     for number, head in heads:
-        if len(selected) == len(jobs):
-            cancel_hosted(slug, head, dry_run=args.dry_run)
-        if not args.dry_run:
+        # Only a full run replaces hosted CI; it then deletes only the runs it cancelled itself.
+        cancelled = cancel_hosted(slug, head, dry_run=args.dry_run) if full_run else []
+        if cancelled and not args.dry_run:
             # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
             try:
-                clear_cancelled_hosted(slug, head, set(names.values()))
+                clear_cancelled_hosted(slug, cancelled)
             except CIError as error:
                 say(f"  could not clear cancelled hosted runs on #{number}: {str(error)[-120:]}")
         for key in skipped:
