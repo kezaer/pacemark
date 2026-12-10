@@ -6,7 +6,6 @@ import AppKit
 import PacemarkCore
 
 extension AccountsSettingsTile {
-    private static let nameEditorRadius: CGFloat = 4
 
     func accountRow(
         _ row: DisplayAccount,
@@ -217,7 +216,7 @@ extension AccountsSettingsTile {
         let isFocused = focusedLabel == account.key
         let isHighlighted = isFocused || hoveredLabel == account.key
         let title = label.wrappedValue.isEmpty ? "Account name" : label.wrappedValue
-        let tooltip = "\(title)\nClick to rename this account"
+        let tooltip = AccountNameEditorChrome.tooltip(title)
         // Reserve the wrapped display height while keeping a single-line editor and Return to save.
         return AccountsRowName(title, tooltip: tooltip, isPlaceholder: label.wrappedValue.isEmpty)
             .contentShape(Rectangle())
@@ -236,8 +235,8 @@ extension AccountsSettingsTile {
                     .help(tooltip)
                     .accessibilityLabel("Account name for \(name)")
             }
-            .background(Color.primary.opacity(isHighlighted ? 0.06 : 0),
-                        in: RoundedRectangle(cornerRadius: Self.nameEditorRadius))
+            .background(Color.primary.opacity(isHighlighted ? AccountNameEditorChrome.highlight : 0),
+                        in: RoundedRectangle(cornerRadius: AccountNameEditorChrome.radius))
             .onHover { hovering in
                 hoveredLabel = hovering ? account.key : (hoveredLabel == account.key ? nil : hoveredLabel)
             }

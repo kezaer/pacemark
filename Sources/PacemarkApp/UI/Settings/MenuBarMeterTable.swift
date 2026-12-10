@@ -261,18 +261,20 @@ struct MenuBarMeterTable: View {
         let visibleName = MenuBarMeterColumns.visibleAccountName(meter.name, width: width)
         return HStack(spacing: LedgerMetrics.nameGap) {
             ProviderLogoView(providerID: meter.key.providerID, size: PDS.Metrics.providerMark, glyph: brand.glyph)
-            ViewThatFits(in: .horizontal) {
-                if visibleName == meter.name,
-                   let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
-                                                                provider: meter.key.providerID) {
-                    HStack(spacing: LedgerMetrics.nameGap) {
-                        accountName(visibleName, full: meter.name)
-                        LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
-                    }.fixedSize()
+            // Rename in place, like Settings › Accounts.
+            InlineAccountNameField(store: store, row: meter.row.account, name: meter.name, width: nameWidth) {
+                ViewThatFits(in: .horizontal) {
+                    if visibleName == meter.name,
+                       let plan = PlanLabelPresentation.displayName(store.appDisplaySnapshot(for: meter.key).planLabel,
+                                                                    provider: meter.key.providerID) {
+                        HStack(spacing: LedgerMetrics.nameGap) {
+                            accountName(visibleName, full: meter.name)
+                            LedgerChip(text: plan).pdsColumnGuide("pds.table.chip")
+                        }.fixedSize()
+                    }
+                    accountName(visibleName, full: meter.name)
                 }
-                accountName(visibleName, full: meter.name)
             }
-            .frame(width: nameWidth, alignment: .leading)
         }
         .help("\(brand.name) · \(meter.name)")
     }
