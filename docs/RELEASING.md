@@ -1,53 +1,41 @@
 # Release Pacemark for macOS
 
-Finder, Sparkle and Homebrew use the same stapled Apple-silicon DMG. A successful Gatekeeper assessment permits installation without a security override. macOS can still ask for ordinary first-open confirmation.
+`Scripts/release-cut.sh X.Y.Z` releases the green tip of `origin/main` and installs Pacemark into `/Applications`. Run it on the signing Mac, signed in to an unlocked console session. Use `--notes FILE` for custom Markdown, or omit it to use merged PR titles since the current appcast tag. The release body uses Markdown and the appcast embeds the notes as HTML with headings, paragraphs and bullets. `--no-install` leaves the installed app alone.
 
-## Configure distribution once
+## One-time setup
 
-1. Rename the public fork to `kezaer/pacemark`. Keep the GPL license, the NOTICE and the complete source available. Main starts from one squashed commit; the earlier history is in the upstream project. Enable Actions. In Settings → Pages choose **GitHub Actions**. Reserve the Pages site for the appcast.
-2. Protect the default branch and release tags. Restrict the `release` and `github-pages` environments to approved release refs. Allow trusted default-branch dispatches for promotion. Configure required reviewers. Supply an ephemeral Apple-silicon runner with Xcode 27, Homebrew and jq through the repository variable `RELEASE_MACOS_RUNNER`. The default label is `xcode-27`. Promotion and the tap job only verify signed artifacts, so they run on GitHub's standard `macos-latest` runner.
-3. For local packaging, install the Developer ID Application identity for team `46DQYGR8QP`. Confirm its private key is available with `security find-identity -v -p codesigning`. Validate the saved notary profile with `xcrun notarytool history --keychain-profile pacemark-notary`. Check the Sparkle public key with `generate_keys --account pacemark -p` in the pinned tool directory under `.xcode-derived/SourcePackages/artifacts/sparkle/Sparkle/bin`. It must match the public key in project.yml. Preserve the existing signing key.
-4. For hosted packaging, provision the protected release environment from the operator's secure backups. Set secrets `DEVELOPER_ID_P12_B64`, `DEVELOPER_ID_P12_PASSWORD`, `ASC_P8_B64` and `SPARKLE_PRIVATE_KEY`. Set environment variables `ASC_KEY_ID` and `ASC_ISSUER_ID`. The package job imports the identity into a temporary keychain on that runner.
-5. Initialize the public `kezaer/homebrew-tap` repository with a default branch. Add a write-enabled deploy key to that repository and store its private key as the `homebrew-tap` environment secret `TAP_DEPLOY_KEY`. The tap job pushes the cask with it. Users trust the tap once with `brew trust kezaer/tap`, then install with `brew install --cask kezaer/tap/pacemark`. If the tap job fails, update the cask locally with `Scripts/bump-homebrew-tap.sh <tag> "$(brew --repository kezaer/tap)"` from a checkout at the tag.
+- Select Xcode 27 and install XcodeGen, jq, gh and OpenSSL 3. Sign in with a GitHub account that can push release tags, create releases, dispatch Actions and push to `kezaer/homebrew-tap`.
+- Install the Developer ID Application identity for team `46DQYGR8QP`, the `pacemark-notary` notarytool Keychain profile and the existing Sparkle signing key under account `pacemark`. The preflight signs a temporary executable, checks the notary profile and compares the Sparkle public key with the one used by the app.
+- Install Enclosure Bar with Accessibility access. The smoke requires `click_item` by bundle ID and session-ID cleanup, in addition to `wait_for_item`. The console user needs write access to `/Applications` for the temporary demo.
+- In Settings → Pages choose **GitHub Actions**. Allow trusted default-branch dispatches to deploy to the `github-pages` environment without a manual approval. Protect the default branch and the release tags. Keep the tag's complete source and licensing material public.
 
-## Cut a release with one command
+## What the command does
 
-`Scripts/release-cut.sh X.Y.Z --notes notes.md` runs the whole local-signing path below, starting from a clean checkout of main:
-1. It opens the version bump PR (the next build number, `xcodegen`, the notes) and sets it to auto-merge. Main requires the three CI checks, so the PR merges only once they pass. `--ci local` runs them through Xiabo; the default is GitHub.
-2. It runs the live smoke on the merge commit, then tags it.
-3. It signs, notarizes and publishes on this Mac.
-4. It dispatches promotion. If no macOS runner takes promotion within 15 minutes, it verifies locally, promotes on Linux and bumps the tap here.
-5. It waits until the feed offers the new build, then installs the notarized DMG into `/Applications`. `--no-install` skips this.
+1. It fetches main and checks the exact commit's required GitHub commit statuses. It checks the tag, tools and signing access, reads the highest live Sparkle build and saves the next build number and notes locally.
+2. It pushes an annotated tag on the tested commit. Xcode receives the release version and build as overrides.
+3. Packaging and the main-display smoke start together. The smoke uses an isolated copy of the unsigned release product as soon as Xcode finishes. In parallel, the packager signs the app and DMG, submits both to Apple, staples them and signs the Sparkle update.
+4. Once both stages pass, the publisher uploads the DMG, its SHA-256 and appcast to a draft, verifies the uploaded bytes and publishes. The smoke report must match the version, build, commit and current macOS build and be at most 24 hours old.
+5. The Mac downloads and verifies the public release assets, including signatures, notarization, bundle metadata and the feed's build number. The Linux workflow independently validates the public checksum, Sparkle signature and feed order before deploying to Pages. The tap update runs locally in a dedicated checkout and rebases and retries if a concurrent push lands.
+6. After the appcast serves the new assets and the cask is pushed, the installer quits the existing Pacemark, swaps in the verified app, checks its installed version and notarization, then launches it.
 
-Each stage checks whether it already happened, so rerun the same command after a failure.
+The command prints stage durations and the log path. Keep the invocation worktree when resuming. Its `.build/release-cut/<tag>/plan` pins the commit, build and notes, and `.build/release-cut/source` keeps a warm build checkout. Rerun the same command after a failure. A passing smoke is reused while fresh. Notarization submission IDs and results stay under `.xcode-derived/release/` in the build checkout. The highest live build must advance, so resume a pending release before cutting a later one. If the saved plan is stale before either tag exists, discard it and start again from green main. Once the release is published, recover by finishing its promotion or by releasing a corrected higher build.
 
-## Cut a release
+A signed public DMG, Pages feed and Homebrew cask can advance independently when a downstream step fails. The command returns failure until the requested stages all complete.
 
-1. Confirm the highest previously distributed Pacemark build. Start at build 2 only if build 1 is the highest. Increment the build for every update. Check that the intended tag is unused, including inherited tags.
-2. Merge the version bump, release notes and build inputs into the default branch. Put the notes in `docs/release-notes/<tag>.md` so the publisher includes them on the release page. Require green Mac CI. The release page links to the corresponding source. Keep the source and build scripts at that exact tag. Sparkle's source and distribution licenses are available at its [2.9.4 release](https://github.com/sparkle-project/Sparkle/releases/tag/2.9.4).
-3. Run the three verification tiers below at the clean release commit. Tag that commit with `git tag -a v1.0.0 -m 'Pacemark 1.0.0'` and push the tag to the fork.
-4. Choose local or hosted packaging. For a local release, use a clean checkout at the tag with XcodeGen, jq, gh and OpenSSL 3 or newer. Export `OPENSSL="$(brew --prefix openssl@3)/bin/openssl"` if the system binary is LibreSSL. Run `Scripts/release.sh package v1.0.0`, then `Scripts/release.sh publish v1.0.0` from the same checkout. Keep the three files under `dist/v1.0.0/` together. Dispatch promotion with `gh workflow run release.yml -f promote_tag=v1.0.0`. For Actions packaging and publication, submit the verified report as described below.
-5. On interruption, rerun the failed job or the same local command. The package work directory under `.xcode-derived/release/<tag>/<commit>/` retains notarization IDs and results. Keep the original signed artifacts when resuming a partial draft upload. A published release is immutable. To retry promotion or the tap, dispatch the published tag again. If no macOS runner picks up promotion, run `Scripts/release.sh promote <tag>` on a Mac, then dispatch with `-f promote_tag=<tag> -f verified_locally=true`. That promotes on Linux and skips the tap job, so update the cask locally as described in setup step 5. To roll back app behavior, publish a corrected release with a higher build.
-6. Download the published DMG on a clean Apple-silicon Mac. Open it with quarantine intact, drag Pacemark to Applications and launch. Repeat offline with a fresh download. Check provider sign-in and reads with hardened runtime. Rehearse both manual updating and automatic installation on quit between two signed builds on a separate test feed. Before raising the minimum macOS version, extend the appcast generator to retain the last compatible build.
+## Rehearse without publishing
 
-To verify a clean local commit before tagging, run `Scripts/release.sh package v1.0.0 --candidate`. It signs, notarizes, staples and assesses the app and DMG and verifies the Sparkle feed. Find the artifacts under `dist/candidates/v1.0.0/<commit>/`. Package the published tag separately after the release merge.
+From a clean checkout, choose an unused numeric version and run:
 
-For a pre-integration rehearsal, run `Scripts/release.sh package v0.0.0-test --local-test`. For a signing-only rehearsal use `Scripts/release.sh package v1.0.0-rc1 --local-test`. It returns after verifying the signed app. The staged copy omits the old widget and signs the host without app-group or iCloud entitlements. The v0.0.0-test rehearsal submits the app and disk image to Apple. Both publishing subcommands require a numeric production tag.
+```sh
+Scripts/release-cut.sh 99.0.0 --candidate
+```
 
+The candidate uses the checkout's commit. It signs, notarizes, staples and verifies its DMG while running the smoke. It uses real Apple notarization and writes only local artifacts. It creates no tag, release, appcast deployment, cask update or installation. To rehearse packaging by itself, run `Scripts/release.sh package v99.0.0 --candidate`. Candidate artifacts are under `dist/candidates/<tag>/<commit>/`.
 
 ## Verification tiers
 
-1. **Fixture tests.** Run the build, copy, design and Swift tests in [AGENTS.md](../AGENTS.md). Run `Scripts/build-app.sh --deps-only` and `Scripts/test-mac-app.sh` for the hosted suite. Run `Scripts/qa/check-codex-contract.sh` when changing the Codex app-server contract. It generates schema with a fresh empty CODEX_HOME and compares it to requests emitted to a local fixture peer and outcomes decoded by Pacemark.
-2. **Virtual-display QA.** Run the relevant [UI pass](dev/LOCAL-MODELS.md) in both appearances. The native status item and active Space belong to tier 3. Use the `--real-shape` pass for the Codex popover and Accounts settings.
-3. **Live smoke.** Required for every release commit and changes to menu-bar, callout, status-item or account-discovery behavior. From a clean checkout, run `Scripts/qa/live-smoke.sh` in an unlocked macOS console session with Screen Recording access for the invoking host, ImageMagick and a writable `/Applications`. Keep the main screen awake and leave focus and the pointer alone during the run. Settings briefly takes focus as part of the check. The script stages and removes its dedicated demo bundle. It writes `.build/live-smoke/<sha>/report.json` and keeps the matching strip captures and filtered logs in the adjacent run directory. The screen captures can include the desktop beneath the strip. Review them before sharing.
+1. **Fixture tests.** Use [Xiabo](ci.md) for the build, fixture and hosted app checks in [AGENTS.md](../AGENTS.md).
+2. **Virtual-display QA.** Run the relevant [UI pass](dev/LOCAL-MODELS.md) in both appearances. Use `--real-shape` for Codex popover and Accounts coverage. Use the callout demo when reviewing callout presentation.
+3. **Live smoke.** Run `Scripts/qa/live-smoke.sh` from a clean checkout for menu-bar and popover changes. It verifies that the demo launches, Enclosure Bar locates the live status item, and two clicks open and close the native popover. It writes `.build/live-smoke/<sha>/report.json` and removes the temporary demo. The release cutoff uses the same checks against its versioned build.
 
-For hosted packaging, pass the local report from the release commit to the protected default-branch workflow. Tag pushes alone do not publish.
-
-```sh
-tag=v1.0.0
-sha=$(git rev-parse "refs/tags/$tag^{commit}")
-jq -c --arg tag "$tag" '{release_tag: $tag, live_smoke_report: tojson}' \
-  ".build/live-smoke/$sha/report.json" | gh workflow run release.yml --ref main --json
-```
-
-The publisher requires a report from the last 24 hours with the release SHA, app build and approved macOS build. Local publishing compares against the current Mac. For hosted publishing set the repository variable `LIVE_SMOKE_MACOS_BUILD` to the approved smoke Mac's `sw_vers -buildVersion` value. The hosted workflow validates with its own copy of the gate before packaging and again before publishing. For an emergency override, set `PACEMARK_LIVE_SMOKE_OVERRIDE_REASON` locally or supply `live_smoke_override_reason` with `release_tag` in the hosted dispatch. Give a one-line reason. The publisher logs the reason with the tag, SHA and UTC timestamp. The local copy is under `.xcode-derived/release/<tag>/<sha>/live-smoke-override.log`. Actions records the reason in both job logs and summaries.
+The smoke leaves the app's account, reset and callout examples to fixture tests and the targeted UI passes. It does not run the alert playback, open Settings or grade screenshots.

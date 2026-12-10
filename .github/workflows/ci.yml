@@ -130,6 +130,7 @@ jobs:
       - run: Scripts/qa/test-ui-pass.sh
       - run: Scripts/check-test-preferences.sh swift test --package-path Tools/PacemarkQA
       - run: Scripts/check-test-preferences.sh python3 -B Scripts/qa/test-live-smoke.py
+      - run: Scripts/check-test-preferences.sh python3 -B Scripts/test-release-metadata.py
       - run: Scripts/check-layout-literals.sh --self-test
       - run: Scripts/check-layout-literals.sh --report
       - run: |

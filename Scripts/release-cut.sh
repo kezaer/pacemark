@@ -1,209 +1,376 @@
 #!/usr/bin/env bash
-# Cut a Pacemark release end to end: version bump PR → green CI → auto-merge → live smoke
-# on the merge commit → tag → sign, notarize and publish → promote, Pages and Homebrew on
-# GitHub → verify the live feed → install the notarized DMG into /Applications.
-#
-#   Scripts/release-cut.sh 1.5.13 --notes path/to/notes.md [--ci gh|local] [--no-install]
-#
-# Each stage checks whether it already happened (PR merged, tag pushed, release published,
-# feed promoted), so rerunning after a failure resumes where it stopped.
-#
-# Signing stays on this Mac: GitHub has no Developer ID, notary or Sparkle secrets, so the
-# release workflow only promotes, deploys and updates the tap. See docs/RELEASING.md.
-set -euo pipefail
+set -Eeuo pipefail
+caller=$PWD
 cd "$(dirname "$0")/.."
 root=$PWD
-repo=kezaer/pacemark
-feed=https://kezaer.github.io/pacemark/appcast.xml
-die() { echo "release-cut: $*" >&2; exit 1; }
-say() { printf '\n== %s\n' "$*"; }
+source Scripts/release-common.sh
 
-version= notes= ci=gh install=true
+version= notes= candidate=false install=true
 while (($#)); do
-  case $1 in
-    --notes) notes=${2:?}; shift 2 ;;
-    --ci) ci=${2:?}; shift 2 ;;
+  case "$1" in
+    --notes)
+      [[ $# -ge 2 ]] || die "--notes needs a readable file"
+      case "$2" in /*) notes=$2 ;; *) notes=$caller/$2 ;; esac
+      [[ -f $notes && -r $notes ]] || die "--notes needs a readable file"
+      shift 2 ;;
+    --candidate) candidate=true; shift ;;
     --no-install) install=false; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
-    *) [[ -z $version ]] || die "unexpected argument: $1"; version=$1; shift ;;
+    -h|--help) echo 'Usage: Scripts/release-cut.sh X.Y.Z [--notes FILE] [--candidate] [--no-install]'; exit 0 ;;
+    -*) die "Unknown option $1" ;;
+    *) [[ -z $version ]] || die "Unexpected argument $1"; version=$1; shift ;;
   esac
 done
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: release-cut.sh X.Y.Z --notes FILE [--ci gh|local] [--no-install]"
-[[ $ci == gh || $ci == local ]] || die "--ci is gh or local"
+[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die "Expected X.Y.Z (see --help)"
 tag=v$version
-branch=release-$version
-work=$root/.build/release-cut/$tag
+require_tools python3 git gh jq curl caffeinate
+require_origin
+
+# One cut per clone, including linked worktrees. A crashed process releases the advisory lock.
+if [[ ${PACEMARK_CUT_LOCKED:-} != "$root" || ! -e /dev/fd/8 ]]; then
+  exec python3 - "$root/Scripts/release-cut.sh" "$version" "$notes" "$candidate" "$install" <<'PY'
+import fcntl, os, subprocess, sys
+script, version, notes, candidate, install = sys.argv[1:]
+git_dir = subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip()
+fd = os.open(os.path.join(git_dir, "pacemark-release.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit("Another Pacemark release cut is running")
+if fd != 8:
+    os.dup2(fd, 8, inheritable=True)
+    os.close(fd)
+else:
+    os.set_inheritable(fd, True)
+args = [script, version]
+if notes:
+    args += ["--notes", notes]
+if candidate == "true":
+    args += ["--candidate"]
+if install == "false":
+    args += ["--no-install"]
+os.environ["PACEMARK_CUT_LOCKED"] = os.path.dirname(os.path.dirname(script))
+os.execv(script, args)
+PY
+fi
+
+work="$root/.build/release-cut/$tag"
+checkout="$root/.build/release-cut/source"
+source_sha=$(git rev-parse HEAD)
+if $candidate; then
+  work="$work/candidates/$source_sha"
+  checkout=$root
+fi
 mkdir -p "$work"
-for tool in gh jq git xcodegen; do command -v "$tool" >/dev/null || die "$tool is not installed"; done
-gh auth status >/dev/null 2>&1 || die "gh is not signed in"
+run=$(mktemp -d "$work/run.XXXXXX")
+exec > >(tee -a "$run/release.log" 8<&-) 2>&1
+start=$SECONDS
+workers=""
+set -m
+caffeinate -dimsu -w $$ 8<&- &
+caffeinate_pid=$!
 
-# GitHub's API drops connections now and then; retry read-only calls.
-retry() { local n; for n in 1 2 3 4 5; do "$@" && return 0; sleep $((n * 10)); done; return 1; }
-
-# The live smoke and screen QA need an unlocked screen; keep the display awake meanwhile.
-caffeinate -dimsu -w $$ &
-
-git fetch --quiet origin main --tags
-
-# 1. Version bump and notes, through a PR that merges itself once CI passes.
-pr=$(retry gh pr list --repo $repo --head "$branch" --state all --json number,state \
-  --jq 'map(select(.state != "CLOSED")) | .[0].number // empty')
-if [[ -z $pr ]]; then
-  say "Bump to $version"
-  [[ -n $notes && -f $notes ]] || die "--notes must name the release notes file"
-  git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null && die "$tag already exists"
-  bump=$work/bump
-  rm -rf "$bump"; git worktree prune
-  git worktree add --quiet -B "$branch" "$bump" origin/main
-  current=$(sed -n 's/^ *CURRENT_PROJECT_VERSION: \([0-9][0-9]*\)$/\1/p' "$bump/project.yml")
-  [[ $current =~ ^[0-9]+$ ]] || die "couldn't read CURRENT_PROJECT_VERSION from project.yml"
-  build=$((current + 1))
-  sed -i '' -E "s/^( *MARKETING_VERSION: )\"[0-9.]+\"$/\1\"$version\"/; s/^( *CURRENT_PROJECT_VERSION: )[0-9]+$/\1$build/" "$bump/project.yml"
-  (cd "$bump" && xcodegen generate --quiet)
-  cp "$notes" "$bump/docs/release-notes/$tag.md"
-  grep -q "MARKETING_VERSION = $version;" "$bump/Pacemark.xcodeproj/project.pbxproj" || die "xcodegen didn't apply $version"
-  git -C "$bump" add -A
-  git -C "$bump" commit --quiet -m "Pacemark $version"
-  git -C "$bump" push --quiet -u origin "$branch"
-  pr=$(cd "$bump" && gh pr create --repo $repo --base main --head "$branch" --title "Pacemark $version" \
-    --body "Version $version (build $build) and its release notes. Opened by Scripts/release-cut.sh." \
-    | sed -n 's#.*/pull/\([0-9][0-9]*\).*#\1#p')
-  [[ -n $pr ]] || die "couldn't open the release PR"
-  git worktree remove --force "$bump"
-fi
-echo "Release PR #$pr"
-
-state=$(retry gh pr view "$pr" --repo $repo --json state --jq .state)
-if [[ $state == OPEN ]]; then
-  retry gh pr merge "$pr" --repo $repo --auto --merge >/dev/null
-  if [[ $ci == local ]]; then
-    say "CI through Xiabo"
-    Scripts/ci.sh local --pr "$pr" --timeout 7000
+finish() {
+  local result=$? duration stage seconds status
+  trap - EXIT
+  trap '' HUP INT TERM
+  if [[ -n $workers ]]; then
+    for pid in $workers; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+    local deadline=$((SECONDS + 5))
+    for pid in $workers; do
+      while kill -0 "$pid" 2>/dev/null && (( SECONDS < deadline )); do sleep 0.2; done
+      kill -KILL -- "-$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    done
   fi
-  say "Waiting for CI and auto-merge of #$pr"
-  # `ci.sh status` reads the latest report per job from either source, so a hosted run
-  # cancelled for a local one (or for want of a runner) doesn't count as a failure.
-  deadline=$((SECONDS + 3 * 3600)) ready_since=
-  while :; do
-    state=$(retry gh pr view "$pr" --repo $repo --json state --jq .state)
-    [[ $state == MERGED ]] && break
-    [[ $state == CLOSED ]] && die "#$pr was closed"
-    status=$(Scripts/ci.sh status --pr "$pr" 2>/dev/null || true)
-    if grep -Eq '^  [^:]+: (failure|error) ' <<<"$status"; then
-      grep -E '^  [^:]+: (failure|error) ' <<<"$status" >&2
-      die "CI failed on #$pr — fix it, or rerun the jobs (Scripts/ci.sh local --pr $pr), then rerun this"
+  kill "$caffeinate_pid" 2>/dev/null || true
+  duration=$((SECONDS - start))
+  printf '\n%-18s %8s %s\n' Stage Elapsed Result
+  for stage in preflight tag package smoke publish verify feed tap install; do
+    if [[ -f $run/$stage.result ]]; then
+      read -r seconds status < "$run/$stage.result"
+      if [[ $status == 0 ]]; then status=passed; else status="failed ($status)"; fi
+      printf '%-18s %7ss %s\n' "$stage" "$seconds" "$status"
     fi
-    if grep -q 'Ready to merge on CI: yes' <<<"$status"; then
-      ready_since=${ready_since:-$SECONDS}
-      ((SECONDS - ready_since < 900)) || die "#$pr is green but auto-merge hasn't merged it in 15 minutes"
-    fi
-    ((SECONDS < deadline)) || die "#$pr hasn't merged after 3 hours"
-    sleep 60
   done
-fi
-sha=$(retry gh pr view "$pr" --repo $repo --json mergeCommit --jq .mergeCommit.oid)
-[[ $sha =~ ^[0-9a-f]{40}$ ]] || die "couldn't read the merge commit of #$pr"
-echo "Release commit $sha"
+  printf '%-18s %7ss\nLog %s\n' Total "$duration" "$run/release.log"
+  if (( duration > 600 )); then echo "Warning: release exceeded 10 minutes"; fi
+  if (( result != 0 )); then echo "Release stopped (exit $result). Rerun the same command to resume."; fi
+  exit "$result"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# 2. A clean checkout of the release commit for the live smoke and packaging.
-git fetch --quiet origin main --tags
-checkout=$work/checkout
-if [[ ! -d $checkout ]]; then
-  git worktree prune
-  git worktree add --quiet --detach "$checkout" "$sha"
-fi
-[[ $(git -C "$checkout" rev-parse HEAD) == "$sha" ]] || die "$checkout isn't at $sha"
-report=$checkout/.build/live-smoke/$sha/report.json
+start_stage() {
+  local label=$1
+  shift
+  (
+    trap - EXIT
+    began=$SECONDS
+    trap 'status=$?; printf "%s %s\n" "$((SECONDS - began))" "$status" > "$run/$label.result"; if ((status)); then echo "$label failed (exit $status)"; fi' EXIT
+    trap 'exit 143' TERM
+    echo "== $label"
+    "$@"
+  ) &
+  stage_pid=$!
+  workers="$workers $stage_pid"
+}
 
-if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-  if [[ ! -f $report ]]; then
-    say "Live smoke on $sha (keep the screen awake and leave the pointer alone)"
-    (cd "$checkout" && Scripts/qa/live-smoke.sh)
+await_stage() {
+  local label=$1 pid=$2 timeout=$3 began=$SECONDS next=$((SECONDS + 15)) result=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if (( SECONDS >= next )); then
+      echo "$label still running ($((SECONDS - began))s)"
+      next=$((SECONDS + 15))
+    fi
+    if (( SECONDS - began >= timeout )); then
+      echo "$label timed out after ${timeout}s"
+      return 124
+    fi
+    sleep 1
+  done
+  wait "$pid" || result=$?
+  workers=${workers/ $pid/}
+  return "$result"
+}
+
+in_checkout() { (cd "$checkout" && "$@"); }
+
+new_notes() {
+  if [[ -n $notes ]]; then cp "$notes" "$1"; return; fi
+  local range=$sha previous
+  if [[ -f $run/live.xml ]]; then
+    previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
+    git fetch --quiet --no-tags origin "refs/tags/$previous:refs/tags/$previous"
+    git merge-base --is-ancestor "refs/tags/$previous^{commit}" "$sha" \
+      || die "$previous is outside the release history"
+    range="$previous..$sha"
   fi
-  [[ -f $report ]] || die "live smoke wrote no report"
-  say "Tag $tag"
-  git -C "$checkout" tag -a "$tag" -m "Pacemark $version" "$sha"
-  git -C "$checkout" push --quiet origin "refs/tags/$tag"
-fi
-git -C "$checkout" fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || true
-[[ $(git -C "$checkout" rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] || die "$tag doesn't point at $sha"
-git -C "$checkout" checkout --quiet --detach "refs/tags/$tag"
+  git log --first-parent --format='%s%x1f%b%x1e' "$range" | python3 -c '
+import re, sys
+lines = []
+for record in sys.stdin.read().split("\x1e"):
+    subject, _, body = record.strip().partition("\x1f")
+    merge = re.match(r"Merge pull request #(\d+) from ", subject)
+    if merge and body.strip():
+        lines.append(f"- {body.strip().splitlines()[0]} (#{merge[1]})")
+    elif re.search(r" \(#\d+\)$", subject):
+        lines.append(f"- {subject}")
+print("\n".join(lines) or "- No merged pull requests since the previous release.")
+' > "$1"
+}
 
-# 3. Sign, notarize and publish on this Mac.
-published=$(retry gh release view "$tag" --repo $repo --json isDraft --jq '.isDraft | not' 2>/dev/null || echo false)
-if [[ $published != true ]]; then
-  say "Package, notarize and publish $tag"
-  if [[ -z ${OPENSSL:-} ]] && command -v brew >/dev/null; then
-    export OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+preflight() {
+  local sha build remote local_tag response bar pending previous published
+  gh auth status >/dev/null 2>&1 || die "Sign in to GitHub with gh auth login"
+  remote=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+  local_tag=$(git show-ref --verify --hash "refs/tags/$tag" 2>/dev/null || true)
+  if $candidate || [[ ! -d $work/plan ]]; then
+    [[ -z $remote && -z $local_tag ]] || die "Tag $tag already exists"
   fi
-  (cd "$checkout" && Scripts/release.sh package "$tag" && Scripts/release.sh publish "$tag")
-fi
+  published=false
+  if ! $candidate && [[ -n $remote ]] && release_public; then published=true; fi
+  if $candidate; then
+    sha=$source_sha
+    [[ -z $(git status --porcelain) ]] || die "Use a clean checkout for the candidate"
+  else
+    git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+    if [[ -d $work/plan ]]; then
+      sha=$(cat "$work/plan/sha")
+      git merge-base --is-ancestor "$sha" origin/main || die "Saved release commit is outside main"
+    else
+      sha=$(git rev-parse origin/main)
+    fi
+    response=$(gh api "repos/$repo/commits/$sha/status")
+    pending=$(jq -r '
+      ["swift build + swift test", "Mac app tests", "QA display and rendered layout"][] as $name
+      | ([.statuses[] | select(.context == $name)][0].state // "missing") as $state
+      | select($state != "success") | "\($name): \($state)"
+    ' <<<"$response")
+    [[ -z $pending ]] || die "Required checks for $sha are not green: $pending"
+    if [[ -n $remote ]]; then
+      [[ $(awk '/\^\{\}$/ {print $1}' <<<"$remote") == "$sha" ]] || die "Remote $tag differs from the saved release commit"
+    fi
+    if [[ -n $local_tag ]]; then
+      [[ $(git cat-file -t "$local_tag") == tag && $(git rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] \
+        || die "Local $tag differs from the saved annotated tag"
+    fi
+    gh api repos/kezaer/homebrew-tap --jq '.permissions.push' | grep -Fx true >/dev/null \
+      || die "GitHub account cannot push to the Homebrew tap"
+    if $install || ! $published; then
+      [[ -w /Applications ]] || die "The release requires writable /Applications"
+    fi
+    if [[ ! -d $checkout ]]; then
+      git worktree add --quiet --detach "$checkout" "$sha"
+    else
+      [[ -z $(git -C "$checkout" status --porcelain) ]] || die "Release checkout has local edits: $checkout"
+      git -C "$checkout" switch --quiet --detach "$sha"
+    fi
+    [[ -f $checkout/Scripts/release-metadata.py ]] || die "Green main predates build-time release versioning"
+  fi
+  if [[ ! -d $work/plan ]]; then
+    read_feed "$run/live.xml"
+    build=$(next_build "$run/live.xml")
+    if ! $candidate && [[ -f $run/live.xml ]]; then
+      previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
+      response=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+      [[ $response == "$previous" ]] || die "GitHub latest is $response while the feed is $previous. Finish promotion before cutting $tag."
+    fi
+    plan=$(mktemp -d "$work/plan.XXXXXX")
+    printf '%s\n' "$sha" > "$plan/sha"
+    printf '%s\n' "$build" > "$plan/build"
+    new_notes "$plan/notes.md"
+    [[ -s $plan/notes.md ]] || die "Release notes are empty"
+    mv "$plan" "$work/plan"
+  elif [[ -n $notes ]]; then
+    cmp "$notes" "$work/plan/notes.md" || die "--notes differs from the saved release notes"
+  fi
+  if ! $candidate && ! $published; then
+    [[ $(stat -f '%Su' /dev/console) == "$(id -un)" ]] || die "Live smoke needs the logged-in macOS console session"
+    bar=$(command -v enclosure-bar || echo /Applications/EnclosureBar.app/Contents/MacOS/enclosure-bar)
+    "$bar" ctl status | jq -e '.permissions.accessibility == true and .active_session == null' >/dev/null \
+      || die "Enclosure Bar needs Accessibility and an idle session"
+    "$bar" ctl --help | jq -e 'any(.commands[]; .name == "click_item" and .inputSchema.properties.bundle_id != null)' >/dev/null \
+      || die "Enclosure Bar is missing click_item by bundle ID"
+  fi
+  echo "Pacemark $version ($(cat "$work/plan/build")) at $sha"
+  if ! $published; then in_checkout Scripts/release.sh preflight "$tag"; fi
+}
 
-# 4. Promote, deploy the feed and update Homebrew on GitHub. When no macOS runner takes the
-#    promote job, verify on this Mac and promote on Linux instead, then bump the tap here.
-build=$(sed -n 's/^ *CURRENT_PROJECT_VERSION: \([0-9][0-9]*\)$/\1/p' "$checkout/project.yml")
-promoted() { curl -fsSL "$feed?cut=$RANDOM" 2>/dev/null | grep -q "sparkle:version>$build<"; }
-dispatch() {
-  local before id
-  before=$(retry gh run list --repo $repo --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')
-  # Newer gh prints the run's URL; keep it out of the id this function returns.
-  retry gh workflow run release.yml --repo $repo --ref main "$@" >&2
-  for _ in $(seq 30); do
-    id=$(gh run list --repo $repo --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0' 2>/dev/null || echo 0)
-    [[ $id != "$before" && $id != 0 ]] && { echo "$id"; return 0; }
+push_tag() {
+  local remote
+  remote=$(git ls-remote --refs origin "refs/tags/$tag" | cut -f1)
+  if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+    if [[ -n $remote ]]; then
+      git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
+    else
+      [[ $(git ls-remote --heads origin refs/heads/main | cut -f1) == "$sha" ]] \
+        || die "Main advanced during preflight. Remove the untagged plan at $work/plan and rerun."
+      git tag --annotate --no-sign "$tag" "$sha" -m "Pacemark $version"
+    fi
+  fi
+  [[ $(git cat-file -t "refs/tags/$tag") == tag && $(git rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] \
+    || die "Tag $tag is not the annotated release commit"
+  if [[ -z $remote ]]; then git push origin "refs/tags/$tag"; else
+    [[ $remote == "$(git rev-parse "refs/tags/$tag")" ]] || die "Tag differs from origin"
+  fi
+}
+
+release_public() {
+  [[ $(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft 2>/dev/null) == false ]]
+}
+
+feed_matches() {
+  local code
+  code=$(download_feed "$run/deployed.xml") || return 1
+  [[ $code == 200 ]] && cmp -s "$checkout/dist/pages/appcast.xml" "$run/deployed.xml"
+}
+
+deploy_feed() {
+  local workflow_run dispatch status
+  if feed_matches; then echo "Appcast already serves $tag"; return; fi
+  workflow_run=$(gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
+    --json databaseId,displayTitle,status,conclusion \
+    --jq "map(select(.displayTitle == \"Promote $tag\" and (.status != \"completed\" or .conclusion == \"success\"))) | .[0].databaseId // empty")
+  if [[ -z $workflow_run ]]; then
+    dispatch=$(gh workflow run release.yml -R "$repo" --ref main -f promote_tag="$tag" -f verified_locally=true)
+    if [[ $dispatch =~ /actions/runs/([0-9]+) ]]; then workflow_run=${BASH_REMATCH[1]}; fi
+    for attempt in {1..12}; do
+      [[ -z $workflow_run ]] || break
+      sleep 2
+      workflow_run=$(gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
+        --json databaseId,displayTitle --jq "map(select(.displayTitle == \"Promote $tag\")) | .[0].databaseId // empty")
+    done
+    [[ -n $workflow_run ]] || die "Pages workflow did not appear for $tag"
+  fi
+  echo "Pages https://github.com/$repo/actions/runs/$workflow_run"
+  while :; do
+    status=$(gh run view "$workflow_run" -R "$repo" --json status,conclusion --jq '.status + " " + .conclusion')
+    case "$status" in
+      'completed success') break ;;
+      'completed '*) die "Pages workflow $workflow_run finished with ${status#completed }" ;;
+    esac
     sleep 5
   done
-  die "the release workflow run didn't appear"
-}
-if ! promoted; then
-  say "Promote $tag on GitHub"
-  run=$(dispatch -f promote_tag="$tag")
-  echo "https://github.com/$repo/actions/runs/$run"
-  # Give a macOS runner 15 minutes to pick up promotion before switching to the Linux path.
-  waited=0
-  [[ $run =~ ^[0-9]+$ ]] || die "couldn't read the release workflow run id: $run"
-  while [[ $(retry gh run view "$run" --repo $repo --json jobs --jq '[.jobs[] | select(.name | startswith("promote")) | .status] | first // "queued"' || echo queued) == queued ]]; do
-    if ((waited >= 900)); then
-      say "No macOS runner for promotion; verifying here and promoting on Linux"
-      gh run cancel "$run" --repo $repo >/dev/null 2>&1 || true
-      (cd "$checkout" && Scripts/release.sh promote "$tag")
-      run=$(dispatch -f promote_tag="$tag" -f verified_locally=true)
-      local_tap=true
-      break
-    fi
-    sleep 30; waited=$((waited + 30))
+  for attempt in {1..15}; do
+    if feed_matches; then echo "Appcast now serves $tag"; return; fi
+    sleep 3
   done
-  gh run watch "$run" --repo $repo --exit-status >/dev/null || die "release workflow run $run failed"
-  if [[ ${local_tap:-} == true ]]; then
-    (cd "$checkout" && Scripts/bump-homebrew-tap.sh "$tag" "$(brew --repository kezaer/tap)")
+  die "Pages completed but the live appcast still differs"
+}
+
+verify_installed() {
+  local app=$1 info="$1/Contents/Info.plist" assessment
+  [[ -d $app && $(plutil -extract CFBundleShortVersionString raw "$info") == "$version" &&
+    $(plutil -extract CFBundleVersion raw "$info") == "$build" ]] || return 1
+  codesign --verify --deep --strict \
+    -R 'anchor apple generic and identifier "com.kezaer.pacemark" and certificate leaf[subject.OU] = "46DQYGR8QP"' "$app" || return 1
+  xcrun stapler validate "$app" || return 1
+  assessment=$(spctl -a -t exec -vv "$app" 2>&1) || { echo "$assessment" >&2; return 1; }
+  grep -Fx 'source=Notarized Developer ID' <<<"$assessment"
+}
+
+install_release() (
+  source "$checkout/Scripts/pacemark.sh"
+  target=/Applications/Pacemark.app
+  if ! verify_installed "$target"; then
+    mount=$(mktemp -d)
+    trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
+    hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$public/Pacemark-$version.dmg"
+    install_pacemark "$mount/Pacemark.app" "$target" "$HOME/Library/Application Support/Pacemark/Backups" \
+      "$HOME/Library/Caches" com.kezaer.pacemark
+    verify_installed "$target" || die "Installed bundle failed notarization or version verification"
   fi
-fi
-for _ in $(seq 20); do promoted && break; sleep 30; done
-promoted || die "the feed doesn't offer build $build yet"
-echo "Feed offers $version ($build)"
-
-# 5. Install the published, notarized DMG.
-if $install; then
-  say "Install $tag"
-  dl=$work/download
-  rm -rf "$dl"; mkdir -p "$dl"
-  retry gh release download "$tag" --repo $repo --dir "$dl" --pattern "Pacemark-$version.dmg" --pattern "Pacemark-$version.dmg.sha256"
-  (cd "$dl" && shasum -a 256 -c "Pacemark-$version.dmg.sha256")
-  spctl -a -t open --context context:primary-signature -vv "$dl/Pacemark-$version.dmg" 2>&1 \
-    | grep -Fx 'source=Notarized Developer ID' >/dev/null || die "the DMG isn't notarized"
-  mount=$(hdiutil attach -nobrowse -readonly "$dl/Pacemark-$version.dmg" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
-  trap 'hdiutil detach -quiet "$mount" 2>/dev/null || true' EXIT
-  osascript -e 'tell application id "com.kezaer.pacemark" to quit' 2>/dev/null || true
-  for _ in $(seq 20); do pgrep -xq Pacemark || break; sleep 0.5; done
-  ditto "$mount/Pacemark.app" /Applications/Pacemark.app.new
-  rm -rf /Applications/Pacemark.app
-  mv /Applications/Pacemark.app.new /Applications/Pacemark.app
-  spctl -a -vv /Applications/Pacemark.app 2>&1 | grep -Fx 'source=Notarized Developer ID' >/dev/null \
-    || die "the installed app failed Gatekeeper"
-  installed=$(defaults read /Applications/Pacemark.app/Contents/Info CFBundleShortVersionString)
-  [[ $installed == "$version" ]] || die "installed $installed, expected $version"
-  open -a /Applications/Pacemark.app
+  open "$target"
   echo "Installed Pacemark $version ($build)"
+)
+
+start_stage preflight preflight
+await_stage preflight "$stage_pid" 140
+sha=$(cat "$work/plan/sha")
+build=$(cat "$work/plan/build")
+release_dir="$checkout/.xcode-derived/release/$tag/$sha"
+package_flags=()
+if $candidate; then
+  release_dir="$checkout/.xcode-derived/release/candidates/$tag/$sha"
+  package_flags=(--candidate)
+else
+  start_stage tag push_tag
+  await_stage tag "$stage_pid" 45
 fi
 
-say "Pacemark $version is released: https://github.com/$repo/releases/tag/$tag"
+if $candidate || ! release_public; then
+  report="$checkout/.build/live-smoke/$sha/report.json"
+  start_stage package in_checkout Scripts/release.sh package "$tag" ${package_flags[@]+"${package_flags[@]}"} \
+    --build "$build" --notes "$work/plan/notes.md"
+  packaging=$stage_pid
+  smoke=''
+  if [[ ! -f $report ]] || ! python3 -I Scripts/qa/live-smoke.py --verify "$report" "$sha" "$version" "$build"; then
+    start_stage smoke in_checkout Scripts/qa/live-smoke.sh --product "$release_dir/unsigned/Pacemark.app" "$build"
+    smoke=$stage_pid
+  fi
+  await_stage package "$packaging" 540
+  if [[ -n $smoke ]]; then await_stage smoke "$smoke" 90; fi
+  if $candidate; then
+    echo "Candidate packaged and smoke passed: $checkout/dist/candidates/$tag/$sha"
+    exit 0
+  fi
+  start_stage publish in_checkout Scripts/release.sh publish "$tag" --build "$build"
+  await_stage publish "$stage_pid" 120
+fi
+
+public="$release_dir/public"
+start_stage verify in_checkout Scripts/release.sh promote "$tag" --build "$build"
+await_stage verify "$stage_pid" 90
+start_stage feed deploy_feed
+deploy=$stage_pid
+start_stage tap in_checkout Scripts/bump-homebrew-tap.sh "$tag" "$work/tap" --verified "$public"
+tap=$stage_pid
+await_stage feed "$deploy" 200
+await_stage tap "$tap" 90
+if $install; then
+  start_stage install install_release
+  await_stage install "$stage_pid" 120
+fi
+echo "Released Pacemark $version ($build) at https://github.com/$repo/releases/tag/$tag"

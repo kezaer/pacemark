@@ -108,9 +108,7 @@ fi
 # Rename the complete bundle on the same volume. A crash during ditto can't leave
 # an incomplete bundle at the public staging path that we can't identify on retry.
 staging=$(mktemp -d /Applications/.pacemark-live-smoke.XXXXXX)
-ditto "$source_bundle" "$staging/Pacemark Live Smoke.app" 9<&- &
-child=$!
-wait "$child"
+ditto "$source_bundle" "$staging/Pacemark Live Smoke.app" 9<&-
 if [[ $# != 0 ]]; then
     demo="$staging/Pacemark Live Smoke.app"
     plist="$demo/Contents/Info.plist"
@@ -121,9 +119,7 @@ if [[ $# != 0 ]]; then
 fi
 stage_owned=1
 python3 -I -c 'import os, sys; os.rename(*sys.argv[1:])' "$staging/Pacemark Live Smoke.app" "$stage"
-"$register" -f "$stage" 9<&- &
-child=$!
-wait "$child"
+"$register" -f "$stage" 9<&-
 python3 -I Scripts/qa/live-smoke.py "$stage" "$run_dir" "$attempt_dir" "$sha" 9<&- &
 child=$!
 wait "$child"

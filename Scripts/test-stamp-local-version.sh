@@ -16,7 +16,7 @@ revision=$(git rev-parse --short=7 HEAD)
 
 stamp() {
   plutil -create xml1 "$plist"
-  plutil -insert CFBundleShortVersionString -string 1.5.1 "$plist"
+  plutil -insert CFBundleShortVersionString -string "${1:-1.5.1}" "$plist"
   plutil -insert CFBundleVersion -string 11 "$plist"
   plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
   plutil -insert SUAllowsAutomaticUpdates -bool YES "$plist"
@@ -50,3 +50,9 @@ assert_dev "$revision-dirty"
 git restore source
 touch untracked
 assert_dev "$revision-dirty"
+
+rm untracked
+stamp 0.0.0
+[[ $(plutil -extract PacemarkBuildDescription raw "$plist") == "1.5.1-dev ($revision)" ]]
+[[ $(plutil -extract CFBundleVersion raw "$plist") == 1 ]]
+[[ $(plutil -extract SUEnableAutomaticChecks raw "$plist") == false ]]

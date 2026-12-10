@@ -1,140 +1,87 @@
-"""Exercise the shared command used by the local publisher and hosted release workflow."""
-
+"""Check the release gate and the Enclosure Bar click contract without touching the menu bar."""
 from datetime import datetime, timedelta, timezone
+import importlib.util
 import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
-QA = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("live_smoke", Path(__file__).with_name("live-smoke.py"))
+smoke = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(smoke)
+
 SHA = "a" * 40
-MACOS_BUILD = "26B131"
+VERSION = "2.0.1"
+BUILD = "25"
+MACOS = "26B131"
+FRAME = {"x": 100, "y": 0, "width": 40, "height": 25}
 
 
-def report(now):
-    examples = json.loads((QA / "live-smoke-examples.json").read_text())
-    planned = {"live-alert": "live-alert", "settings-alert": "settings-alert"}
-    planned.update({f"example-{index}": name for index, name in enumerate(examples)})
-    item = {"x": 1110, "y": 1137, "width": 46, "height": 25}
-    return {
-        "version": 2, "passed": True, "appFinished": True, "sha": SHA, "errors": [],
-        "macOS": "27.2.1", "macOSBuild": MACOS_BUILD, "appBuild": "7",
-        "timestamp": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "expectedExamples": examples,
-        "resetChips": {"owned": True, "shadow": True, "folder": True},
-        "t3Logins": {"100": False, "200": True, "Local": False},
-        "cliMergedInto100": True, "localAvailableAndUntracked": True,
-        "expiringResetRows": ["Fixture Owned", "100 (T3 Code)"],
-        "logs": {"file": "run.test/callout.log", "livePosts": 2, "startedExamples": True,
-                 "orderedLivePanels": 2, "orderedExamples": len(examples)},
-        "baselines": {
-            name: {"screenshot": f"run.test/{name}-baseline.png", "region": [650, 0, 966, 180],
-                   "observed": {"mainDisplay": 1, "item": item,
-                                "screen": {"x": 0, "y": 0, "width": 1800, "height": 1169}}}
-            for name in ("inactive", "settings")
-        },
-        "presentations": {
-            key: {"passed": True, "identifier": identifier, "changedPixelFraction": 0.4,
-                  "screenshot": f"run.test/{key}.png",
-                  "baseline": "run.test/settings-baseline.png" if key == "settings-alert"
-                  else "run.test/inactive-baseline.png",
-                  "observed": {"identifier": identifier, "settingsFrontmost": key == "settings-alert",
-                               "display": 1, "item": item, "caretX": 1133,
-                               "anchor": {"x": 1051.5, "y": 1093, "width": 163, "height": 32},
-                               "panel": {"x": 1043, "y": 1087, "width": 179, "height": 44}}}
-            for key, identifier in planned.items()
-        },
-    }
+class ReleaseGate(unittest.TestCase):
+    def test_only_fresh_complete_evidence_for_this_build_passes(self):
+        now = datetime(2026, 12, 11, 2, tzinfo=timezone.utc)
+        dated = lambda date: date.strftime("%Y-%m-%dT%H:%M:%SZ")
+        evidence = {"schema": 3, "sha": SHA, "version": VERSION, "build": BUILD, "macOSBuild": MACOS,
+                    "timestamp": dated(now), "passed": True, "errors": [], "launched": True,
+                    "item": FRAME, "opened": True, "closed": True,
+                    "sessionEnd": {"active": False, "unrestored": []}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            path.write_text(json.dumps(evidence))
+            smoke.verify(path, SHA, VERSION, BUILD, MACOS, now)
+            for change in ({"schema": 2}, {"sha": "b" * 40}, {"version": "2.0.0"}, {"build": "26"},
+                           {"macOSBuild": "26B132"}, {"timestamp": dated(now - timedelta(hours=25))},
+                           {"timestamp": dated(now + timedelta(seconds=1))}, {"passed": False},
+                           {"errors": ["Click unavailable"]}, {"launched": False},
+                           {"item": {**FRAME, "width": 0}}, {"opened": False}, {"closed": False},
+                           {"sessionEnd": {"active": False, "unrestored": ["fixture"]}}):
+                with self.subTest(change=change):
+                    path.write_text(json.dumps({**evidence, **change}))
+                    with self.assertRaises(ValueError):
+                        smoke.verify(path, SHA, VERSION, BUILD, MACOS, now)
 
 
-class ReleaseEvidenceTests(unittest.TestCase):
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
-        self.path = self.root / "report.json"
-        self.project = self.root / "project.yml"
-        self.project.write_text("    CURRENT_PROJECT_VERSION: 7\n")
-        self.now = datetime.now(timezone.utc)
-        self.record = report(self.now)
-        self.log = self.root / "override.log"
-        self.summary = self.root / "summary.md"
+class EnclosureBarTest(unittest.TestCase):
+    def smoke(self, click_available):
+        calls = []
+        commands = [{"name": "end_test_session", "inputSchema": {"properties": {"session_id": {}}}}]
+        if click_available:
+            commands.append({"name": "click_item", "inputSchema": {"properties": {"bundle_id": {}}}})
+        replies = {"status": {"permissions": {"accessibility": True}}, "--help": {"commands": commands},
+                   "test-begin": {"session_id": "owned", "unapplied": []}, "wait_for_item": {"frame": FRAME},
+                   "click_item": {}, "test-end": {"active": False, "unrestored": []}}
 
-    def invoke(self, mode="--verify", sha=SHA, build=MACOS_BUILD, reason=None, content=None):
-        self.path.write_text(json.dumps(self.record) if content is None else content)
-        args = [sys.executable, "-I", str(QA / "live-smoke.py"), mode, str(self.path), sha,
-                "--project", str(self.project), "--macos-build", build]
-        if mode == "--gate":
-            args += ["--tag", "v1.0.0", "--override-log", str(self.log), "--summary", str(self.summary)]
-        env = os.environ.copy()
-        env.pop("PACEMARK_LIVE_SMOKE_OVERRIDE_REASON", None)
-        if reason is not None:
-            env["PACEMARK_LIVE_SMOKE_OVERRIDE_REASON"] = reason
-        return subprocess.run(args, env=env, capture_output=True, text=True, check=False)
+        def bar(command_path, command, *args, **kwargs):
+            calls.append((command, *args))
+            return replies[command]
 
-    def rejected(self, result, reason):
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(reason, result.stderr)
+        process = Mock()
+        process.poll.return_value = None
+        evidence = {}
+        with tempfile.TemporaryDirectory() as directory, patch.object(smoke, "bar_cli", return_value="bar"), \
+                patch.object(smoke, "ctl", side_effect=bar), patch.object(smoke, "wait_event") as wait, \
+                patch.object(smoke.subprocess, "Popen", return_value=process):
+            stage = Path(directory)
+            if click_available:
+                smoke.run(stage, stage, stage, evidence)
+                self.assertEqual([call.args[1] for call in wait.call_args_list], ["ready", "opened", "closed"])
+                smoke.check_evidence({"errors": [], **evidence})
+            else:
+                with self.assertRaisesRegex(ValueError, "missing click_item"):
+                    smoke.run(stage, stage, stage, evidence)
+                self.assertTrue(evidence["launched"])
+                self.assertEqual(evidence["item"], FRAME)
+        clicks = [call for call in calls if call[0] == "click_item"]
+        self.assertEqual(clicks, [("click_item", "--bundle-id", smoke.BUNDLE)] * (2 if click_available else 0))
+        self.assertEqual(calls[-1], ("test-end", "--session-id", "owned"))
+        process.terminate.assert_called_once()
 
-    def test_valid_report_and_matching_build_pass(self):
-        result = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_clicks_via_enclosure_bar_and_waits_for_open_and_close(self):
+        self.smoke(True)
 
-    def test_other_sha_or_build_is_rejected(self):
-        self.rejected(self.invoke(sha="b" * 40), "report SHA differs")
-        self.rejected(self.invoke(build="26B132"), "different macOS build")
-        self.project.write_text("CURRENT_PROJECT_VERSION: 8\n")
-        self.rejected(self.invoke(), "different app build")
-
-    def test_failed_stale_and_future_reports_are_rejected(self):
-        self.record["passed"] = False
-        self.rejected(self.invoke(), "did not pass")
-        for offset in (-25, 1):
-            self.record = report(self.now + timedelta(hours=offset))
-            self.rejected(self.invoke(), "no more than 24 hours")
-
-    def test_malformed_or_partial_reports_are_rejected(self):
-        self.rejected(self.invoke(content="{"), "verification failed")
-        self.rejected(self.invoke(content="[]"), "JSON object")
-        for field, value, reason in (
-            ("version", True, "unsupported report version"),
-            ("errors", None, "errors must be present"),
-            ("expectedExamples", self.record["expectedExamples"][:-1], "full example roster"),
-            ("baselines", {}, "baselines are required"),
-            ("expiringResetRows", ["Fixture Owned"], "Expiring Resets pane did not show the T3 login"),
-            ("cliMergedInto100", False, "CLI must merge"),
-            ("localAvailableAndUntracked", False, "Local must be available and untracked"),
-            ("resetChips", {"owned": 1, "shadow": True, "folder": True}, "reset chips"),
-        ):
-            with self.subTest(field=field):
-                self.record = report(self.now)
-                self.record[field] = value
-                self.rejected(self.invoke(), reason)
-        self.record = report(self.now)
-        self.record.pop("errors")
-        self.rejected(self.invoke(), "errors must be present")
-        self.record = report(self.now)
-        self.record["presentations"]["live-alert"]["changedPixelFraction"] = True
-        self.rejected(self.invoke(), "invalid pixel evidence")
-        self.record = report(self.now)
-        self.record["presentations"]["live-alert"]["observed"]["panel"]["y"] = True
-        self.rejected(self.invoke(), "invalid panel geometry")
-
-    def test_release_gate_blocks_invalid_evidence_and_audits_an_override(self):
-        self.assertEqual(self.invoke("--gate").returncode, 0)
-        self.assertFalse(self.log.exists())
-        for reason in (None, "   ", "bad\nreason"):
-            self.rejected(self.invoke("--gate", content="", reason=reason), "requires a passing report")
-        self.rejected(self.invoke("--gate", sha="b" * 40), "report SHA differs")
-        self.record["passed"] = False
-        result = self.invoke("--gate", reason="Approved emergency release")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for audit in (result.stderr, self.log.read_text(), self.summary.read_text()):
-            self.assertRegex(audit, r"LIVE SMOKE OVERRIDE \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
-            self.assertIn(f"v1.0.0 {SHA}: Approved emergency release", audit)
+    def test_missing_click_preserves_partial_evidence_but_fails(self):
+        self.smoke(False)
 
 
 if __name__ == "__main__":

@@ -152,7 +152,7 @@ General leaves **Open at login** off on a fresh install. A release build with th
 
 **Accounts** ends with **Refresh every** and any effective CLI intervals. **Pace** starts with **Reading a meter**, followed by **Pace tolerance**. **Popover** shows **Preview**, **Limits**, **Summary tiles** and **Account display** in that order.
 
-Settings and About show the release version and build number for published bundles. A local build from an untagged commit or a dirty checkout shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
+Settings and About show the release version and build number for published bundles. A source build from the release project placeholder uses the nearest matching version tag and shows a development version such as `1.5.1-dev (8fbaa77)`. Uncommitted changes add `-dirty` to the revision. Development builds skip automatic checks, downloads and installs while keeping saved update preferences. **Check for Updates…** can offer a published release.
 
 `Scripts/pacemark.sh install` checks the staged app's executable and signature before asking the installed app to quit or canceling any staged Sparkle update. It checks for Sparkle again after quit, atomically exchanges the existing app with the new bundle, and backs up the previous app. An interruption during the exchange leaves a bundle at the installed path. The command verifies the installed app's version, build number and development label before reopening it, and reports a failure if Sparkle cannot be stopped or the bundle changes during verification.
 

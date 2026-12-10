@@ -181,7 +181,12 @@ package() {
     mv "$work/notes.tmp" "$work/notes.md"
   fi
   if [[ -n $notes_file ]]; then cmp "$notes_file" "$work/notes.md" || die "Notes changed during this release"; fi
-  if [[ -d $out ]]; then verify_pair "$out" metadata; return; fi
+  if [[ -d $out ]]; then
+    verify_pair "$out" metadata
+    [[ $(python3 -I Scripts/release-metadata.py build "$out/appcast.xml") == "$build" ]] \
+      || die "Cached appcast uses a different build"
+    return
+  fi
   Scripts/build-app.sh --deps-only
   source Scripts/codesign-identity.sh
   identity=$(pacemark_newest_identity_sha "$display")
@@ -300,7 +305,7 @@ fetch_public() {
 }
 
 publish() {
-  local draft remote asset manifest build
+  local remote asset manifest build
   manifest=$(gh release view "$tag" -R "$repo" --json isDraft,assets) || manifest=''
   if [[ -n $manifest ]] && jq -e '.isDraft == false' <<<"$manifest" >/dev/null; then
     echo "$tag is already published"

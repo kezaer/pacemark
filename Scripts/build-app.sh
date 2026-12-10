@@ -166,10 +166,8 @@ if [[ "$DEMO_BUNDLE" == 1 ]]; then
 fi
 cp LICENSE NOTICE "${APP}/Contents/Resources/"
 stamp_sparkle_info
-# Standalone smoke uses the source Xcode product. Packaging supplies the exact release product.
-if [[ "$LIVE_SMOKE_BUNDLE" == 0 ]]; then
-  bash Scripts/stamp-local-version.sh "${APP}/Contents/Info.plist"
-fi
+# Release packaging uses an independent Xcode product with explicit version overrides.
+bash Scripts/stamp-local-version.sh "${APP}/Contents/Info.plist"
 pacemark_verify_macos_bundle "${APP}"
 
 # Interrupted codesign runs can leave temporary files inside the bundle. Remove them
