@@ -411,14 +411,20 @@ public struct UsageWindow: Sendable, Equatable {
     public var severity: UsageSeverity { UsageSeverity(percentRemaining: percentRemaining) }
 
     public func withFreshness(_ freshness: UsageWindowFreshness) -> UsageWindow {
-        replacing(freshness: freshness, resetSchedule: resetSchedule)
+        withFreshness(freshness, observedAt: nil)
+    }
+
+    func withFreshness(_ freshness: UsageWindowFreshness, observedAt anchor: Date?) -> UsageWindow {
+        replacing(freshness: freshness, resetSchedule: resetSchedule, observedAt: anchor)
     }
 
     func withResetSchedule(_ resetSchedule: ResetSchedule) -> UsageWindow {
         replacing(freshness: freshness, resetSchedule: resetSchedule)
     }
 
-    private func replacing(freshness: UsageWindowFreshness, resetSchedule: ResetSchedule) -> UsageWindow {
+    private func replacing(
+        freshness: UsageWindowFreshness, resetSchedule: ResetSchedule, observedAt anchor: Date? = nil
+    ) -> UsageWindow {
         var copy = UsageWindow(
             kind: kind,
             utilization: utilization,
@@ -426,7 +432,7 @@ public struct UsageWindow: Sendable, Equatable {
             resetLabel: resetLabel,
             resetTimeZoneIdentifier: resetTimeZoneIdentifier,
             freshness: freshness,
-            observedAt: observedAt,
+            observedAt: observedAt ?? anchor,
             isLimited: isLimited,
             behavior: behavior,
             resetPrecision: resetPrecision,

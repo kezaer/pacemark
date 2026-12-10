@@ -155,6 +155,7 @@ struct RememberedAgingTests {
         let fiveHourReset = capturedAt.addingTimeInterval(3 * hour)
         let aged = remembered(at: fiveHourReset.addingTimeInterval(1))
         #expect(aged.windows[0].freshness == .unavailable(since: fiveHourReset))
+        #expect(aged.windows[0].observedAt == capturedAt)
         // The weekly reset has not passed: one unavailable, the rest stale.
         #expect(aged.windows[1].freshness == .stale(observedAt: capturedAt))
         #expect(aged.windows[2].freshness == .stale(observedAt: capturedAt))
