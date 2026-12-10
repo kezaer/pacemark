@@ -117,6 +117,18 @@ class HostedCleanup(unittest.TestCase):
 
     RUN = {"status": "completed", "conclusion": "cancelled", "run_attempt": 1}
 
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ledger = os.path.join(self.tmp.name, "pacemark-ci", "cancelled.json")
+        self.patch = mock.patch.object(ci, "cancel_ledger_path", lambda: self.ledger)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.tmp.cleanup()
+
     def test_helper_name_matches_the_workflow(self):
         import subprocess
         script = 'require "yaml"; puts YAML.load(STDIN.read).fetch("jobs").fetch("changes").fetch("name")'
@@ -216,24 +228,41 @@ class HostedCleanup(unittest.TestCase):
         self.local(None, ui=True)
         self.assertEqual(self.cleared, [[(5, 1), (9, 1)]])
 
-    def test_owned_cancelled_runs_are_this_prs_settled_first_attempts(self):
+    def test_owned_cancelled_runs_are_recorded_settled_first_attempts_of_this_pr(self):
         from unittest import mock
         mine = {"event": "pull_request", "run_attempt": 1, "status": "completed", "conclusion": "cancelled", "pull_requests": [{"number": 7}]}
         runs = [dict(mine, id=1), dict(mine, id=2, run_attempt=2), dict(mine, id=3, conclusion="failure"),
                 dict(mine, id=4, status="in_progress"), dict(mine, id=5, event="push"), dict(mine, id=6, pull_requests=[{"number": 8}]),
-                dict(mine, id=7, pull_requests=[])]
+                dict(mine, id=7, pull_requests=[]), dict(mine, id=8)]
+        for ident in range(1, 8):  # run 8 was cancelled by hand: same shape, never recorded
+            ci.record_cancel("o/r", 7, "h" * 40, ident, 1)
+        ci.record_cancel("o/r", 7, "x" * 40, 8, 1)  # recorded for another head
         with mock.patch.object(ci, "pr_hosted_runs", lambda *a: runs):
             self.assertEqual(ci.owned_cancelled_runs("o/r", "h" * 40, 7), [(1, 1)])
+
+    def test_a_recorded_cancel_is_cleaned_up_on_retry_and_leaves_the_record(self):
+        from unittest import mock
+        ci.record_cancel("o/r", 7, "h" * 40, 31, 1)
+        runs = [dict(self.RUN, id=31, event="pull_request", pull_requests=[{"number": 7}]),
+                dict(self.RUN, id=32, event="pull_request", pull_requests=[{"number": 7}])]
+        with mock.patch.object(ci, "pr_hosted_runs", lambda *a: runs):
+            owned = ci.owned_cancelled_runs("o/r", "h" * 40, 7)
+        self.assertEqual(owned, [(31, 1)])
+        deleted, calls = self.clear({31: self.RUN}, [(0, "")])
+        self.assertEqual((deleted, [c[-1] for c in calls]), (1, ["repos/o/r/actions/runs/31"]))
+        self.assertEqual(ci.read_cancel_ledger(), [])
 
     def test_a_run_mixed_by_a_job_finishing_mid_cancel_gets_a_rerun_hint(self):
         from unittest import mock
         said = []
         run_ = {"status": "completed", "conclusion": "cancelled", "run_attempt": 1}
         jobs = [{"name": "swift build + swift test", "conclusion": "success"}, {"name": "Mac app tests", "conclusion": "cancelled"}]
+        blocking = []
         with mock.patch.object(ci, "api", lambda path: {"jobs": jobs} if "/jobs" in path else run_), \
                 mock.patch.object(ci, "run", lambda *a, **k: self.fail("must not delete")), mock.patch.object(ci, "say", said.append):
-            self.assertEqual(ci.clear_cancelled_hosted("o/r", [(42, 1)], wait=0), 0)
+            self.assertEqual(ci.clear_cancelled_hosted("o/r", [(42, 1)], wait=0, blocking=blocking), 0)
         self.assertTrue(any("gh run rerun 42 --failed --repo o/r" in line for line in said), said)
+        self.assertEqual(blocking, [42])
 
     def test_a_rev_run_never_cancels(self):
         events = self.local(None, ui=True, pr=None)
@@ -280,6 +309,7 @@ class HostedCleanup(unittest.TestCase):
         with mock.patch.object(ci, "api", api), mock.patch.object(ci, "run", run), mock.patch.object(ci, "say", lambda *_: None):
             self.assertEqual(ci.cancel_hosted("o/r", "h" * 40, 7, dry_run=False), [(1, 1)])
         self.assertEqual(cancels, ["1"])
+        self.assertEqual(ci.read_cancel_ledger(), [{"repo": "o/r", "pr": 7, "head": "h" * 40, "run": 1, "attempt": 1}])
 
 
 class Arguments(unittest.TestCase):

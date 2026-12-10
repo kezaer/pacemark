@@ -386,16 +386,61 @@ def cancel_hosted(slug, head, number, *, dry_run):
             say(f"  could not cancel hosted run {ident}: {(result.stderr or result.stdout).strip()[-120:]}")
             continue
         say(f"  cancelled hosted run {ident} ({item['status']})")
+        record_cancel(slug, number, head, ident, attempt)
         cancelled.append((ident, attempt))
     return cancelled
 
 
+def cancel_ledger_path():
+    """Where ci.sh records the hosted runs it cancelled, shared by every worktree of the repo."""
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    return os.path.join(common, "pacemark-ci", "cancelled.json")
+
+
+def read_cancel_ledger():
+    try:
+        with open(cancel_ledger_path()) as handle:
+            return json.load(handle)
+    except (OSError, ValueError, CIError):
+        return []
+
+
+def write_cancel_ledger(entries):
+    path = cancel_ledger_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w") as handle:
+        json.dump(entries, handle, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def record_cancel(slug, number, head, ident, attempt):
+    """Note a cancel GitHub accepted, so a later run can clean it up and tell it from a hand cancel."""
+    try:
+        entries = [e for e in read_cancel_ledger() if (e.get("run"), e.get("attempt")) != (ident, attempt)]
+        write_cancel_ledger(entries + [{"repo": slug, "pr": number, "head": head, "run": ident, "attempt": attempt}])
+    except (OSError, CIError) as error:
+        say(f"  could not record the cancel of hosted run {ident}: {error}")
+
+
+def forget_cancel(ident):
+    try:
+        entries = read_cancel_ledger()
+        if any(e.get("run") == ident for e in entries):
+            write_cancel_ledger([e for e in entries if e.get("run") != ident])
+    except (OSError, CIError) as error:
+        say(f"  could not update the cancel record for hosted run {ident}: {error}")
+
+
 def owned_cancelled_runs(slug, head, number):
-    """PR `number`'s own first-attempt runs on `head` that already concluded cancelled, e.g. by an
-    earlier `ci.sh local` that timed out before cleaning up. Returned as [(run id, 1)] for
-    clear_cancelled_hosted, which still deletes only those with no real result."""
+    """Runs an earlier `ci.sh local` cancelled for PR `number` on `head` but never cleaned up (a
+    timeout, a slow cancel): recorded in the cancel ledger, and still this PR's settled, cancelled
+    first attempt. A run cancelled by hand is not in the ledger and is left alone. Returned as
+    [(run id, 1)] for clear_cancelled_hosted, which still deletes only those with no real result."""
+    recorded = {e.get("run") for e in read_cancel_ledger()
+                if e.get("repo") == slug and e.get("pr") == number and e.get("head") == head and e.get("attempt") == 1}
     return [(item["id"], 1) for item in pr_hosted_runs(slug, head)
-            if item.get("event") == "pull_request" and item.get("run_attempt") == 1
+            if item["id"] in recorded
+            and item.get("event") == "pull_request" and item.get("run_attempt") == 1
             and item.get("status") == "completed" and item.get("conclusion") == "cancelled"
             and [pr.get("number") for pr in item.get("pull_requests") or []] == [number]]
 
@@ -413,13 +458,15 @@ def disposable_cancelled_run(run_, jobs, attempt):
     return not real_results(jobs)
 
 
-def clear_cancelled_hosted(slug, cancelled, *, wait=60):
+def clear_cancelled_hosted(slug, cancelled, *, wait=60, blocking=None):
     """Delete the hosted runs this invocation cancelled, once each has settled as cancelled.
 
     A cancelled check run keeps its job's name, and GitHub's required checks count it as a
     failure beside the passing local status of the same name, so auto-merge never fires.
     Runs we did not cancel (manual dispatches, reruns, runs started later) are never touched.
     Returns the number deleted; the caller must post a status afterwards so auto-merge re-checks.
+    Runs whose cancelled check stays behind are appended to `blocking` if given. A run leaves the
+    cancel ledger once deleted, already gone, or kept after it settled.
     """
     deleted = 0
     deadline = time.time() + wait
@@ -436,15 +483,23 @@ def clear_cancelled_hosted(slug, cancelled, *, wait=60):
             if real_results(jobs) and any(job.get("conclusion") == "cancelled" for job in jobs):
                 say(f"  WARNING: hosted run {ident} has a real result and a cancelled job (a job finished mid-cancel); "
                     f"its cancelled check blocks the merge. Recover with: gh run rerun {ident} --failed --repo {slug}")
+            if blocking is not None and (run_.get("status") != "completed" or run_.get("conclusion") == "cancelled"):
+                blocking.append(ident)
+            if run_.get("status") == "completed":
+                forget_cancel(ident)  # kept on purpose; a still-running one stays for the next retry
             continue
         result = run(["gh", "api", "-X", "DELETE", f"repos/{slug}/actions/runs/{ident}"], check=False)
         detail = (result.stderr or result.stdout).strip()
         if result.returncode == 0:
             deleted += 1
+            forget_cancel(ident)
             say(f"  deleted cancelled hosted run {ident} so its check runs stop blocking the merge")
         elif "404" in detail or "Not Found" in detail:
+            forget_cancel(ident)
             say(f"  hosted run {ident} was already gone")
         else:
+            if blocking is not None:
+                blocking.append(ident)
             say(f"  could not delete cancelled hosted run {ident}: {detail[-120:]}")
     return deleted
 
