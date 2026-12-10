@@ -109,7 +109,9 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         )
         let bankedResets = snapshot.providerID == .codex ? snapshot.bankedResets.flatMap { $0 > 0 ? $0 : nil } : nil
         let cells = visible.sorted(by: Self.detailOrder).map { original in
-            let window = CompactAccountRowRecipe.hidingPassedValue(original, reading: readingHealth, now: now)
+            let window = CompactAccountRowRecipe.hidingPassedValue(
+                original, reading: readingHealth, capturedAt: snapshot.capturedAt, now: now
+            )
             let value = CompactAccountRowWindow(
                 window: window, shortLabel: Self.column(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)

@@ -14,6 +14,8 @@ public enum UserRequestedProbeContext {
 @MainActor
 protocol AccountProbeSchedulerHost: AnyObject {
     var schedulerNow: Date { get }
+    var schedulerAwakeTime: TimeInterval? { get }
+    var schedulerBudgetNow: Date { get }
     var schedulerChosenInterval: TimeInterval { get }
     func schedulerStartsNewUserRun(origin: UserRefreshOrigin) -> Bool
     func schedulerUserRunDidChange(_ run: UserRefreshRun)
@@ -46,6 +48,8 @@ protocol AccountProbeSchedulerHost: AnyObject {
 
 @MainActor
 extension AccountProbeSchedulerHost {
+    var schedulerAwakeTime: TimeInterval? { nil }
+    var schedulerBudgetNow: Date { schedulerNow }
     func schedulerAntigravitySelection(for key: AccountKey) -> AntigravityProbeSelection { .configured }
 }
 
@@ -163,6 +167,8 @@ final class AccountProbeScheduler {
             guard var record = records[key] else { continue }
             record.lastAttempt = nil
             record.previousAttempt = nil
+            record.lastAttemptAwake = nil
+            record.lastGapSuspended = 0
             record.forcedDue = true
             record.freshnessRequestOrder = nil
             record.expeditedDue = nil
@@ -411,6 +417,7 @@ final class AccountProbeScheduler {
     func wakeDelay() -> TimeInterval {
         guard let host else { return LaneSchedule.chosenInterval(minutes: Preferences.defaultIntervalMinutes) }
         let now = host.schedulerNow
+        let budgetNow = host.schedulerBudgetNow
         let chosen = host.schedulerChosenInterval
         var candidates: [Date] = []
         for (lane, state) in lanes where !state.draining {
@@ -419,8 +426,8 @@ final class AccountProbeScheduler {
             let dueDates = records.map { LaneSchedule.nextDue(for: $0, chosen: chosen, effective: effective) }
             guard var earliest = dueDates.min() else { continue }
             if case .serial = lane,
-               let reopens = LaneSchedule.budgetReopens(log: state.log, now: now, chosen: chosen) {
-                earliest = max(earliest, reopens)
+               let reopens = LaneSchedule.budgetReopens(log: state.log, now: budgetNow, chosen: chosen) {
+                earliest = max(earliest, now.addingTimeInterval(reopens.timeIntervalSince(budgetNow)))
             }
             candidates.append(earliest)
         }
@@ -529,6 +536,8 @@ final class AccountProbeScheduler {
     ) async {
         let provider: any UsageProvider
         let start: Date
+        let budgetStart: Date
+        let startAwake: TimeInterval?
         let attachment: UInt64
         let antigravitySelection: AntigravityProbeSelection
         // Hold the weak host during setup only. A suspended provider must not keep the store alive.
@@ -546,12 +555,23 @@ final class AccountProbeScheduler {
             }
             provider = source
             start = host.schedulerNow
-            if var record = records[key] {
+            budgetStart = host.schedulerBudgetNow
+            startAwake = host.schedulerAwakeTime
+            if let stored = records[key] {
+                var record = LaneSchedule.clampingFutureAttempts(stored, now: start)
                 record.isPrimary = host.schedulerIsPrimary(key)
                 record.isNeverSignedIn = LaneSchedule.isNeverSignedIn(host.schedulerFreshness(for: key))
                 record.lastGapOnCadence = record.scheduledOnCadence
+                if let last = record.lastAttempt, let lastAwake = record.lastAttemptAwake, let startAwake {
+                    record.lastGapSuspended = LaneSchedule.suspendedTime(
+                        wallElapsed: start.timeIntervalSince(last), awakeElapsed: max(0, startAwake - lastAwake)
+                    )
+                } else {
+                    record.lastGapSuspended = 0
+                }
                 record.previousAttempt = record.lastAttempt
                 record.lastAttempt = start
+                record.lastAttemptAwake = startAwake
                 record.forcedDue = false
                 record.freshnessRequestOrder = nil
                 record.expeditedDue = nil
@@ -590,7 +610,12 @@ final class AccountProbeScheduler {
             return
         }
         let end = liveHost.schedulerNow
-        appendToLog(LaneSchedule.ProbeSpan(start: start, end: end), lane: lane, now: end, chosen: liveHost.schedulerChosenInterval)
+        let budgetEnd = liveHost.schedulerBudgetNow
+        let awakeElapsed = startAwake.flatMap { start in liveHost.schedulerAwakeTime.map { $0 - start } }
+        appendToLog(
+            LaneSchedule.probeSpan(start: budgetStart, end: budgetEnd, awakeElapsed: awakeElapsed),
+            lane: lane, now: budgetEnd, chosen: liveHost.schedulerChosenInterval
+        )
         let sameAttachment = liveHost.schedulerAttachmentGeneration(for: key) == attachment
         let result = sameAttachment ? boundingIdentityRefusal(fetched, for: key) : fetched
         if sameAttachment, result.discard != nil {
@@ -661,7 +686,9 @@ final class AccountProbeScheduler {
         guard let host else { return [] }
         let now = host.schedulerNow
         return order.compactMap { key -> LaneSchedule.AccountRecord? in
-            guard laneOf[key] == lane, var record = records[key], host.schedulerIsEligible(key) else { return nil }
+            guard laneOf[key] == lane, let stored = records[key], host.schedulerIsEligible(key) else { return nil }
+            var record = LaneSchedule.clampingFutureAttempts(stored, now: now)
+            if record != stored { records[key] = record }
             record.isPrimary = host.schedulerIsPrimary(key)
             record.isNeverSignedIn = LaneSchedule.isNeverSignedIn(host.schedulerFreshness(for: key))
             // R2M3: a deadline is phased relative to the attempt it must post-date, not to
@@ -707,7 +734,8 @@ final class AccountProbeScheduler {
         let now = host.schedulerNow
         let chosen = host.schedulerChosenInterval
         let records = liveRecords(in: lane)
-        let timerMayStart = !state.userOnly && LaneSchedule.mayStartTimerProbe(log: state.log, now: now, chosen: chosen)
+        let timerMayStart = !state.userOnly
+            && LaneSchedule.mayStartTimerProbe(log: state.log, now: host.schedulerBudgetNow, chosen: chosen)
         let candidates = timerMayStart ? records : records.filter {
             userPending.contains($0.key) || state.priority.contains($0.key)
         }

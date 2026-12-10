@@ -219,6 +219,24 @@ struct UsageContinuityCacheTests {
         #expect(merged.windows.map(\.kind) == [.weekly, .other("Weekly (Fable)")])
     }
 
+    @Test func expiredClaudeSubLimitKeepsItsEarlierObservationThroughRestoreAndPartialMerge() {
+        let observedAt = Date(timeIntervalSince1970: 2_000_000)
+        let resetAt = observedAt.addingTimeInterval(60)
+        let later = resetAt.addingTimeInterval(60)
+        let fable = UsageWindow(kind: .other("Weekly (Fable)"), utilization: 39, resetsAt: resetAt)
+        let prior = UsageSnapshot.live(.claude, windows: [fable], at: observedAt)
+        let weekly = UsageWindow(kind: .weekly, utilization: 20, resetsAt: later.addingTimeInterval(3_600))
+        let fresh = UsageSnapshot.live(.claude, windows: [weekly], at: later)
+
+        let restored = UsageContinuityPolicy.restoredSnapshot(prior, for: .claude, at: later)
+        let merged = UsageContinuityPolicy.mergedSnapshot(fresh, with: prior, at: later)
+        for snapshot in [restored, merged] {
+            let expired = snapshot.windows.first { $0.kind == fable.kind }
+            #expect(expired?.freshness == .unavailable(since: resetAt))
+            #expect(expired?.observedAt == observedAt)
+        }
+    }
+
     @Test func legacyFutureAndPastDeadlinesMigrateWithoutSentinels() throws {
         let defaults = freshDefaults()
         let key = AccountKey(providerID: .claude, accountID: .primary)

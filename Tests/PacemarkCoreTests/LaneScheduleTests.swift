@@ -168,6 +168,55 @@ struct LaneScheduleTests {
         #expect(LaneSchedule.effectiveInterval(chosen: 5 * 60, attemptGaps: []) == 5 * 60)
     }
 
+    // MARK: Time asleep and clock changes
+
+    @Test func anEightHourSuspensionBetweenAttemptsLeavesTheChosenInterval() {
+        let wallGap: TimeInterval = 8 * 3600 + 120
+        let suspended = LaneSchedule.suspendedTime(wallElapsed: wallGap, awakeElapsed: 120)
+        #expect(suspended == 8 * 3600)
+        var slept = record(claude, primary: true, lastAttempt: 0, previousAttempt: -wallGap)
+        slept.lastGapSuspended = suspended
+        #expect(slept.attemptGap == 120)
+        #expect(slept.isOnCadence)
+        #expect(LaneSchedule.effectiveInterval(chosen: chosen, attemptGaps: [slept.attemptGap!]) == chosen)
+        // A wall gap shorter than the awake one (a clock set back) is not sleep.
+        #expect(LaneSchedule.suspendedTime(wallElapsed: 60, awakeElapsed: 300) == 0)
+    }
+
+    @Test func aGenuinelySlowLaneWhileAwakeStillReadsAsStretched() {
+        let awakeGap: TimeInterval = 53 * 60
+        let awake = record(claude, primary: true, lastAttempt: 0, previousAttempt: -awakeGap)
+        #expect(LaneSchedule.suspendedTime(wallElapsed: awakeGap, awakeElapsed: awakeGap) == 0)
+        #expect(awake.lastGapSuspended == 0)
+        #expect(LaneSchedule.effectiveInterval(chosen: chosen, attemptGaps: [awake.attemptGap!]) == 53 * 60)
+    }
+
+    @Test func aProbeSpanningASuspensionDoesNotCloseTheGate() {
+        let start = now.addingTimeInterval(-8 * 3600)
+        let wallSpan = LaneSchedule.probeSpan(start: start, end: now, awakeElapsed: nil)
+        #expect(!LaneSchedule.mayStartTimerProbe(log: [wallSpan], now: now, chosen: chosen))
+        let awakeSpan = LaneSchedule.probeSpan(start: start, end: now, awakeElapsed: 3)
+        #expect(awakeSpan == span(-3, 0))
+        #expect(LaneSchedule.mayStartTimerProbe(log: [awakeSpan], now: now, chosen: chosen))
+        #expect(LaneSchedule.budgetReopens(log: [awakeSpan], now: now, chosen: chosen) == nil)
+        // A long probe while awake still counts in full.
+        let longAwake = LaneSchedule.probeSpan(start: now.addingTimeInterval(-400), end: now, awakeElapsed: 400)
+        #expect(!LaneSchedule.mayStartTimerProbe(log: [longAwake], now: now, chosen: chosen))
+    }
+
+    @Test func aLastAttemptAfterNowCountsAsNow() {
+        // The clock was set back three hours after the last attempt.
+        let future = record(claude, primary: true, lastAttempt: 3 * 3600, previousAttempt: 3 * 3600 - chosen)
+        #expect(!LaneSchedule.isDue(future, now: now.addingTimeInterval(chosen + 1), chosen: chosen, effective: chosen))
+        let clamped = LaneSchedule.clampingFutureAttempts(future, now: now)
+        #expect(clamped.lastAttempt == now)
+        #expect(clamped.previousAttempt == now)
+        #expect(!LaneSchedule.isDue(clamped, now: now.addingTimeInterval(chosen - 1), chosen: chosen, effective: chosen))
+        #expect(LaneSchedule.isDue(clamped, now: now.addingTimeInterval(chosen + 1), chosen: chosen, effective: chosen))
+        let past = record(claude, primary: true, lastAttempt: -60, previousAttempt: -60 - chosen)
+        #expect(LaneSchedule.clampingFutureAttempts(past, now: now) == past)
+    }
+
     @Test func wakeJitterAndOneProbeOfWaitNeverReadAsAStretchedLane() {
         // R10 / R12: a timer probe starts a few milliseconds after its due time, and a
         // sibling may wait one probe behind an in-flight one; neither breaks the promise.

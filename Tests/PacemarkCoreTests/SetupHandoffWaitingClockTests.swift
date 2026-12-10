@@ -88,9 +88,9 @@ import Testing
         let (marker, directory) = try makeMarker()
         defer { try? FileManager.default.removeItem(at: directory) }
         let startedAt = Date(timeIntervalSince1970: 1_700_000_000)
-        try AccountStorage.prepareSetupCompletionMarker(marker, startedAt: startedAt)
+        let generation = try AccountStorage.prepareSetupCompletionMarker(marker, startedAt: startedAt)
 
-        AccountStorage.clearPreparedSetupCompletionMarker(marker)
+        AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: generation)
 
         #expect(AccountStorage.setupHandoffStartedAt(
             marker: marker,
@@ -312,7 +312,7 @@ import Testing
         switch clearIndex {
         case 0: AccountStorage.clearSetupCompletionMarkers(marker)
         case 1: AccountStorage.clearFinishedSetupCompletionMarkers(marker)
-        default: AccountStorage.clearPreparedSetupCompletionMarker(marker)
+        default: AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: generation)
         }
 
         #expect(!FileManager.default.fileExists(atPath: path))

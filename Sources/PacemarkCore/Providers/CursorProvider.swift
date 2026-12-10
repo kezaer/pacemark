@@ -432,7 +432,8 @@ public struct CursorOnDemandSpendProvider: APISpendProvider {
                 currency: parsed.onDemand.isEnabled ? "usd" : nil,
                 periodLabel: parsed.resetLabel,
                 capturedAt: capturedAt,
-                freshness: .live
+                freshness: .live,
+                readPeriod: .billingCycle(endsAt: Self.cycleTurn(resetsAt: parsed.resetsAt))
             )
         case .loginRequired: return stale(.providerSetup(.cursorAuthAbsent))
         case .workspaceTrustRequired: return stale(.providerSetup(.cursorTrustRequired))
@@ -445,6 +446,13 @@ public struct CursorOnDemandSpendProvider: APISpendProvider {
 
     private func stale(_ reason: FailureReason) -> APISpendSnapshot {
         .stale(providerID: id, displayName: displayName, periodLabel: "Current billing period", reason: reason)
+    }
+
+    /// The panel gives the reset day. Drop an old total as soon as that UTC day starts.
+    private static func cycleTurn(resetsAt: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.startOfDay(for: resetsAt)
     }
 }
 

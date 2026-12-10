@@ -148,7 +148,7 @@ public final class UsageStore {
     public private(set) var probingAccounts: Set<AccountKey> = []
     @ObservationIgnored private var userWorkPending = false
     @ObservationIgnored private var apiSpendUserRefreshDepth = 0
-    @ObservationIgnored private var apiSpendInFlight = false
+    @ObservationIgnored private var apiSpendFetchTask: Task<Void, Never>?
     /// KTD12: per-provider chosen vs effective interval for Settings, refreshed whenever a
     /// lane goes idle so the General pane observes it like any other store value.
     public private(set) var pollCadences: [ProviderID: PollCadence] = [:]
@@ -208,6 +208,10 @@ public final class UsageStore {
     let consumeManualReset: ManualResetConsumer?
     var manualResetAttempts: [AccountKey: ManualResetAttempt] = [:]
     let now: @Sendable () -> Date
+    /// A clock that stops during system sleep, injected by the live composition.
+    let awakeTime: (@Sendable () -> TimeInterval)?
+    /// Monotonic elapsed time on a separate epoch for aging the lane budget.
+    private let budgetNow: @Sendable () -> Date
     /// Builds the concrete provider for a newly added account. Lives in the composition
     /// root (R13) and is injected so the store never names concrete provider types.
     let providerFactory: (@MainActor (ProviderAccount) -> any UsageProvider)?
@@ -287,6 +291,8 @@ public final class UsageStore {
         expiringResets: ExpiringResetAutomation? = nil,
         consumeManualReset: ManualResetConsumer? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
+        awakeTime: (@Sendable () -> TimeInterval)? = nil,
+        budgetNow: (@Sendable () -> Date)? = nil,
         capturesAllAccounts: Bool = false,
         previewAccountLayout: AccountLayout? = nil
     ) {
@@ -319,6 +325,8 @@ public final class UsageStore {
         self.expiringResets = expiringResets ?? ExpiringResetAutomation()
         self.consumeManualReset = consumeManualReset
         self.now = now
+        self.awakeTime = awakeTime
+        self.budgetNow = budgetNow ?? now
         var configuredProviders = providers
         if let accountRegistry, let providerFactory {
             let live = Set(providers.map(\.id))
@@ -978,13 +986,11 @@ public final class UsageStore {
     /// KTD2: spend controls keep working while a CLI lane drains; only a spend fetch
     /// already in flight coalesces the click.
     public func refreshAPISpendOnly() async {
-        if apiSpendInFlight { return }
-        apiSpendInFlight = true
+        if apiSpendFetchTask != nil { return }
         visibleRefreshOperationDepth += 1
         apiSpendUserRefreshDepth += 1
         recomputeRefreshing()
         defer {
-            apiSpendInFlight = false
             visibleRefreshOperationDepth -= 1
             apiSpendUserRefreshDepth -= 1
             recomputeRefreshing()
@@ -1037,7 +1043,23 @@ public final class UsageStore {
 
     private func refreshAPISpend() async {
         guard !isPreparingToQuit else { return }
-        let spendPeriod = preferences.apiSpendPeriod
+        if let apiSpendFetchTask {
+            await apiSpendFetchTask.value
+            return
+        }
+        let task = Task {
+            defer { apiSpendFetchTask = nil }
+            var period: APISpendPeriod
+            repeat {
+                period = apiSpendPeriod
+                await fetchAPISpend(period: period)
+            } while !isPreparingToQuit && period != apiSpendPeriod
+        }
+        apiSpendFetchTask = task
+        await task.value
+    }
+
+    private func fetchAPISpend(period spendPeriod: APISpendPeriod) async {
         let spendResults = await withTaskGroup(of: (ProviderID, APISpendSnapshot).self) { group in
             for provider in apiSpendProviders {
                 guard let surface = UsageSurface.api(for: provider.id),
@@ -1302,10 +1324,14 @@ public final class UsageStore {
     }
 
     private func mergeSpend(id: ProviderID, fresh: APISpendSnapshot) {
+        let date = now()
+        // A request can complete after its selected period or vendor cycle ends.
+        guard fresh.matchesSelectedPeriod(apiSpendPeriod, now: date) else { return }
         let next: APISpendSnapshot
         if case .stale(let reason) = fresh.freshness,
            fresh.amount == nil,
-           let prior = apiSpendSnapshots[id], prior.amount != nil {
+           let prior = apiSpendSnapshots[id], prior.amount != nil,
+           prior.isSamePeriod(as: fresh, now: date) {
             next = prior.markedStale(reason)
         } else {
             next = fresh
@@ -1362,10 +1388,15 @@ public final class UsageStore {
     }
 
     public func apiSpendSnapshot(for id: ProviderID) -> APISpendSnapshot {
-        apiSpendSnapshots[id] ?? .pending(
+        let date = now()
+        let period = apiSpendPeriod
+        if let snapshot = apiSpendSnapshots[id], snapshot.matchesSelectedPeriod(period, now: date) {
+            return snapshot
+        }
+        return .pending(
             providerID: id,
             displayName: apiSpendDisplayNames[id] ?? id.raw,
-            periodLabel: preferences.apiSpendPeriod.label
+            periodLabel: period.label
         )
     }
 
@@ -1400,6 +1431,8 @@ extension Array where Element: Hashable {
 
 extension UsageStore: AccountProbeSchedulerHost {
     var schedulerNow: Date { now() }
+    var schedulerAwakeTime: TimeInterval? { awakeTime?() }
+    var schedulerBudgetNow: Date { budgetNow() }
 
     var schedulerChosenInterval: TimeInterval {
         LaneSchedule.chosenInterval(minutes: preferences.pollIntervalMinutes)

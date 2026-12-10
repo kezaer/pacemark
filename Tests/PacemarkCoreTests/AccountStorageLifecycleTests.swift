@@ -1,8 +1,70 @@
+import Darwin
 import Foundation
 import Testing
 @testable import PacemarkCore
 
 @Suite struct AccountStorageLifecycleTests {
+    @Test func aCancelledLegacyWrapperBlocksRemovalAfterSuccessorStaging() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-legacy-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = try #require(PacemarkOwnedHome(ProviderAccount(id: AccountID("legacy"), providerID: .codex, label: "Legacy")))
+        let directory = try AccountStorage.ensureDirectories(for: home, baseDirectoryURL: root)
+        let pending = directory.appendingPathComponent(".pacemark-setup-pending")
+        let marker = SetupCompletionMarker(
+            pendingPath: pending.path, completedPath: directory.appendingPathComponent(".pacemark-setup-complete").path
+        )
+        try Data("setup:standard:\(getpid())\n".utf8).write(to: pending)
+        #expect(AccountStorage.setupHandoffIsActive(marker: marker))
+
+        AccountStorage.clearSetupCompletionMarkers(marker)
+        #expect(!AccountStorage.setupHandoffIsActive(marker: marker))
+        #expect(AccountStorage.abandonedHandoffIsRunning(marker: marker))
+        #expect(throws: (any Error).self) { try AccountStorage.removeDirectories(for: home, baseDirectoryURL: root) }
+
+        let successor = try AccountStorage.prepareSetupCompletionMarker(marker)
+        AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: successor)
+        #expect(AccountStorage.abandonedHandoffIsRunning(marker: marker))
+        #expect(throws: (any Error).self) { try AccountStorage.removeDirectories(for: home, baseDirectoryURL: root) }
+
+        try FileManager.default.removeItem(at: pending)
+        try AccountStorage.removeDirectories(for: home, baseDirectoryURL: root)
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    @Test(arguments: [false, true])
+    func removalWaitsForACancelledWrapperThatIsStillRunning(superseded: Bool) throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pacemark-storage-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let account = ProviderAccount(id: AccountID("selected"), providerID: .codex, label: "Selected")
+        let home = try #require(PacemarkOwnedHome(account))
+        let accountURL = try AccountStorage.ensureDirectories(for: home, baseDirectoryURL: root)
+        let marker = SetupCompletionMarker(
+            pendingPath: accountURL.appendingPathComponent(".pacemark-setup-pending").path,
+            completedPath: accountURL.appendingPathComponent(".pacemark-setup-complete").path
+        )
+        let generation = try AccountStorage.prepareSetupCompletionMarker(marker)
+        let claimed = URL(fileURLWithPath: AccountStorage.generatedPendingPath(marker, generation: generation))
+        try Data("setup:standard:\(generation):\(getpid())\n".utf8).write(to: claimed)
+
+        AccountStorage.clearSetupCompletionMarkers(marker)
+        if superseded {
+            let successor = try AccountStorage.prepareSetupCompletionMarker(marker)
+            AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: generation)
+            #expect(AccountStorage.setupHandoffIsActive(marker: marker))
+            AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: successor)
+        }
+        #expect(!AccountStorage.setupHandoffIsActive(marker: marker))
+        #expect(throws: (any Error).self) {
+            try AccountStorage.removeDirectories(for: home, baseDirectoryURL: root)
+        }
+        #expect(FileManager.default.fileExists(atPath: accountURL.path))
+
+        try FileManager.default.removeItem(at: claimed)
+        try AccountStorage.removeDirectories(for: home, baseDirectoryURL: root)
+        #expect(!FileManager.default.fileExists(atPath: accountURL.path))
+    }
+
     @Test func additionalAccountDirectoriesAreOwnerOnlyAndRemovalIsExact() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("pacemark-storage-\(UUID().uuidString)", isDirectory: true)
@@ -231,7 +293,7 @@ import Testing
             .appendingPathComponent("Setup", isDirectory: true)
             .appendingPathComponent(".pacemark-claude-setup-pending").path)
 
-        try AccountStorage.prepareSetupCompletionMarker(marker)
+        let generation = try AccountStorage.prepareSetupCompletionMarker(marker)
         #expect(AccountStorage.setupHandoffIsActive(
             for: SetupCapableAccount(account)!, builtInClaudeWorkspace: workspace
         ))
@@ -239,7 +301,7 @@ import Testing
         let activeWhileMarkerPresent = await storage.setupHandoffIsActive(for: SetupCapableAccount(account)!)
         #expect(activeWhileMarkerPresent)
 
-        AccountStorage.clearPreparedSetupCompletionMarker(marker)
+        AccountStorage.clearPreparedSetupCompletionMarker(marker, generation: generation)
         let activeAfterClear = await storage.setupHandoffIsActive(for: SetupCapableAccount(account)!)
         #expect(!activeAfterClear)
     }

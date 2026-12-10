@@ -359,6 +359,7 @@ public actor OpenCodeCLIUsageSource: OpenCodeUsageSource {
     private let interpreter: String?
 
     private var resolved: (executable: String, loginPath: String)?
+    /// The binary last read as passing. Reused by timer polls only; a user request asks again.
     private var passingVersion: VersionMemoKey?
     /// The binary last read as below the floor. A 1.x `--version` is not side-effect free (it
     /// appends to the user's real log and can reset `~/.cache/opencode`), so an unchanged
@@ -414,10 +415,13 @@ public actor OpenCodeCLIUsageSource: OpenCodeUsageSource {
         try? FileManager.default.createDirectory(atPath: workingDirectory, withIntermediateDirectories: true)
 
         let memoKey = Self.memoKey(for: executable)
-        if let memoKey, memoKey == tooOldVersion, !UserRequestedProbeContext.isUserRequested {
+        let isUserRequested = UserRequestedProbeContext.isUserRequested
+        if let memoKey, memoKey == tooOldVersion, !isUserRequested {
             return .failed(.updateRequired)
         }
-        if memoKey == nil || memoKey != passingVersion {
+        // A user request asks again whatever the memo says, both ways: it is the only way a
+        // shim that swaps 2.x for 1.x behind an unchanged file is seen before `api` runs on 1.x.
+        if memoKey == nil || memoKey != passingVersion || isUserRequested {
             passingVersion = nil
             tooOldVersion = nil
             let version = await run(.version, executable: executable, environment: environment)
@@ -583,9 +587,8 @@ public struct OpenCodeVersion: Sendable, Equatable, Comparable {
 
 // MARK: - Capture cache
 
-/// KTD8: coalesces in-flight captures per account home, so a user request during a timer probe
-/// joins it instead of starting a second client. It keeps no finished result: one provider on
-/// one serial lane is the only consumer, unlike Cursor's cache.
+/// KTD8: coalesces in-flight captures per account home without keeping finished results.
+/// The scheduler waits for a timer capture before starting the user-requested version check.
 public actor OpenCodeUsageCaptureCache: OpenCodeUsageSource {
     private struct Entry {
         let id: UUID

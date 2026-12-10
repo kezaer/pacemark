@@ -4,7 +4,7 @@ import PacemarkCore
 final class DemoLaunchAtLogin: LaunchAtLoginControlling, @unchecked Sendable {
     private let lock = NSLock()
     private var enabled = false
-    var isEnabled: Bool { lock.withLock { enabled } }
+    var status: LaunchAtLoginStatus { lock.withLock { enabled ? .enabled : .notRegistered } }
     func setEnabled(_ enabled: Bool) throws { lock.withLock { self.enabled = enabled } }
 }
 
@@ -70,5 +70,5 @@ extension AppComposition {
     }
 
     static let settingsDuplicateDetector = makeSettingsDuplicateDetector(isDemo: usesIsolatedServices())
-    static let settingsLaunchControl: any LaunchAtLoginControlling = DemoFixture.isEnabled ? DemoLaunchAtLogin() : LaunchAtLogin()
+    static let settingsLaunchControl: any LaunchAtLoginControlling = usesIsolatedServices() ? DemoLaunchAtLogin() : LaunchAtLogin()
 }

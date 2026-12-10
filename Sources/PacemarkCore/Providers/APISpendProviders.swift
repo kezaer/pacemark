@@ -87,12 +87,13 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
             currency: total.currency,
             periodLabel: range.label,
             capturedAt: now(),
-            freshness: .live
+            freshness: .live,
+            readPeriod: range.readPeriod
         )
     }
 
     private func stale(_ range: APISpendRange, _ reason: FailureReason) -> APISpendSnapshot {
-        .stale(providerID: id, displayName: displayName, periodLabel: range.label, reason: reason)
+        .stale(providerID: id, displayName: displayName, periodLabel: range.label, reason: reason, readPeriod: range.readPeriod)
     }
 }
 
@@ -188,12 +189,13 @@ public struct AnthropicAPISpendProvider: APISpendProvider {
             currency: total.currency,
             periodLabel: range.label,
             capturedAt: now(),
-            freshness: .live
+            freshness: .live,
+            readPeriod: range.readPeriod
         )
     }
 
     private func stale(_ range: APISpendRange, _ reason: FailureReason) -> APISpendSnapshot {
-        .stale(providerID: id, displayName: displayName, periodLabel: range.label, reason: reason)
+        .stale(providerID: id, displayName: displayName, periodLabel: range.label, reason: reason, readPeriod: range.readPeriod)
     }
 }
 

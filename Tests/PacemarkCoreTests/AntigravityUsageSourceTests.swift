@@ -486,6 +486,17 @@ private final class MemoryBox: @unchecked Sendable {
 }
 
 struct AntigravityUsageSourceProcessTests {
+    @Test func aProbeRefusesToSpawnWhenTheNoBrowserShimCannotBePrepared() async throws {
+        let fake = try FakeAgy(privateScript: true)
+        defer { fake.remove() }
+        let source = fake.source()
+        let noBrowserDir = await source.noBrowserBinDirectoryPath
+        try Data("blocker".utf8).write(to: URL(fileURLWithPath: noBrowserDir))
+
+        #expect(await source.capture() == .failed(.transient(.spawnFailed)))
+        #expect(fake.argv.isEmpty)
+    }
+
     @Test func liveFixturesReturnFourBucketsAndZeroCredits() async throws {
         let fake = try FakeAgy()
         defer { fake.remove() }

@@ -41,6 +41,8 @@ public enum LaneSchedule {
         /// Decided when the attempt starts (KTD4): a first success after backoff, or the
         /// first capture after a sign-in, must not report its stretched gap as the lane's.
         public var lastGapOnCadence: Bool
+        public var lastAttemptAwake: TimeInterval?
+        public var lastGapSuspended: TimeInterval
         var lastFailureEnd: Date?
         /// A foreground or recovery event may move a backoff deadline earlier once per
         /// failure streak for that trigger. The floor still begins at the last completion.
@@ -57,7 +59,9 @@ public enum LaneSchedule {
             isNeverSignedIn: Bool = false,
             forcedDue: Bool = true,
             resetDeadline: Date? = nil,
-            lastGapOnCadence: Bool = true
+            lastGapOnCadence: Bool = true,
+            lastAttemptAwake: TimeInterval? = nil,
+            lastGapSuspended: TimeInterval = 0
         ) {
             self.key = key
             self.isPrimary = isPrimary
@@ -68,13 +72,15 @@ public enum LaneSchedule {
             self.forcedDue = forcedDue
             self.resetDeadline = resetDeadline
             self.lastGapOnCadence = lastGapOnCadence
+            self.lastAttemptAwake = lastAttemptAwake
+            self.lastGapSuspended = lastGapSuspended
         }
 
         /// Gap between the last two attempts — the measured cadence the account actually
         /// experienced (KTD4). Nil until two attempts exist.
         public var attemptGap: TimeInterval? {
             guard let lastAttempt, let previousAttempt else { return nil }
-            return lastAttempt.timeIntervalSince(previousAttempt)
+            return max(0, lastAttempt.timeIntervalSince(previousAttempt) - lastGapSuspended)
         }
 
         /// Accounts in backoff or on the never-signed-in rule are stretched on purpose;
@@ -172,6 +178,22 @@ public enum LaneSchedule {
         return due
     }
 
+    /// Persist this adjustment once so that the due time stays fixed after a rollback.
+    static func clampingFutureAttempts(_ record: AccountRecord, now: Date) -> AccountRecord {
+        var record = record
+        if let last = record.lastAttempt, last > now { record.lastAttempt = now }
+        if let previous = record.previousAttempt, let last = record.lastAttempt, previous > last {
+            record.previousAttempt = last
+        }
+        if let failure = record.lastFailureEnd, failure > now {
+            record.lastFailureEnd = now
+            if let expedited = record.expeditedDue {
+                record.expeditedDue = now.addingTimeInterval(expedited.timeIntervalSince(failure))
+            }
+        }
+        return record
+    }
+
     public static func isDue(
         _ record: AccountRecord,
         now: Date,
@@ -236,6 +258,15 @@ public enum LaneSchedule {
     }
 
     // MARK: Duty cycle (KTD4)
+
+    static func suspendedTime(wallElapsed: TimeInterval, awakeElapsed: TimeInterval) -> TimeInterval {
+        max(0, wallElapsed - awakeElapsed)
+    }
+
+    static func probeSpan(start: Date, end: Date, awakeElapsed: TimeInterval?) -> ProbeSpan {
+        guard let awakeElapsed else { return ProbeSpan(start: start, end: end) }
+        return ProbeSpan(start: end.addingTimeInterval(-max(0, awakeElapsed)), end: end)
+    }
 
     public static func window(chosen: TimeInterval) -> TimeInterval { 2 * chosen }
 

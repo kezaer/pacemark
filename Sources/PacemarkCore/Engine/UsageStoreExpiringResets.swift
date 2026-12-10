@@ -1,7 +1,10 @@
 import Foundation
 
 extension UsageStore {
-    public func systemClockDidChange() { expiringResets.reconcile(self) }
+    public func systemClockDidChange() {
+        reschedulePolling()
+        expiringResets.reconcile(self)
+    }
 
     public func setExpiringResetsEnabled(_ enabled: Bool) {
         expiringResets.setEnabled(enabled, store: self)

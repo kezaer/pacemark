@@ -129,7 +129,7 @@ enum SetupSessions {
 
     private static var coordinator: SetupSessionCoordinator?
     private static weak var store: UsageStore?
-    private static var preparedScripts: [AccountKey: PreparedScript] = [:]
+    private static var preparedScripts: [AccountKey: [URL: PreparedScript]] = [:]
     private static var activeScripts: [AccountKey: PreparedScript] = [:]
     /// KTD13 live-QA correction: the application that actually owns the account's open
     /// handoff. New handoffs use the
@@ -179,7 +179,9 @@ enum SetupSessions {
             owned.forceCancel(key)
             completionTasks.removeValue(forKey: key)?.cancel()
             checkNowTasks.removeValue(forKey: key)?.cancel()
-            preparedScripts.removeValue(forKey: key)
+            if let staged = preparedScripts.removeValue(forKey: key) {
+                for script in staged.values { try? FileManager.default.removeItem(at: script.scriptURL) }
+            }
             if let staged = activeScripts.removeValue(forKey: key) {
                 try? FileManager.default.removeItem(at: staged.scriptURL)
             }
@@ -205,7 +207,7 @@ enum SetupSessions {
     }
 
     static func hasDemoBoundary(_ owned: SetupSessionCoordinator) -> Bool { coordinator === owned }
-    static var outstandingScriptCount: Int { preparedScripts.count + activeScripts.count }
+    static var outstandingScriptCount: Int { preparedScripts.values.reduce(activeScripts.count) { $0 + $1.count } }
     static var outstandingCompletionTaskCount: Int { completionTasks.count }
 
     private struct InertDemoExecutableLocator: CLIExecutableLocating {
@@ -219,7 +221,16 @@ enum SetupSessions {
 
     /// Test seam: production reads a staged handoff only through `openPreparedHandoff`.
     static func stagedHandoff(for key: AccountKey) -> PreparedScript? {
-        preparedScripts[key]
+        preparedScripts[key]?.values.first
+    }
+
+    private static func takePreparedScript(_ handoff: PreparedSetupHandoff) -> PreparedScript? {
+        guard let url = handoff.stagedScriptURL else { return nil }
+        let prepared = preparedScripts[handoff.accountKey]?.removeValue(forKey: url)
+        if preparedScripts[handoff.accountKey]?.isEmpty == true {
+            preparedScripts.removeValue(forKey: handoff.accountKey)
+        }
+        return prepared
     }
 
     /// KTD13: the application recorded when this account's handoff opened, or nil when none was
@@ -1051,9 +1062,10 @@ enum SetupSessions {
         requestedTrustReasons.removeValue(forKey: account.key)
         // Review #1: the user abandoned this attempt, so its refusal describes nothing.
         refusedHandoffPurposes.removeValue(forKey: account.key)
-        let prepared = preparedScripts.removeValue(forKey: account.key)
-            ?? activeScripts.removeValue(forKey: account.key)
-        cancellationCleanup(account, prepared)
+        if let staged = preparedScripts.removeValue(forKey: account.key) {
+            for script in staged.values { try? FileManager.default.removeItem(at: script.scriptURL) }
+        }
+        cancellationCleanup(account, activeScripts.removeValue(forKey: account.key))
         coordinator?.forceCancel(account.key)
         store?.cancelAccountRemoval(account.key)
         SetupSessionActivity.shared.set(nil, for: account.key)
@@ -1368,13 +1380,14 @@ enum SetupSessions {
 
         switch preparation {
         case .success(let preparedScript):
-            preparedScripts[account.key] = preparedScript
+            preparedScripts[account.key, default: [:]][preparedScript.scriptURL] = preparedScript
             return .success(PreparedSetupHandoff(
                 accountKey: account.key,
                 mode: mode,
                 purpose: purpose,
                 claudeScriptKind: preparedScript.claudeScriptKind,
-                antigravityTarget: preparedScript.antigravityTarget
+                antigravityTarget: preparedScript.antigravityTarget,
+                stagedScriptURL: preparedScript.scriptURL
             ))
         case .failure(let failure):
             // Review #1: the refusal is the one place this purpose still exists — the
@@ -1503,7 +1516,7 @@ enum SetupSessions {
         openScript: (URL, URL) async -> Bool,
         copy: (String) -> Bool
     ) async -> SetupOpenResult {
-        guard let prepared = preparedScripts.removeValue(forKey: handoff.accountKey) else {
+        guard let prepared = takePreparedScript(handoff) else {
             return .failure(.stagingFailed)
         }
         let generation: String
@@ -1520,7 +1533,7 @@ enum SetupSessions {
         guard let terminalApplicationURL = handoffTerminalApplicationURL(
             resolveApplication: resolveTerminalApplication
         ) else {
-            AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
+            AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker, generation: generation)
             try? FileManager.default.removeItem(at: prepared.scriptURL)
             return copy(prepared.manualCommand)
                 ? .failure(.terminalRejected)
@@ -1544,7 +1557,7 @@ enum SetupSessions {
             )
         } catch {
             if prepared.antigravityTarget != nil || handoff.accountKey.providerID == .codex {
-                AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
+                AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker, generation: generation)
                 try? FileManager.default.removeItem(at: prepared.scriptURL)
                 return .failure(.stagingFailed)
             }
@@ -1561,7 +1574,7 @@ enum SetupSessions {
         }
         guard opened else {
             activeScripts.removeValue(forKey: handoff.accountKey)
-            AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
+            AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker, generation: generation)
             try? FileManager.default.removeItem(at: prepared.scriptURL)
             return copy(prepared.manualCommand)
                 ? .failure(.terminalRejected)
@@ -1574,9 +1587,8 @@ enum SetupSessions {
     }
 
     static func discardPreparedHandoff(_ handoff: PreparedSetupHandoff) async {
-        guard let prepared = preparedScripts.removeValue(forKey: handoff.accountKey) else { return }
+        guard let prepared = takePreparedScript(handoff) else { return }
         await Task.detached(priority: .utility) {
-            AccountStorage.clearPreparedSetupCompletionMarker(prepared.completionMarker)
             try? FileManager.default.removeItem(at: prepared.scriptURL)
         }.value
     }
