@@ -373,7 +373,7 @@ enum LedgerIdentityBadge: Equatable {
     var isConnected: Bool { self != .stale }
     var icon: String? { self == .connected ? "checkmark" : nil }
 
-    var widthWithGap: CGFloat {
+    @MainActor var widthWithGap: CGFloat {
         LedgerIdentityNameLine.chipWidth(title, icon: icon, outlined: isConnected) + LedgerMetrics.nameGap
     }
 }
