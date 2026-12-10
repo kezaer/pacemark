@@ -1014,6 +1014,8 @@ struct OpenCodeUsageSourceProcessTests {
         let fake = try FakeOpenCode()
         defer { fake.remove() }
         try fake.set("usage", fixture: "refreshok")
+        // A token refresh can be silent past a one-second output timeout.
+        try fake.hook("usage", pre: "sleep 3\n")
         guard case .goUsage = await fake.source().capture(home: .builtIn) else {
             Issue.record("the refreshed reading was lost")
             return

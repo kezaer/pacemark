@@ -177,12 +177,27 @@ struct CLIVersionReaderTests {
         }
     }
 
-    /// `yes --version` prints forever and never exits. Its output exercises the 4 KB read cap.
-    @Test func aCLIThatNeverExitsIsNilByTheDeadline() async {
+    @Test func aCLIThatKeepsRunningIsStoppedByTheVersionDeadline() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pacemark-version-deadline-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = directory.appendingPathComponent("cli")
+        let watchdog = directory.appendingPathComponent("deadline-missed")
+        // Exceed the 4 KB cap, then keep stdout open until the fixture watchdog fires.
+        try Data("""
+        printf '%05000d' 0
+        sleep 45
+        : > "$VERSION_WATCHDOG"
+        """.utf8).write(to: script)
         let output = await CLIProcessThread.run {
-            CLIVersionReader.runVersion(executablePath: "/usr/bin/yes", loginPath: "/usr/bin:/bin", deadline: 8)
+            CLIVersionReader.runVersion(
+                executablePath: script.path, loginPath: "/usr/bin:/bin",
+                inherited: ["VERSION_WATCHDOG": watchdog.path], interpreter: "/bin/sh", deadline: 8
+            )
         }
         #expect(output == nil)
+        #expect(!FileManager.default.fileExists(atPath: watchdog.path))
     }
 
     /// System binaries rather than a script written here: running a just-written script

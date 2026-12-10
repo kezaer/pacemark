@@ -5,9 +5,13 @@ import Testing
 
 struct StdioChildProcessTests {
     @Test func aChildHandedToTheReaperIsCollectedAfterExit() async throws {
-        let pid = try spawnChild("exit 0")
+        let pid = try spawnChild("exec /bin/sleep 300")
+        var status = siginfo_t()
+        try #require(waitid(P_PID, id_t(pid), &status, WEXITED | WNOHANG | WNOWAIT) == 0)
+        try #require(status.si_pid == 0, "The child must still be running at handoff")
 
         ChildProcessReaper.reapWhenExited(pid)
+        try #require(kill(pid, SIGTERM) == 0)
 
         let deadline = ContinuousClock.now + .seconds(30)
         while !isReaped(pid), ContinuousClock.now < deadline {
@@ -66,7 +70,7 @@ struct StdioChildProcessTests {
         let groups = CLIProcessGroups()
         func spawn() -> StdioChildProcess? {
             StdioChildProcess.spawn(
-                path: "/bin/sh", arguments: ["sh", "-c", "sleep 30 & echo $!; wait"],
+                path: "/bin/sh", arguments: ["sh", "-c", "sleep 300 & echo $!; wait"],
                 environment: ["PATH": "/usr/bin:/bin"], workingDirectory: NSTemporaryDirectory(), groups: groups
             )
         }

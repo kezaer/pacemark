@@ -48,9 +48,14 @@ struct WarmUpCLISenderTests {
     }
 
     @Test func exitedLeaderDoesNotWaitForInheritedStderr() async throws {
-        let fake = try FakeWarmUpCLI("/bin/sleep 300 &\nexit 0")
+        let fake = try FakeWarmUpCLI("""
+        (sleep 30; : > "$HOME/stderr-held-open") &
+        exit 0
+        """)
         defer { fake.remove() }
-        #expect(await fake.sender().send(fake.claudeRequest()) { true } == .sent)
+        let watchdog = fake.directory.appendingPathComponent("stderr-held-open")
+        #expect(await fake.sender(timeout: 120).send(fake.claudeRequest()) { true } == .sent)
+        #expect(!FileManager.default.fileExists(atPath: watchdog.path))
     }
 
     @Test(arguments: [true, false])

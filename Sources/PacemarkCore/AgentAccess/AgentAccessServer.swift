@@ -22,7 +22,7 @@ public final class AgentAccessServer: @unchecked Sendable {
     private let onFailure: @Sendable (AgentAccessServerError) -> Void
     private let makeListener: @Sendable (NWParameters) throws -> any AgentAccessListener
     private let queue = DispatchQueue(label: "Pacemark.AgentAccess")
-    private let failureQueue = DispatchQueue(label: "Pacemark.AgentAccess.Failure")
+    private let failureQueue: DispatchQueue
     // All mutable state and all Network.framework callbacks are confined to queue.
     private var listener: (any AgentAccessListener)?
     private var listenerRelease: DispatchGroup?
@@ -48,10 +48,12 @@ public final class AgentAccessServer: @unchecked Sendable {
         serverVersion: String,
         instructions: String,
         onFailure: @escaping @Sendable (AgentAccessServerError) -> Void,
+        failureQueue: DispatchQueue = DispatchQueue(label: "Pacemark.AgentAccess.Failure"),
         makeListener: @escaping @Sendable (NWParameters) throws -> any AgentAccessListener
     ) {
         messages = MCPMessages(tools: tools, serverVersion: serverVersion, instructions: instructions)
         self.onFailure = onFailure
+        self.failureQueue = failureQueue
         self.makeListener = makeListener
     }
 

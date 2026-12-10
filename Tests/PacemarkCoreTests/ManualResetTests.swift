@@ -289,12 +289,19 @@ struct ManualResetTests {
         let account = ProviderAccount.builtIn(for: .codex)
         let provider = RefreshFixture(reading: Self.reading(), failsFirst: false)
         provider.gate.suspendNextFetch()
+        defer { provider.gate.release() }
         var store: UsageStore? = makeStore(accounts: [account], consumer: Consumer([]), providers: [provider])
         let scheduler = try #require(store?.scheduler)
         // The action requests a follow-up behind a probe that started before it.
         scheduler.requestPostAccountAction(account.key)
         await provider.gate.waitUntilStarted()
         let (completions, signal) = AsyncStream.makeStream(of: Bool.self)
+        let watchdog = Task.detached {
+            do { try await Task.sleep(for: .seconds(60)) }
+            catch { return }
+            signal.finish()
+        }
+        defer { watchdog.cancel() }
         let deadline = reason == "timeout" ? ContinuousClock.now + .milliseconds(250) : nil
         scheduler.requestPostAccountAction(account.key, until: deadline) {
             signal.yield($0)
@@ -309,7 +316,7 @@ struct ManualResetTests {
         default: break
         }
         var iterator = completions.makeAsyncIterator()
-        #expect(await iterator.next() == false)
+        #expect(await iterator.next() == false, "Expected a scheduler callback before the test watchdog")
         provider.gate.release()
         await scheduler.waitUntilLanesIdle()
     }

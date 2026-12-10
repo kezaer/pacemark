@@ -624,9 +624,21 @@ struct AntigravityUsageSourceProcessTests {
             at: try #require(Bundle.module.url(forResource: "antigravity-usage-signed-out", withExtension: "stderr")),
             to: fake.directory.appendingPathComponent("usage.stderr")
         )
-        try fake.hook("usage", pre: "sleep 60 &\necho $! > \"$dir/child.pid\"\ncat \"$dir/usage.stderr\" >&2\nwait\n")
-        let source = fake.source(deadline: 30)
+        try fake.hook("usage", pre: """
+        sleep 300 &
+        worker=$!
+        echo "$worker" > "$dir/child.pid"
+        cat "$dir/usage.stderr" >&2
+        sleep 30
+        : > "$dir/waited-after-prompt"
+        kill "$worker"
+        wait "$worker"
+        exit 1
+        """)
+        let watchdog = fake.directory.appendingPathComponent("waited-after-prompt")
+        let source = fake.source(deadline: 120)
         #expect(await source.capture() == .failed(.signedOut))
+        #expect(!FileManager.default.fileExists(atPath: watchdog.path))
         let leader = try #require(fake.pids("usage").first)
         let child = try #require(pid_t(fake.text("child.pid")))
         #expect(await processHasExited(leader))
@@ -641,6 +653,7 @@ struct AntigravityUsageSourceProcessTests {
         // A full refresh while still signed out re-checks with browser launches suppressed and
         // stays signed out without letting routine polls resume.
         #expect(await userRequested(source, origin: .fullRefresh) == .failed(.signedOut))
+        #expect(!FileManager.default.fileExists(atPath: watchdog.path))
         #expect(fake.count(.usage) == 2)
         let afterFullRefresh = fake.argv.count
         #expect(await source.capture() == .failed(.signedOut))
