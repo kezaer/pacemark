@@ -52,7 +52,7 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
 
 @MainActor
 @Suite struct OpenCodeStoreTests {
-    private static let fixtureDate = Date(timeIntervalSince1970: 2_000_000_000)
+    private nonisolated static let fixtureDate = Date(timeIntervalSince1970: 2_000_000_000)
     private let go = OpenCodeCapture.goUsage(OpenCodeGoUsage(
         rolling: .init(percentUsed: 10, isLimited: false, resetsAt: fixtureDate.addingTimeInterval(18_000)),
         weekly: .init(percentUsed: 20, isLimited: false, resetsAt: fixtureDate.addingTimeInterval(604_800)),
