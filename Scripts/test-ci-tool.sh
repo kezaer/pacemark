@@ -480,13 +480,12 @@ class Batch(unittest.TestCase):
             for item in patches:
                 item.stop()
 
-    def test_a_passing_batch_posts_on_every_head_after_its_cleanup(self):
+    def test_a_passing_batch_posts_on_every_head_after_all_cleanup(self):
         code, events = self.run_batch(None, "success")
         self.assertEqual(code, 0)
-        self.assertEqual(events[:5], ["cancel:a", "clear", "success:a:swift build + swift test", "success:a:Mac app tests",
-                                      "success:a:QA display and rendered layout"])
-        self.assertEqual(events[5:7], ["cancel:c", "clear"])
-        self.assertEqual(len([e for e in events if e.startswith("success:c:")]), 3)
+        self.assertEqual(events[:4], ["cancel:a", "clear", "cancel:c", "clear"])
+        jobs = ["swift build + swift test", "Mac app tests", "QA display and rendered layout"]
+        self.assertEqual(events[4:], [f"success:{h}:{job}" for h in "ac" for job in jobs])
 
     def test_a_failing_batch_posts_nothing_and_a_partial_one_leaves_hosted_runs(self):
         self.assertEqual(self.run_batch(None, "failure"), (1, []))
