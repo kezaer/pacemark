@@ -112,6 +112,46 @@ struct APISpendProviderTests {
         #expect(fetcher.lastURL?.query?.contains("bucket_width=1d") == true)
     }
 
+    /// Without `limit` the endpoint returns only 7 daily buckets, so a month-to-date total
+    /// silently dropped the latest days and read $0 for recent spend.
+    @Test func openAIAsksForAFullPeriodAndSumsEveryPage() async {
+        let firstPage = #"{"object":"page","data":[{"results":[{"amount":{"value":0.5,"currency":"usd"}}]}],"has_more":true,"next_page":"page-2"}"#
+        let secondPage = #"{"object":"page","data":[{"results":[{"amount":{"value":2.25,"currency":"usd"}}]}],"has_more":false,"next_page":null}"#
+        let fetcher = MockFetcher([
+            .success(HTTPResult(status: 200, body: Data(firstPage.utf8))),
+            .success(HTTPResult(status: 200, body: Data(secondPage.utf8))),
+        ])
+        let provider = OpenAIAPISpendProvider(credentials: store(.openAI), http: fetcher, now: { now })
+
+        let snapshot = await provider.fetchSpend(period: .currentMonth)
+
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.amount == 2.75)
+        #expect(fetcher.requestCount == 2)
+        let queries = fetcher.requestedURLs.map { url in
+            Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).compactMap { item in
+                item.value.map { (item.name, $0) }
+            })
+        }
+        #expect(queries[0]["limit"] == "31")
+        #expect(queries[0]["page"] == nil)
+        #expect(queries[1]["page"] == "page-2")
+        #expect(queries[1]["start_time"] == queries[0]["start_time"])
+        #expect(queries[1]["limit"] == queries[0]["limit"])
+    }
+
+    @Test func openAIFailsClosedWhenPaginationTokenIsMissing() async {
+        let body = #"{"object":"page","data":[{"results":[{"amount":{"value":1,"currency":"usd"}}]}],"has_more":true}"#
+        let fetcher = MockFetcher(status: 200, body: body)
+        let provider = OpenAIAPISpendProvider(credentials: store(.openAI), http: fetcher, now: { now })
+
+        let snapshot = await provider.fetchSpend(period: .currentMonth)
+
+        #expect(snapshot.freshness == .stale(.decode("Couldn’t read OpenAI cost response")))
+        #expect(snapshot.amount == nil)
+        #expect(fetcher.requestCount == 1)
+    }
+
     @Test func anthropicConvertsFractionalCentsToDollars() async {
         let json = """
         { "data": [
