@@ -32,7 +32,7 @@ struct ProductLedgerLayoutTests {
         let snapshot = UsageSnapshot(providerID: .grok, windows: [window], planLabel: nil, capturedAt: readAt,
                                      freshness: retained ? .stale(.transient("Retrying")) : .live)
         let health = ReadingHealth(snapshot: snapshot, isRemembered: remembered)
-        let expected = ResetPresentation(window: window, now: now, health: health, capturedAt: readAt)
+        let expected = ResetPresentation(window: window, now: now, health: health)
 
         let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, isRemembered: remembered)
         let table = MenuBarWindowResolver(
@@ -44,7 +44,7 @@ struct ProductLedgerLayoutTests {
             requiresStandardSection: false, showsCodexSparkCounters: true, isRemembered: remembered
         )
         let standard = UsageBarsStack(windows: [window], percentageMode: .remaining, now: now, dimmed: retained,
-                                      meterStyle: .default, health: health, capturedAt: readAt)
+                                      meterStyle: .default, health: health)
         let cell = try #require(compact.placedWindows(columns: [kind]).first ?? nil)
         let meter = UsageBarView(window: window, percentageMode: .remaining, now: now,
                                  meterStyle: .default, reset: standard.reset(for: window))

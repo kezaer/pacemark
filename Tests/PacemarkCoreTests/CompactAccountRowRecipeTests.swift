@@ -714,7 +714,8 @@ struct RememberedResetPresentationTests {
         #expect(engine.rowStateLabel == "Stale")
         #expect(engine.lastReadLabel == nil)
         #expect(engine.shownWindows.map(\.displayedPercentage) == [nil, 10])
-        #expect(engine.tooltip.contains("Unavailable"))
+        // Its 5-hour window is past its cached reset: no number, and the reset it last reported.
+        #expect(engine.tooltip.contains(": Reset "))
         #expect(engine.accessibilityValue.contains("resets in 2 days"))
         #expect(!engine.accessibilityValue.contains("last read"))
         #expect(!engine.tooltip.contains("not read since"))

@@ -24,29 +24,31 @@ public struct ResetPresentation: Sendable, Equatable {
     }
 
     public init(
-        window: UsageWindow, now: Date, health: ReadingHealth? = nil, capturedAt: Date? = nil,
+        window: UsageWindow, now: Date, health: ReadingHealth? = nil,
         timeZone: TimeZone = .current, locale: Locale = .current
     ) {
         let remembered = health?.isRemembered == true
+        // A stale reading keeps the reset it last reported, so the cell still says when the
+        // window resets; the reading's age is the footer's to tell.
+        let retained = !remembered && (health?.failure != nil || !window.freshness.isLive)
+        let tip = health?.status.retainedReadingTip ?? AccountHealth.lastReadingLabel
+        let cachedDeadline = PaceEligibility.effectiveDeadline(for: window, now: now)
+            .flatMap { $0.timeIntervalSinceReferenceDate.isFinite ? $0 : nil }
         if remembered, let missed = Self.missedReset(for: window, now: now, timeZone: timeZone, locale: locale) {
             self = missed
+        } else if retained, let deadline = cachedDeadline, !(deadline > now) {
+            // The cached reset has passed, so the cached amount no longer holds. Checked before
+            // the hidden-value case: a failed refresh can keep the deadline of a window whose
+            // value it has already hidden, and the cell still says when it reset.
+            let short = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale, compact: true))"
+            let sentence = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale))"
+            self.init(text: short, spoken: sentence, help: "\(sentence)\n\(tip)", isRetained: true, isMissed: true)
         } else if UsageMeterReading(window: window).hidesValue {
             self.init(spoken: "reset time unavailable")
-        } else if !remembered, health?.failure != nil || !window.freshness.isLive {
-            // A stale reading keeps the reset it last reported, so the cell still says when the
-            // window resets; the reading's age is the footer's to tell.
-            let tip = health?.status.retainedReadingTip ?? AccountHealth.lastReadingLabel
-            if let deadline = PaceEligibility.effectiveDeadline(for: window, now: now),
-               deadline.timeIntervalSinceReferenceDate.isFinite {
-                if deadline > now {
-                    self.init(countdownTo: deadline, now: now, timeZone: timeZone, locale: locale,
-                              tip: tip, isRetained: true)
-                } else {
-                    // The cached reset has passed, so the cached amount no longer holds.
-                    let short = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale, compact: true))"
-                    let sentence = "Reset \(ResetClockFormatter.pastPhrase(for: deadline, now: now, timeZone: timeZone, locale: locale))"
-                    self.init(text: short, spoken: sentence, help: "\(sentence)\n\(tip)", isRetained: true, isMissed: true)
-                }
+        } else if retained {
+            if let deadline = cachedDeadline {
+                self.init(countdownTo: deadline, now: now, timeZone: timeZone, locale: locale,
+                          tip: tip, isRetained: true)
             } else {
                 self.init(spoken: "reset time unavailable", help: tip, isRetained: true)
             }

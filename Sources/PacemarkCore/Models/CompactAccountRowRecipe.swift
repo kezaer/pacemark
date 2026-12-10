@@ -57,6 +57,18 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
 
     public var fallsBackToStandard: Bool { content == .standardFallback }
 
+    /// A cached window past its reset no longer holds its amount, so every surface prints no
+    /// number for it (the reset cell says "Reset …" instead), even before the aging pass has
+    /// turned it unavailable. Applies to a remembered row (U8, R8) and to a stale or failed
+    /// reading alike; a live window is the engine's to refresh.
+    static func hidingPassedValue(_ window: UsageWindow, reading: ReadingHealth, now: Date) -> UsageWindow {
+        let cached = reading.isRemembered || reading.failure != nil || !window.freshness.isLive
+        guard cached, !window.freshness.isUnavailable,
+              let deadline = window.resetSchedule.deadline, !(deadline > now)
+        else { return window }
+        return window.withFreshness(.unavailable(since: deadline))
+    }
+
     /// The row's one state word for its tooltip and VoiceOver label: "Last read …" on a
     /// remembered row (U8, R7), "Stale" on a dimmed engine row, nil otherwise. A remembered
     /// row never says "Stale".
@@ -103,16 +115,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
             showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows
         )
-        if isRemembered {
-            // U8 (R8): a cell past its reset prints no number, even before the aging pass
-            // has turned its window unavailable.
-            windows = windows.map { window in
-                guard !window.freshness.isUnavailable,
-                      let deadline = window.resetSchedule.deadline, !(deadline > now)
-                else { return window }
-                return window.withFreshness(.unavailable(since: deadline))
-            }
-        }
+        windows = windows.map { Self.hidingPassedValue($0, reading: reading, now: now) }
 
         let content = Self.content(
             health: reading.status, hasWindows: !windows.isEmpty, requiresStandardSection: requiresStandardSection
@@ -134,7 +137,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
 
         let dimmed = isDimmed
         func reset(for window: UsageWindow) -> ResetPresentation {
-            ResetPresentation(window: window, now: now, health: reading, capturedAt: snapshot.capturedAt,
+            ResetPresentation(window: window, now: now, health: reading,
                               timeZone: timeZone, locale: locale)
         }
         shownCells = shown.map { window in

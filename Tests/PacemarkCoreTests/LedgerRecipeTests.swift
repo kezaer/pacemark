@@ -30,6 +30,43 @@ struct LedgerRecipeTests {
                                isRemembered: remembered)
     }
 
+    /// A failed refresh can keep a window's reset while it hides the value of a window whose
+    /// cached reset has passed (`UsageContinuityCache`). The cell still says when it reset.
+    @Test func aHiddenValuePastItsCachedResetStillSaysWhenItReset() throws {
+        let failed = Freshness.stale(.transient("Offline"))
+        let expired = window(.weekly, used: 70, resetsIn: -3_600, freshness: .unavailable(since: now.addingTimeInterval(-3_600)))
+        let reset = try #require(row([expired], freshness: failed).windows.first?.reset)
+        #expect(reset.isMissed)
+        #expect(reset.text?.hasPrefix("Reset ") == true)
+        #expect(reset.spoken != "reset time unavailable")
+    }
+
+    /// A stale reading keeps its percentage until its cached reset passes, then every surface
+    /// drops the number at once: the ledger, the compact row and Menu Bar settings (which
+    /// reads the ledger recipe through `MenuBarWindowResolver`).
+    @Test func aStaleWindowDropsItsPercentageWhenItsCachedResetPasses() {
+        let failed = Freshness.stale(.transient("Offline"))
+        func readings(resetsIn: TimeInterval) -> (ledger: Int?, compact: Int?, menuBar: Int?) {
+            let weekly = window(.weekly, used: 70, resetsIn: resetsIn, freshness: .stale(observedAt: now.addingTimeInterval(-600)))
+            let snapshot = UsageSnapshot(providerID: .claude, windows: [weekly], planLabel: nil,
+                                         capturedAt: now.addingTimeInterval(-600), freshness: failed)
+            let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now)
+            let compact = CompactAccountRowRecipe(
+                snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
+                requiresStandardSection: false, showsCodexSparkCounters: true)
+            let menuBar = MenuBarWindowResolver(
+                snapshot: snapshot, choice: nil, ledgerChoice: .weekly, percentageMode: .remaining, now: now,
+                showsCodexSparkCounters: true, showsAntigravityFiveHourWindows: true)
+            return (ledger.windows.first?.value.displayedPercentage,
+                    compact.shownWindows.first?.displayedPercentage,
+                    menuBar.selected?.value.displayedPercentage)
+        }
+        let before = readings(resetsIn: 60)
+        #expect(before.ledger == 30 && before.compact == 30 && before.menuBar == 30)
+        let at = readings(resetsIn: 0)
+        #expect(at.ledger == nil && at.compact == nil && at.menuBar == nil)
+    }
+
     @Test func inlineMessagesReplaceOnlyRowsThatNeedWords() {
         let critical = window(used: 80, resetsIn: 8_960)
         #expect(row([critical]).message == nil)
@@ -39,7 +76,7 @@ struct LedgerRecipeTests {
         #expect(stale.message == nil)
         #expect(stale.isDimmed)
         #expect(stale.primary?.value.displayedPercentage == 20)
-        #expect(stale.accessibilityHint == "Last good read 42 minutes ago")
+        #expect(stale.accessibilityHint == nil)
         #expect(row([critical], freshness: .stale(.transient("Offline")), remembered: true).message == "Last read 42m ago")
         #expect(row([], freshness: .pending).message == "Checking usage…")
         #expect(row([], providerID: .copilot).message == "No reading yet this month")

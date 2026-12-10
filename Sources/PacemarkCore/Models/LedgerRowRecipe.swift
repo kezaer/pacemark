@@ -71,7 +71,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
 
         init(
             value: CompactAccountRowWindow, dimmed: Bool, health: ReadingHealth,
-            capturedAt: Date?, bankedResets: Int?, now: Date,
+            bankedResets: Int?, now: Date,
             paceTolerance: PaceTolerance
         ) {
             self.value = value
@@ -79,7 +79,7 @@ public struct LedgerRowRecipe: Sendable, Equatable {
             self.bankedResets = PlanCapsulePresentation.resetsWithBankedCredit(window.kind) ? bankedResets : nil
             pace = dimmed ? nil : PaceEligibility.pace(for: window, now: now, paceTolerance: paceTolerance)
             isDimmed = dimmed || !window.freshness.isLive
-            reset = ResetPresentation(window: window, now: now, health: health, capturedAt: capturedAt)
+            reset = ResetPresentation(window: window, now: now, health: health)
         }
     }
 
@@ -109,30 +109,21 @@ public struct LedgerRowRecipe: Sendable, Equatable {
         )
         let bankedResets = snapshot.providerID == .codex ? snapshot.bankedResets.flatMap { $0 > 0 ? $0 : nil } : nil
         let cells = visible.sorted(by: Self.detailOrder).map { original in
-            let window: UsageWindow
-            if isRemembered, let deadline = original.resetSchedule.deadline, !(deadline > now) {
-                window = original.withFreshness(.unavailable(since: deadline))
-            } else {
-                window = original
-            }
+            let window = CompactAccountRowRecipe.hidingPassedValue(original, reading: readingHealth, now: now)
             let value = CompactAccountRowWindow(
                 window: window, shortLabel: Self.column(for: window.kind),
                 displayedPercentage: UsageMeterReading(window: window).roundedPercentage(for: percentageMode)
             )
             return Window(value: value, dimmed: dimmed, health: readingHealth,
-                          capturedAt: snapshot.capturedAt, bankedResets: bankedResets, now: now, paceTolerance: paceTolerance)
+                          bankedResets: bankedResets, now: now, paceTolerance: paceTolerance)
         }
         windows = cells
         primary = Self.preferredWindow(in: cells, providerID: snapshot.providerID, choice: windowChoice)
         let lastRead = isRemembered ? Countdown.lastReadLabel(capturedAt: lastReadAt ?? snapshot.capturedAt, now: now) : nil
         message = Self.status(provider: snapshot.providerID, health: readingHealth.status, attention: attention,
                               lastRead: lastRead, hasReading: cells.contains { $0.value.displayedPercentage != nil })
-        // VoiceOver hears the age in words ("Last good read 42 minutes ago").
-        let age = dimmed && !isRemembered ? Countdown.updatedLabel(capturedAt: snapshot.capturedAt, now: now)
-            .map { Countdown.spokenAge("Last good read \($0)") } : nil
-        let limited = UsageLimitSentence(snapshot: snapshot, now: now)?.text
-        let hints = [limited, age].compactMap { $0 }
-        accessibilityHint = hints.isEmpty ? nil : hints.joined(separator: ". ")
+        // The reading's age is the footer's to tell, as it is on screen.
+        accessibilityHint = UsageLimitSentence(snapshot: snapshot, now: now)?.text
     }
 
     public func dimsReading(_ window: Window) -> Bool {

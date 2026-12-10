@@ -493,7 +493,7 @@ def check(path, report):
         record("L5", "stale X Subscription keeps its badge, reading and cached reset", 0, kept and not aged)
         multi = sum(n["id"] == "ledger.account.limitRule" for n in nodes)
         record("L5", "limit rules (Claude Main, Claude Work, Antigravity Main)", multi, multi == 3)
-        headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] == "Resets"
+        headings = {n["title"] for n in nodes if n["role"] == "AXStaticText" and n["title"] in ("Read", "Resets")
                     and any(c["id"] == "popover.card.copilot#0" and c["y"] <= n["y"] < bottom(c) for c in nodes)}
         record("L5", f"Copilot without a reading omits column headings: {sorted(headings)}", len(headings), not headings)
         copilot = next((j for j, n in enumerate(nodes) if n["id"] == "popover.card.copilot#0"), None)
@@ -512,7 +512,7 @@ def check(path, report):
         gap = spend["y"] - bottom(claude) if claude and spend else 0
         record("Ledger", "Capability card to API Spend gap (pt)", gap, abs(gap - 8) <= 1)
     if pose.startswith("sign-in-"):
-        labels = [n["title"] for n in nodes if n["title"] in ("Pace", "Left", "Used", "Resets")]
+        labels = [n["title"] for n in nodes if n["title"] in ("Pace", "Left", "Used", "Read", "Resets")]
         record("Ledger", "Sign-in card omits reading headings", len(labels), not labels)
     if pose in ("empty-light", "empty-dark"):
         titles = {n["title"] for n in nodes}
