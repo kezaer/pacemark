@@ -65,7 +65,7 @@ public struct ResetPresentation: Sendable, Equatable {
     }
 
     private static func missedReset(for window: UsageWindow, now: Date, timeZone: TimeZone, locale: Locale) -> Self? {
-        guard let deadline = window.resetSchedule.deadline,
+        guard let deadline = PaceEligibility.effectiveDeadline(for: window, now: now),
               deadline.timeIntervalSinceReferenceDate.isFinite, !(deadline > now) else { return nil }
         let short = Countdown.resetNotReadLine(
             resetAt: deadline, now: now, timeZone: timeZone, locale: locale, compact: true)

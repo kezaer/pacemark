@@ -67,6 +67,26 @@ struct LedgerRecipeTests {
         #expect(at.ledger == nil && at.compact == nil && at.menuBar == nil)
     }
 
+    /// A full Antigravity pool is still full after its reset, so a stale reading keeps its
+    /// 100% and names no reset on every surface, whether the deadline passed before or after
+    /// the reading was taken.
+    @Test func aStaleUnusedPoolKeepsItsValueAfterItsReset() {
+        let failed = Freshness.stale(.transient("Offline"))
+        for resetsIn in [-7_200.0, -60] {
+            let pool = window(.other("Gemini weekly"), used: 0, resetsIn: resetsIn,
+                              freshness: .stale(observedAt: now.addingTimeInterval(-3_600)))
+            let ledger = row([pool], freshness: failed, providerID: .antigravity)
+            #expect(ledger.windows.first?.value.displayedPercentage == 100)
+            #expect(ledger.windows.first?.reset.isMissed == false)
+            let snapshot = UsageSnapshot(providerID: .antigravity, windows: [pool], planLabel: nil,
+                                         capturedAt: now.addingTimeInterval(-3_600), freshness: failed)
+            let compact = CompactAccountRowRecipe(
+                snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
+                requiresStandardSection: false, showsCodexSparkCounters: true)
+            #expect(compact.shownWindows.first?.displayedPercentage == 100)
+        }
+    }
+
     @Test func inlineMessagesReplaceOnlyRowsThatNeedWords() {
         let critical = window(used: 80, resetsIn: 8_960)
         #expect(row([critical]).message == nil)

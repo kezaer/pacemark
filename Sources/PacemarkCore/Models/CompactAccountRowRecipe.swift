@@ -60,11 +60,13 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     /// A cached window past its reset no longer holds its amount, so every surface prints no
     /// number for it (the reset cell says "Reset …" instead), even before the aging pass has
     /// turned it unavailable. Applies to a remembered row (U8, R8) and to a stale or failed
-    /// reading alike; a live window is the engine's to refresh.
+    /// reading alike; a live window is the engine's to refresh. An unused pool keeps its value:
+    /// a full pool is still full after its reset, and its reset cell names no deadline either
+    /// (`PaceEligibility.effectiveDeadline`).
     static func hidingPassedValue(_ window: UsageWindow, reading: ReadingHealth, now: Date) -> UsageWindow {
         let cached = reading.isRemembered || reading.failure != nil || !window.freshness.isLive
         guard cached, !window.freshness.isUnavailable,
-              let deadline = window.resetSchedule.deadline, !(deadline > now)
+              let deadline = PaceEligibility.effectiveDeadline(for: window, now: now), !(deadline > now)
         else { return window }
         return window.withFreshness(.unavailable(since: deadline))
     }
