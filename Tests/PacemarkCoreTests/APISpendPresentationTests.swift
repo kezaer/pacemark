@@ -248,7 +248,7 @@ struct APISpendPresentationTests {
 
             #expect(status.badge == "Stale")
             #expect(status.tone == .neutral)
-            #expect(status.message == "Couldn’t refresh Anthropic. Pacemark will try again.")
+            #expect(status.message == "Couldn’t refresh Anthropic. Use Refresh to try again.")
         }
     }
 

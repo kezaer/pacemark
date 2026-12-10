@@ -145,19 +145,22 @@ public struct PreparedSetupHandoff: Sendable, Equatable {
     /// that stage one script kind.
     public let claudeScriptKind: ClaudeSetupScriptKind?
     public let antigravityTarget: AntigravitySignInTarget?
+    public let stagedScriptURL: URL?
 
     public init(
         accountKey: AccountKey,
         mode: SetupHandoffMode = .standard,
         purpose: SetupHandoffPurpose = .setup,
         claudeScriptKind: ClaudeSetupScriptKind? = nil,
-        antigravityTarget: AntigravitySignInTarget? = nil
+        antigravityTarget: AntigravitySignInTarget? = nil,
+        stagedScriptURL: URL? = nil
     ) {
         self.accountKey = accountKey
         self.mode = mode
         self.purpose = purpose
         self.claudeScriptKind = claudeScriptKind
         self.antigravityTarget = antigravityTarget
+        self.stagedScriptURL = stagedScriptURL
     }
 }
 

@@ -117,6 +117,9 @@ struct SettingsView: View {
             idealHeight: frameHeightOverride ?? Self.windowHeight
         )
         .onAppear { loadPreferences() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            launchAtLogin.reconcile(status: launchControl.status)
+        }
         #if PACEMARK_BENCH
         // The bench uses the same selection update as the sidebar.
         .onReceive(NotificationCenter.default.publisher(for: BenchSettingsSeam.selectPane)) { note in
@@ -139,6 +142,7 @@ struct SettingsView: View {
         }
         .onChange(of: navigation.pane, initial: true) { _, newValue in
             if newValue == .accounts { hasVisitedAccounts = true }
+            if newValue == .general { launchAtLogin.reconcile(status: launchControl.status) }
         }
         .confirmationDialog(
             "Remove this key?",

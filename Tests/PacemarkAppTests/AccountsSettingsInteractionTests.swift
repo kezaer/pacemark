@@ -8,6 +8,88 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState, .serialized)
 struct AccountsSettingsInteractionTests {
+    @Test func cancelledPreparationCannotClearTheSuccessorTerminalsRemovalGuard() async throws {
+        let store = UsageStore(providers: [], preferences: Preferences(defaults: DemoMemoryDefaults()))
+        let environment = configureIsolatedSetupSessions(store: store)
+        let workspace = environment.supportRoot.appendingPathComponent("ClaudeProbe")
+        let account = ProviderAccount.builtIn(for: .codex)
+        let marker = AccountStorage.setupCompletionMarker(
+            for: try #require(SetupCapableAccount(account)), builtInClaudeWorkspace: workspace
+        )
+        let preparationStarted = AsyncStream<Void>.makeStream()
+        let successorOpened = AsyncStream<Void>.makeStream()
+        let discardFinished = AsyncStream<Void>.makeStream()
+        var releasePreparation: CheckedContinuation<Void, Never>?
+        var attempts = 0
+        let coordinator = SetupSessionCoordinator(
+            prepare: { account, mode, purpose in
+                attempts += 1
+                if attempts == 1 {
+                    await withCheckedContinuation {
+                        releasePreparation = $0
+                        preparationStarted.continuation.yield(())
+                    }
+                }
+                return await SetupSessions.prepareHandoff(
+                    for: account, mode: mode, purpose: purpose, builtInClaudeWorkspace: workspace,
+                    codexExecutableResolver: { "/fixture/codex" },
+                    codexDefaultHome: environment.supportRoot.appendingPathComponent("codex")
+                )
+            },
+            open: { handoff in
+                let result = await SetupSessions.openPreparedHandoff(
+                    handoff, resolveTerminalApplication: { _ in URL(fileURLWithPath: "/fixture/Terminal.app") },
+                    openScript: { _, _ in
+                        let statePath = marker.pendingPath + ".state"
+                        guard let state = try? String(contentsOfFile: statePath, encoding: .utf8),
+                              let generation = state.split(separator: ":").dropFirst().first else { return false }
+                        let claimed = URL(fileURLWithPath: marker.pendingPath + "." + generation)
+                        do {
+                            try Data("setup:standard:\(generation):\(getpid())\n".utf8).write(to: claimed)
+                            return true
+                        } catch {
+                            Issue.record("Could not claim the successor’s fixture marker")
+                            return false
+                        }
+                    },
+                    copy: { _ in false }
+                )
+                successorOpened.continuation.yield(())
+                return result
+            },
+            discard: { handoff in
+                await SetupSessions.discardPreparedHandoff(handoff)
+                discardFinished.continuation.yield(())
+            },
+            accountExists: { _ in true }, requestRefresh: { _ in }
+        )
+        defer {
+            releasePreparation?.resume()
+            coordinator.forceCancel(account.key)
+            SetupSessions.forceCancel(for: account)
+            environment.cleanup()
+        }
+
+        coordinator.begin(for: account)
+        var started = preparationStarted.stream.makeAsyncIterator()
+        _ = await started.next()
+        coordinator.forceCancel(account.key)
+        SetupSessions.forceCancel(for: account)
+        coordinator.begin(for: account)
+        var opened = successorOpened.stream.makeAsyncIterator()
+        _ = await opened.next()
+        let storage = DefaultAccountStorage(builtInClaudeWorkspace: workspace)
+        let capable = try #require(SetupCapableAccount(account))
+        #expect(await storage.setupHandoffIsActive(for: capable))
+
+        releasePreparation?.resume()
+        releasePreparation = nil
+        var discarded = discardFinished.stream.makeAsyncIterator()
+        _ = await discarded.next()
+        #expect(await storage.setupHandoffIsActive(for: capable))
+        #expect(SetupSessions.stagedHandoff(for: account.key) == nil)
+    }
+
     @Test func aReopenedSurfaceCanPresentTheBuiltInOpenCodeWarning() {
         final class VisibleWindow: NSWindow {
             override var isVisible: Bool { true }

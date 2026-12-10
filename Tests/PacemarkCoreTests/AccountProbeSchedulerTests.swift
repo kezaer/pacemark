@@ -911,6 +911,38 @@ struct AccountProbeSchedulerTests {
 
     // MARK: Time asleep and clock changes
 
+    @Test func aBusySpanDoesNotReturnAfterAWallClockRollback() async {
+        let wall = MutableDateSource(t0)
+        let budget = MutableDateSource(t0)
+        let provider = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder(),
+                                 result: { .init(snapshot: self.liveSnapshot(.claude, at: wall.now())) })
+        let store = UsageStore(providers: [provider], preferences: preferences(), now: wall.now, budgetNow: budget.now)
+        provider.suspendNextFetch()
+        let initial = Task { await store.refreshAccount(provider.accountKey) }
+        await provider.waitUntilStarted()
+        wall.set(t0.addingTimeInterval(375))
+        budget.set(wall.now())
+        provider.release()
+        await initial.value
+        await store.scheduler.waitUntilLanesIdle()
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 1)
+
+        wall.set(t0.addingTimeInterval(-3_600))
+        store.systemClockDidChange()
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 1)
+
+        // The wall clock has returned to the old span, but the monotonic window has moved on.
+        wall.set(t0.addingTimeInterval(360))
+        budget.set(t0.addingTimeInterval(4_335))
+        store.dispatchDueNow()
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 2)
+    }
+
     /// A Mac asleep for eight hours: the wall clock moves, the awake clock does not. The
     /// first probe after wake must not report the night as the lane's interval.
     @Test func anEightHourSuspensionBetweenAttemptsLeavesTheChosenInterval() async {

@@ -127,4 +127,12 @@ struct LaunchAtLoginSwitchStateTests {
         #expect(!asked5)
         #expect(control.calls.isEmpty)
     }
+
+    @Test func externalApprovalClearsTheNoticeEvenWhenTheRequestMatches() {
+        let control = FakeControl(status: .enabled)
+        var state = LaunchAtLoginSwitchState(status: .requiresApproval)
+        #expect(!state.apply(requested: true, control: control, bundleURL: Self.installed))
+        #expect(state == .init(status: .enabled))
+        #expect(control.calls.isEmpty)
+    }
 }

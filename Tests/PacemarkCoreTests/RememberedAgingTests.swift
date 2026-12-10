@@ -9,6 +9,21 @@ struct RememberedAgingTests {
     private let hour: TimeInterval = 60 * 60
     private let day: TimeInterval = 24 * 60 * 60
 
+    @Test func expiredCompactAndLedgerWindowsKeepTheSnapshotObservation() {
+        let resetAt = capturedAt.addingTimeInterval(hour)
+        let now = resetAt.addingTimeInterval(1)
+        let weekly = UsageWindow(kind: .weekly, utilization: 40, resetsAt: resetAt)
+        let snapshot = claude([weekly], identity: nil, at: capturedAt, freshness: .stale(.transient("fixture")))
+        let compact = CompactAccountRowRecipe(
+            snapshot: snapshot, meterStyle: .default, percentageMode: .remaining, now: now,
+            requiresStandardSection: false, showsCodexSparkCounters: false, isRemembered: true
+        )
+        let ledger = LedgerRowRecipe(snapshot: snapshot, percentageMode: .remaining, now: now, isRemembered: true)
+        #expect(compact.shownWindows.first?.window.freshness == .unavailable(since: resetAt))
+        #expect(compact.shownWindows.first?.window.observedAt == capturedAt)
+        #expect(ledger.windows.first?.value.window.observedAt == capturedAt)
+    }
+
     private func identity(_ id: String) -> AccountIdentityOutcome {
         .known(AccountIdentity(providerID: .claude, strength: .strong, digest: id, digestVersion: 1))
     }

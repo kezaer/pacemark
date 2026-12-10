@@ -25,11 +25,94 @@ private final class SpendTestCursorResults: @unchecked Sendable {
     }
 }
 
+private actor HeldSpend: APISpendProvider {
+    nonisolated let id: ProviderID
+    nonisolated let displayName = "API Spend fixture"
+    private(set) var periods: [APISpendPeriod] = []
+    private let first: APISpendSnapshot?
+    private let started = AsyncStream<Void>.makeStream()
+    private let release = AsyncStream<Void>.makeStream()
+
+    init(id: ProviderID, first: APISpendSnapshot? = nil) {
+        self.id = id
+        self.first = first
+    }
+
+    func waitForFirstRequest() async {
+        var iterator = started.stream.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+
+    func resume() { release.continuation.finish() }
+
+    func fetchSpend(period: APISpendPeriod) async -> APISpendSnapshot {
+        periods.append(period)
+        if periods.count == 1 {
+            started.continuation.yield(())
+            var iterator = release.stream.makeAsyncIterator()
+            _ = await iterator.next()
+            if let first { return first }
+        }
+        return .stale(
+            providerID: id, displayName: displayName, periodLabel: period.label, reason: .transient("fixture"),
+            readPeriod: period.range(now: Date()).readPeriod
+        )
+    }
+}
+
 /// B2 (audit 04, finding 5): a spend total kept from an earlier fetch is shown only while
 /// the period it was read for is still the period on screen. Driven through the store with
 /// the real vendor providers, so each provider's own reading decides the period.
 @MainActor
 @Suite struct APISpendRetentionTests {
+    @Test func aPeriodChangeDuringAFetchReadsTheLatestSelectionOnce() async {
+        let source = HeldSpend(id: .codex)
+        let store = UsageStore(
+            providers: [], apiSpendProviders: [source], preferences: preferences(enabling: .openAIAPI)
+        )
+        let running = Task { await store.refreshAPISpendOnly() }
+        await source.waitForFirstRequest()
+        for period in [APISpendPeriod.rolling30Days, .currentMonth, .rolling30Days] {
+            store.setAPISpendPeriod(period)
+            await store.refreshAPISpendOnly()
+        }
+        await source.resume()
+        await running.value
+
+        #expect(await source.periods == [.currentMonth, .rolling30Days])
+        #expect(store.apiSpendSnapshot(for: .codex).periodLabel == APISpendPeriod.rolling30Days.label)
+        #expect(!store.apiSpendSnapshot(for: .codex).isPending)
+    }
+
+    @Test func aBillingCutoffHidesTheCachedTotalAndRejectsAnOlderInFlightTotal() async {
+        let cutoff = Date(timeIntervalSince1970: 2_000_000_000)
+        let capturedAt = cutoff.addingTimeInterval(-120)
+        let clock = SpendTestClock(capturedAt)
+        let cached = APISpendSnapshot(
+            providerID: .cursor, displayName: "Grok Build on-demand", amount: 12.5, currency: "usd",
+            periodLabel: "Cycle", capturedAt: capturedAt, freshness: .live, readPeriod: .billingCycle(endsAt: cutoff)
+        )
+        let late = APISpendSnapshot(
+            providerID: .cursor, displayName: cached.displayName, amount: 18, currency: "usd",
+            periodLabel: cached.periodLabel, capturedAt: capturedAt, freshness: .live, readPeriod: cached.readPeriod
+        )
+        let source = HeldSpend(id: .cursor, first: late)
+        let store = UsageStore(
+            providers: [], apiSpendProviders: [source], preferences: preferences(enabling: .cursorAPI), now: { clock.now }
+        )
+        store.seedCapturedDemo(results: [:], spend: [cached], at: capturedAt)
+        #expect(store.apiSpendSnapshot(for: .cursor).amount == 12.5)
+        let running = Task { await store.refreshAPISpendOnly() }
+        await source.waitForFirstRequest()
+        clock.set(cutoff)
+        #expect(store.apiSpendSnapshot(for: .cursor).amount == nil)
+
+        await source.resume()
+        await running.value
+        #expect(store.apiSpendSnapshots[.cursor]?.amount == 12.5)
+        #expect(store.apiSpendSnapshot(for: .cursor).amount == nil)
+    }
+
     private func preferences(enabling surface: UsageSurface) -> Preferences {
         let preferences = Preferences(defaults: DemoMemoryDefaults())
         preferences.setSurfaceEnabled(true, for: surface)

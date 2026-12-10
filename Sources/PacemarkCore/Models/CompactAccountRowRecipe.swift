@@ -60,12 +60,14 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
     /// reading alike; a live window is the engine's to refresh. An unused pool keeps its value:
     /// a full pool is still full after its reset, and its reset cell names no deadline either
     /// (`PaceEligibility.effectiveDeadline`).
-    static func hidingPassedValue(_ window: UsageWindow, reading: ReadingHealth, now: Date) -> UsageWindow {
+    static func hidingPassedValue(
+        _ window: UsageWindow, reading: ReadingHealth, capturedAt: Date?, now: Date
+    ) -> UsageWindow {
         let cached = reading.isRemembered || reading.failure != nil || !window.freshness.isLive
         guard cached, !window.freshness.isUnavailable,
               let deadline = PaceEligibility.effectiveDeadline(for: window, now: now), !(deadline > now)
         else { return window }
-        return window.withFreshness(.unavailable(since: deadline))
+        return window.withFreshness(.unavailable(since: deadline), observedAt: window.freshness.observedAt ?? capturedAt)
     }
 
     /// The row's one state word for its tooltip and VoiceOver label: "Stale" on a dimmed
@@ -107,7 +109,7 @@ public struct CompactAccountRowRecipe: Sendable, Equatable {
             showsCodexSparkCounters: showsCodexSparkCounters,
             showsAntigravityFiveHourWindows: showsAntigravityFiveHourWindows
         )
-        windows = windows.map { Self.hidingPassedValue($0, reading: reading, now: now) }
+        windows = windows.map { Self.hidingPassedValue($0, reading: reading, capturedAt: snapshot.capturedAt, now: now) }
 
         let content = Self.content(
             health: reading.status, hasWindows: !windows.isEmpty, requiresStandardSection: requiresStandardSection

@@ -79,6 +79,13 @@ public struct LaunchAtLoginSwitchState: Sendable, Equatable {
         self.init(isOn: status == .enabled, notice: status == .requiresApproval ? .needsApproval : nil)
     }
 
+    public mutating func reconcile(status: LaunchAtLoginStatus) {
+        let registry = Self(status: status)
+        if isOn != registry.isOn || notice == .needsApproval || registry.notice == .needsApproval {
+            self = registry
+        }
+    }
+
     /// Applies the switch moving to `requested`. Returns whether the registry was asked to
     /// change, for tests.
     ///
@@ -88,8 +95,8 @@ public struct LaunchAtLoginSwitchState: Sendable, Equatable {
     public mutating func apply(requested: Bool,
                                control: any LaunchAtLoginControlling,
                                bundleURL: URL) -> Bool {
-        guard requested != control.isEnabled else {
-            isOn = requested
+        reconcile(status: control.status)
+        guard requested != isOn else {
             return false
         }
         var threw = false

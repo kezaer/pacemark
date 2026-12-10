@@ -1418,10 +1418,17 @@ enum AppComposition {
             borrowedHomes = nil
         }
         let awakeTime: (@Sendable () -> TimeInterval)?
+        let budgetNow: (@Sendable () -> Date)?
         if capturingDemo || usesIsolatedServices() {
             awakeTime = nil
+            budgetNow = nil
         } else {
             awakeTime = { ProcessInfo.processInfo.systemUptime }
+            let origin = ContinuousClock.now
+            budgetNow = {
+                let elapsed = origin.duration(to: ContinuousClock.now).components
+                return Date(timeIntervalSinceReferenceDate: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18)
+            }
         }
         return UsageStore(
             providers: providers(registry: registry),
@@ -1448,6 +1455,7 @@ enum AppComposition {
             expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
             consumeManualReset: makeManualResetConsumer(capturingDemo: capturingDemo),
             awakeTime: awakeTime,
+            budgetNow: budgetNow,
             capturesAllAccounts: capturingDemo
         )
     }

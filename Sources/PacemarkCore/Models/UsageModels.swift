@@ -1105,8 +1105,14 @@ public struct APISpendSnapshot: Sendable, Equatable {
     }
 
     func matchesSelectedPeriod(_ selection: APISpendPeriod, now: Date) -> Bool {
-        guard case .chosen(let period, let start) = readPeriod else { return true }
-        return period == selection && (period == .rolling30Days || start == selection.range(now: now).start)
+        switch readPeriod {
+        case .chosen(let period, let start):
+            return period == selection && (period == .rolling30Days || start == selection.range(now: now).start)
+        case .billingCycle(let endsAt):
+            return now < endsAt || capturedAt.map { !($0 < endsAt) } == true
+        case nil:
+            return true
+        }
     }
 }
 

@@ -230,20 +230,13 @@ public enum AccountStorage {
         if let previous {
             removeGeneratedMarkers(marker, generation: previous.generation, keepingClaimedPending: true)
         }
-        // A new generation safely supersedes a cancellation tombstone and any legacy
-        // fixed-path marker. Late legacy wrappers can only touch these unused paths.
-        try? manager.removeItem(atPath: marker.pendingPath)
-        try? manager.removeItem(atPath: marker.completedPath)
+        removeLegacyMarkers(marker)
         return generation
     }
 
-    public static func clearPreparedSetupCompletionMarker(_ marker: SetupCompletionMarker) {
-        if case .active(let generation) = parseGenerationState(marker: marker) {
-            removeGeneratedMarkers(marker, generation: generation)
-            try? FileManager.default.removeItem(atPath: generationStatePath(marker))
-        }
-        try? FileManager.default.removeItem(atPath: marker.pendingPath)
-        try? FileManager.default.removeItem(atPath: marker.completedPath)
+    public static func clearPreparedSetupCompletionMarker(_ marker: SetupCompletionMarker, generation: String) {
+        guard case .active(let current) = parseGenerationState(marker: marker), current == generation else { return }
+        clearSetupCompletionMarkers(marker)
     }
 
     /// Cancel the current generation before removing its files. The tombstone remains
@@ -255,8 +248,7 @@ public enum AccountStorage {
         if generation != "legacy" {
             removeGeneratedMarkers(marker, generation: generation, keepingClaimedPending: true)
         }
-        try? FileManager.default.removeItem(atPath: marker.pendingPath)
-        try? FileManager.default.removeItem(atPath: marker.completedPath)
+        removeLegacyMarkers(marker)
     }
 
     /// Consume an inactive handoff after its result has been delivered. Cancellation
@@ -265,7 +257,7 @@ public enum AccountStorage {
         switch parseGenerationState(marker: marker) {
         case .active(let generation):
             removeGeneratedMarkers(marker, generation: generation)
-            try? FileManager.default.removeItem(atPath: generationStatePath(marker))
+            removeFinishedGenerationState(marker)
         case .cancelled:
             break
         case nil:
@@ -387,6 +379,26 @@ public enum AccountStorage {
         kill(pid, 0) == 0 || errno != ESRCH
     }
 
+    private static func legacyHandoffIsRunning(_ marker: SetupCompletionMarker) -> Bool {
+        guard case .active(_, _, nil, let pid)? = parsePendingMarker(atPath: marker.pendingPath) else { return false }
+        return processMayBeRunning(pid)
+    }
+
+    private static func removeLegacyMarkers(_ marker: SetupCompletionMarker) {
+        if !legacyHandoffIsRunning(marker) {
+            try? FileManager.default.removeItem(atPath: marker.pendingPath)
+        }
+        try? FileManager.default.removeItem(atPath: marker.completedPath)
+    }
+
+    private static func removeFinishedGenerationState(_ marker: SetupCompletionMarker) {
+        if legacyHandoffIsRunning(marker) {
+            try? writeGenerationState(.cancelled("legacy"), marker: marker)
+        } else {
+            try? FileManager.default.removeItem(atPath: generationStatePath(marker))
+        }
+    }
+
     private static func claimedMarkerIsRunning(at path: String, generation: String) -> Bool {
         guard case .active(_, _, let owner, let pid)? = parsePendingMarker(atPath: path),
               owner == generation else { return false }
@@ -395,6 +407,7 @@ public enum AccountStorage {
 
     /// A superseded or cancelled wrapper can still be writing to the home in Terminal.
     static func abandonedHandoffIsRunning(marker: SetupCompletionMarker) -> Bool {
+        if legacyHandoffIsRunning(marker) { return true }
         let pending = URL(fileURLWithPath: marker.pendingPath)
         let prefix = pending.lastPathComponent + "."
         let directory = pending.deletingLastPathComponent()

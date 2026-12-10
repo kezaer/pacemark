@@ -216,7 +216,7 @@ public enum APISpendPresentation {
     private static func message(for reason: FailureReason, displayName: String) -> String {
         switch reason {
         case .transient, .decode:
-            "Couldn’t refresh \(vendorName(from: displayName)). Pacemark will try again."
+            "Couldn’t refresh \(vendorName(from: displayName)). Use Refresh to try again."
         default:
             reason.message
         }
