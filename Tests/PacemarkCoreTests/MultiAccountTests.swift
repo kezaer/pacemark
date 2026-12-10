@@ -60,6 +60,38 @@ private final class FailingRemovalStorage: AccountStorageManaging, @unchecked Se
     func removeDirectories(for account: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> { .failure(.removeFailed) }
 }
 
+private final class OrderLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _entries: [String] = []
+    var entries: [String] { lock.withLock { _entries } }
+    func append(_ entry: String) { lock.withLock { _entries.append(entry) } }
+}
+
+private struct OrderedRemovalStorage: AccountStorageManaging {
+    let log: OrderLog
+    func ensureDirectories(for account: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> { .success(()) }
+    func removeDirectories(for account: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> {
+        log.append("removed")
+        return .success(())
+    }
+}
+
+/// Holds a preparation at its staging step until the test opens it.
+@MainActor
+private final class PreparationGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters = []
+    }
+}
+
 private struct ActiveSetupRemovalStorage: AccountStorageManaging {
     func ensureDirectories(for account: PacemarkOwnedHome) -> Result<Void, AccountStorageFailure> { .success(()) }
     func removeDirectories(for account: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> { .failure(.setupActive) }
@@ -1494,6 +1526,103 @@ private final class IgnoringSetupScheduler: SetupRetryScheduling {
         #expect(store.accountRemovalStates[added.key] == .setupActive)
         store.cancelAccountRemoval(added.key)
         #expect(store.accountRemovalStates[added.key] == nil)
+    }
+
+    /// while the coordinator holds an extra's Terminal sign-in open, removal deletes
+    /// nothing, whatever the marker files say, and is possible again once the window closes.
+    @Test func removalOfAnExtraWaitsForItsOpenTerminalSignIn() async {
+        for provider in [ProviderID.claude, .codex, .grok, .opencode] {
+            let defaults = freshDefaults()
+            let storage = RecordingRemovalStorage()
+            let store = UsageStore(
+                providers: [
+                    AccountStubProvider(id: provider, accountID: .primary, displayName: "\(provider)",
+                                        snapshot: .pending(for: provider)),
+                ],
+                preferences: Preferences(defaults: defaults),
+                accountRegistry: AccountRegistry(defaults: defaults),
+                accountStorage: storage,
+                providerFactory: { account in
+                    AccountStubProvider(id: account.providerID, accountID: account.id, displayName: "\(provider)",
+                                        snapshot: .pending(for: account.providerID))
+                }
+            )
+            let coordinator = SetupSessionCoordinator(
+                scheduler: IgnoringSetupScheduler(),
+                prepare: { account, mode in
+                    .success(PreparedSetupHandoff(accountKey: account.key, mode: mode))
+                },
+                open: { _ in .success(()) },
+                accountExists: { _ in true },
+                requestRefresh: { _ in },
+                handoffBoundary: { [weak store] key in store?.invalidateUsageForHandoffBoundary(key) }
+            )
+            store.attachSetupCoordinator(coordinator)
+            guard let added = store.addAccount(for: provider) else {
+                Issue.record("\(provider): no account added")
+                continue
+            }
+            coordinator.begin(for: added)
+            for _ in 0..<20 { await Task.yield() }
+            #expect(coordinator.hasActiveHandoff(for: added.key), "\(provider)")
+
+            #expect(await store.removeAccount(added.key) == .setupActive, "\(provider)")
+            #expect(storage.removedKeys.isEmpty, "\(provider)")
+            #expect(store.accounts(for: provider).contains(where: { $0.key == added.key }), "\(provider)")
+            #expect(store.accountRemovalStates[added.key] == .setupActive, "\(provider)")
+            #expect(coordinator.state(for: added.key) == .blockedByOpenHandoff, "\(provider)")
+
+            // The window closes: the refusal clears with it, and removal goes ahead.
+            coordinator.handoffDidEnd(added.key, completion: .failed)
+            #expect(store.accountRemovalStates[added.key] == nil, "\(provider)")
+            #expect(await store.removeAccount(added.key) == .removed, "\(provider)")
+            #expect(storage.removedKeys == [added.key], "\(provider)")
+        }
+    }
+
+    /// removing an account whose sign-in is still preparing deletes its
+    /// folder only after that preparation has ended, so staging cannot create it again.
+    @Test func removalDuringPreparationDeletesOnlyAfterStagingEnds() async {
+        let defaults = freshDefaults()
+        let log = OrderLog()
+        let storage = OrderedRemovalStorage(log: log)
+        let gate = PreparationGate()
+        let store = UsageStore(
+            providers: [
+                AccountStubProvider(id: .claude, accountID: .primary, displayName: "Claude", snapshot: .pending(for: .claude)),
+            ],
+            preferences: Preferences(defaults: defaults),
+            accountRegistry: AccountRegistry(defaults: defaults),
+            accountStorage: storage,
+            providerFactory: { account in
+                AccountStubProvider(id: .claude, accountID: account.id, displayName: "Claude", snapshot: .pending(for: .claude))
+            }
+        )
+        let coordinator = SetupSessionCoordinator(
+            scheduler: IgnoringSetupScheduler(),
+            prepare: { account, mode in
+                await gate.wait()
+                log.append("staging ended")
+                return .success(PreparedSetupHandoff(accountKey: account.key, mode: mode))
+            },
+            open: { _ in .success(()) },
+            accountExists: { _ in true },
+            requestRefresh: { _ in }
+        )
+        store.attachSetupCoordinator(coordinator)
+        let added = store.addAccount(for: .claude)!
+        coordinator.begin(for: added)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(coordinator.state(for: added.key) == .preparing)
+
+        let removal = Task { @MainActor in await store.removeAccount(added.key) }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(log.entries.isEmpty)
+        #expect(store.accountRemovalStates[added.key] == .removing)
+
+        gate.open()
+        #expect(await removal.value == .removed)
+        #expect(log.entries == ["staging ended", "removed"])
     }
 
     @Test func renameUpdatesAccountLabel() {

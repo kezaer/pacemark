@@ -404,6 +404,16 @@ public struct CursorProvider: UsageProvider {
     private func stale(_ reason: FailureReason) -> UsageProviderFetchResult {
         UsageProviderFetchResult(snapshot: .stale(for: id, reason: reason))
     }
+
+    /// B2: the panel names only the reset day, not the hour, and `resetsAt` is the end of
+    /// that UTC day (kept late for the meters). A spend total is the opposite case: one kept
+    /// past the turn would read as the new cycle's, so it is kept only until the reset day
+    /// starts.
+    static func cycleTurn(resetsAt: Date) -> Date {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        return utc.startOfDay(for: resetsAt)
+    }
 }
 
 public struct CursorOnDemandSpendProvider: APISpendProvider {
@@ -432,7 +442,8 @@ public struct CursorOnDemandSpendProvider: APISpendProvider {
                 currency: parsed.onDemand.isEnabled ? "usd" : nil,
                 periodLabel: parsed.resetLabel,
                 capturedAt: capturedAt,
-                freshness: .live
+                freshness: .live,
+                readPeriod: .billingCycle(endsAt: Self.cycleTurn(resetsAt: parsed.resetsAt))
             )
         case .loginRequired: return stale(.providerSetup(.cursorAuthAbsent))
         case .workspaceTrustRequired: return stale(.providerSetup(.cursorTrustRequired))

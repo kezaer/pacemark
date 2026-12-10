@@ -263,6 +263,7 @@ public final class SetupSessionCoordinator {
     @ObservationIgnored public var onStatesChange: (@MainActor (Set<ProviderID>) -> Void)?
     private var generations: [AccountKey: Int] = [:]
     @ObservationIgnored private var preparationTasks: [AccountKey: Task<Void, Never>] = [:]
+    @ObservationIgnored private var abandonedPreparations: [AccountKey: [Int: Task<Void, Never>]] = [:]
     @ObservationIgnored private var retryTasks: [AccountKey: any SetupRetryCancellation] = [:]
     @ObservationIgnored private var waitingTimeoutTasks: [AccountKey: any SetupRetryCancellation] = [:]
     @ObservationIgnored private var waitingPolicies: [AccountKey: SetupWaitingPolicy] = [:]
@@ -561,6 +562,10 @@ public final class SetupSessionCoordinator {
                 if self.generations[key] == generation {
                     self.preparationTasks[key] = nil
                 }
+                self.abandonedPreparations[key]?.removeValue(forKey: generation)
+                if self.abandonedPreparations[key]?.isEmpty == true {
+                    self.abandonedPreparations.removeValue(forKey: key)
+                }
             }
             let result = await self.prepare(account, mode, intent.purpose, intent.antigravityTarget)
             guard self.isCurrent(key, generation: generation), self.accountExists(key) else {
@@ -672,9 +677,8 @@ public final class SetupSessionCoordinator {
 
     /// Isolated composition teardown also joins preparation suspended at an injected boundary.
     public func cancelAndWait(for keys: Set<AccountKey>) async {
-        let tasks = keys.compactMap { preparationTasks[$0] }
         for key in keys { forceCancel(key) }
-        for task in tasks { await task.value }
+        for key in keys { await waitForAbandonedPreparations(for: key) }
     }
 
     public func connectedPayoffToken(for key: AccountKey) -> SetupConnectedPayoffToken? {
@@ -835,6 +839,20 @@ public final class SetupSessionCoordinator {
         }
     }
 
+    func refuseRemovalWhileHandoffOpen(_ key: AccountKey) -> Bool {
+        guard activeHandoffs.contains(key) else { return false }
+        retryTasks.removeValue(forKey: key)?.cancel()
+        states[key] = .blockedByOpenHandoff
+        return true
+    }
+
+    /// Staging can still create the home after its task is cancelled.
+    func waitForAbandonedPreparations(for key: AccountKey) async {
+        if let tasks = abandonedPreparations[key] {
+            for task in tasks.values { await task.value }
+        }
+    }
+
     public func markRemoving(_ key: AccountKey) {
         invalidateWork(for: key, finalState: .removing, releaseLoginSlot: true)
     }
@@ -864,6 +882,11 @@ public final class SetupSessionCoordinator {
     public func receive(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard state(for: key) != .removed, state(for: key) != .cancelled else { return }
         if key.providerID == .codex, activeHandoffs.contains(key) { return }
+        // A stale reading cannot show the Connected payoff. Release it so the next setup
+        // action can start, even if the popover was closed when sign-in finished.
+        if case .stale = snapshot.freshness, let token = connectedPayoffToken(for: key) {
+            settleConnected(key, token: token)
+        }
         if key.providerID == .antigravity {
             // Only a post-exit check gets the Connected payoff. A settled read can
             // replace an old unknown-target failure with recovery for the configured source.
@@ -1082,8 +1105,12 @@ public final class SetupSessionCoordinator {
         finalState: SetupSessionState?,
         releaseLoginSlot: Bool
     ) {
+        let previousGeneration = generations[key] ?? 0
         generations[key, default: 0] += 1
-        preparationTasks.removeValue(forKey: key)?.cancel()
+        if let preparation = preparationTasks.removeValue(forKey: key) {
+            preparation.cancel()
+            abandonedPreparations[key, default: [:]][previousGeneration] = preparation
+        }
         retryTasks.removeValue(forKey: key)?.cancel()
         waitingTimeoutTasks.removeValue(forKey: key)?.cancel()
         verificationStopLossTasks.removeValue(forKey: key)?.cancel()

@@ -385,6 +385,7 @@ struct APISpendPresentationTests {
             )
 
             #expect(!status.keyNeedsAttention)
+            #expect(status.message == "Couldn’t refresh Anthropic. Pacemark will try again.")
             #expect(status.callToAction == nil)
             #expect(!status.showsCTA(hasAmount: true))
             #expect(!status.showsCTA(hasAmount: false))

@@ -1441,6 +1441,7 @@ enum AppComposition {
             ),
             expiringResets: makeExpiringResetAutomation(capturingDemo: capturingDemo),
             consumeManualReset: makeManualResetConsumer(capturingDemo: capturingDemo),
+            awakeTime: capturingDemo || usesIsolatedServices() ? nil : { ProcessInfo.processInfo.systemUptime },
             capturesAllAccounts: capturingDemo
         )
     }

@@ -208,6 +208,8 @@ public final class UsageStore {
     let consumeManualReset: ManualResetConsumer?
     var manualResetAttempts: [AccountKey: ManualResetAttempt] = [:]
     let now: @Sendable () -> Date
+    /// A clock that stops during system sleep, injected by the live composition.
+    let awakeTime: (@Sendable () -> TimeInterval)?
     /// Builds the concrete provider for a newly added account. Lives in the composition
     /// root (R13) and is injected so the store never names concrete provider types.
     let providerFactory: (@MainActor (ProviderAccount) -> any UsageProvider)?
@@ -287,6 +289,7 @@ public final class UsageStore {
         expiringResets: ExpiringResetAutomation? = nil,
         consumeManualReset: ManualResetConsumer? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
+        awakeTime: (@Sendable () -> TimeInterval)? = nil,
         capturesAllAccounts: Bool = false,
         previewAccountLayout: AccountLayout? = nil
     ) {
@@ -319,6 +322,7 @@ public final class UsageStore {
         self.expiringResets = expiringResets ?? ExpiringResetAutomation()
         self.consumeManualReset = consumeManualReset
         self.now = now
+        self.awakeTime = awakeTime
         var configuredProviders = providers
         if let accountRegistry, let providerFactory {
             let live = Set(providers.map(\.id))
@@ -1302,10 +1306,14 @@ public final class UsageStore {
     }
 
     private func mergeSpend(id: ProviderID, fresh: APISpendSnapshot) {
+        let date = now()
+        // A request can complete after the selected period changes or the local month rolls over.
+        guard fresh.matchesSelectedPeriod(apiSpendPeriod, now: date) else { return }
         let next: APISpendSnapshot
         if case .stale(let reason) = fresh.freshness,
            fresh.amount == nil,
-           let prior = apiSpendSnapshots[id], prior.amount != nil {
+           let prior = apiSpendSnapshots[id], prior.amount != nil,
+           prior.isSamePeriod(as: fresh, now: date) {
             next = prior.markedStale(reason)
         } else {
             next = fresh
@@ -1362,10 +1370,15 @@ public final class UsageStore {
     }
 
     public func apiSpendSnapshot(for id: ProviderID) -> APISpendSnapshot {
-        apiSpendSnapshots[id] ?? .pending(
+        let date = now()
+        let period = apiSpendPeriod
+        if let snapshot = apiSpendSnapshots[id], snapshot.matchesSelectedPeriod(period, now: date) {
+            return snapshot
+        }
+        return .pending(
             providerID: id,
             displayName: apiSpendDisplayNames[id] ?? id.raw,
-            periodLabel: preferences.apiSpendPeriod.label
+            periodLabel: period.label
         )
     }
 
@@ -1400,6 +1413,7 @@ extension Array where Element: Hashable {
 
 extension UsageStore: AccountProbeSchedulerHost {
     var schedulerNow: Date { now() }
+    var schedulerAwakeTime: TimeInterval? { awakeTime?() }
 
     var schedulerChosenInterval: TimeInterval {
         LaneSchedule.chosenInterval(minutes: preferences.pollIntervalMinutes)

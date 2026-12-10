@@ -914,6 +914,33 @@ struct OpenCodeUsageSourceProcessTests {
         #expect(fake.count(OpenCodeCommand.usageLimits.arguments) == 3)
     }
 
+    /// A version-manager shim can swap 2.x for 1.x behind an unchanged file. Timer polls keep
+    /// the passing memo, but a user request asks again, so `api` never runs on the 1.x client.
+    @Test func passingVerdictIsCheckedAgainOnAUserRequest() async throws {
+        let fake = try FakeOpenCode(privateScript: true)
+        defer { fake.remove() }
+        try fake.set("usage", fixture: "nogo")
+        let source = fake.source()
+        #expect(await source.capture(home: .builtIn) == .noGoPlan)
+        #expect(await source.capture(home: .builtIn) == .noGoPlan)
+        #expect(fake.count(OpenCodeCommand.version.arguments) == 1)
+
+        // A user request on an unchanged 2.x client asks again and still reads usage.
+        #expect(await userRequested(source) == .noGoPlan)
+        #expect(fake.count(OpenCodeCommand.version.arguments) == 2)
+        #expect(fake.count(OpenCodeCommand.usageLimits.arguments) == 3)
+
+        // The shim now serves 1.x behind the same file and modification date.
+        try fake.set("version", stdout: "1.1.53\n", exit: 0)
+        #expect(await userRequested(source) == .failed(.updateRequired))
+        #expect(fake.count(OpenCodeCommand.version.arguments) == 3)
+        #expect(fake.count(OpenCodeCommand.usageLimits.arguments) == 3)
+        // The answer updates the memo: a timer poll now reuses the too-old verdict.
+        #expect(await source.capture(home: .builtIn) == .failed(.updateRequired))
+        #expect(fake.count(OpenCodeCommand.version.arguments) == 3)
+        #expect(fake.count(OpenCodeCommand.usageLimits.arguments) == 3)
+    }
+
     @Test func versionMemoFollowsSymlinksToTheTarget() async throws {
         let fake = try FakeOpenCode(privateScript: true)
         defer { fake.remove() }

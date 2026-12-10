@@ -214,9 +214,7 @@ public enum AccountStorage {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        if let previous = parseGenerationState(marker: marker) {
-            removeGeneratedMarkers(marker, generation: previous.generation)
-        }
+        let previous = parseGenerationState(marker: marker)
         let opening = "opening:\(purpose.rawValue):\(markerName(for: mode)):\(generation):\(startedAt.timeIntervalSince1970)\n"
         do {
             try writeOwnerOnly(opening, to: pendingURL)
@@ -228,6 +226,9 @@ public enum AccountStorage {
         } catch {
             try? manager.removeItem(at: pendingURL)
             throw error
+        }
+        if let previous {
+            removeGeneratedMarkers(marker, generation: previous.generation, keepingClaimedPending: true)
         }
         // A new generation safely supersedes a cancellation tombstone and any legacy
         // fixed-path marker. Late legacy wrappers can only touch these unused paths.
@@ -252,7 +253,7 @@ public enum AccountStorage {
         let generation = parseGenerationState(marker: marker)?.generation ?? "legacy"
         try? writeGenerationState(.cancelled(generation), marker: marker)
         if generation != "legacy" {
-            removeGeneratedMarkers(marker, generation: generation)
+            removeGeneratedMarkers(marker, generation: generation, keepingClaimedPending: true)
         }
         try? FileManager.default.removeItem(atPath: marker.pendingPath)
         try? FileManager.default.removeItem(atPath: marker.completedPath)
@@ -376,10 +377,33 @@ public enum AccountStorage {
             if isLegacy { try? manager.removeItem(atPath: pendingPath) }
             return false
         case .active(_, _, _, let pid):
-            if kill(pid, 0) == 0 || errno == EPERM { return true }
-            guard errno == ESRCH else { return true }
+            if processMayBeRunning(pid) { return true }
             if isLegacy { try? manager.removeItem(atPath: pendingPath) }
             return false
+        }
+    }
+
+    private static func processMayBeRunning(_ pid: Int32) -> Bool {
+        kill(pid, 0) == 0 || errno != ESRCH
+    }
+
+    private static func claimedMarkerIsRunning(at path: String, generation: String) -> Bool {
+        guard case .active(_, _, let owner, let pid)? = parsePendingMarker(atPath: path),
+              owner == generation else { return false }
+        return processMayBeRunning(pid)
+    }
+
+    /// A superseded or cancelled wrapper can still be writing to the home in Terminal.
+    static func abandonedHandoffIsRunning(marker: SetupCompletionMarker) -> Bool {
+        let pending = URL(fileURLWithPath: marker.pendingPath)
+        let prefix = pending.lastPathComponent + "."
+        let directory = pending.deletingLastPathComponent()
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return false }
+        return names.contains { name in
+            guard name.hasPrefix(prefix) else { return false }
+            let generation = String(name.dropFirst(prefix.count))
+            return isMarkerGeneration(generation)
+                && claimedMarkerIsRunning(at: directory.appendingPathComponent(name).path, generation: generation)
         }
     }
 
@@ -660,12 +684,14 @@ public enum AccountStorage {
 
     private static func removeGeneratedMarkers(
         _ marker: SetupCompletionMarker,
-        generation: String
+        generation: String,
+        keepingClaimedPending: Bool = false
     ) {
         guard isMarkerGeneration(generation) else { return }
-        try? FileManager.default.removeItem(
-            atPath: generatedPendingPath(marker, generation: generation)
-        )
+        let pending = generatedPendingPath(marker, generation: generation)
+        if !keepingClaimedPending || !claimedMarkerIsRunning(at: pending, generation: generation) {
+            try? FileManager.default.removeItem(atPath: pending)
+        }
         try? FileManager.default.removeItem(
             atPath: generatedCompletedPath(marker, generation: generation)
         )
@@ -777,7 +803,7 @@ public enum AccountStorage {
             pendingPath: url.appendingPathComponent(".pacemark-setup-pending").path,
             completedPath: url.appendingPathComponent(".pacemark-setup-complete").path
         )
-        guard !setupHandoffIsActive(marker: marker) else {
+        guard !setupHandoffIsActive(marker: marker), !abandonedHandoffIsRunning(marker: marker) else {
             throw AccountStorageOperationError.setupActive
         }
         try FileManager.default.removeItem(at: url)
@@ -879,7 +905,9 @@ public struct DefaultAccountStorage: AccountStorageManaging {
     public func setupHandoffIsActive(for setup: SetupCapableAccount) async -> Bool {
         let workspace = builtInClaudeWorkspace
         return await Task.detached(priority: .utility) {
-            AccountStorage.setupHandoffIsActive(for: setup, builtInClaudeWorkspace: workspace)
+            let marker = AccountStorage.setupCompletionMarker(for: setup, builtInClaudeWorkspace: workspace)
+            return AccountStorage.setupHandoffIsActive(marker: marker)
+                || AccountStorage.abandonedHandoffIsRunning(marker: marker)
         }.value
     }
     public func removeDirectories(for home: PacemarkOwnedHome) async -> Result<Void, AccountStorageFailure> {

@@ -909,6 +909,110 @@ struct AccountProbeSchedulerTests {
         #expect(!store.pollCadence(for: .claude).isStretched)
     }
 
+    // MARK: Time asleep and clock changes
+
+    /// A Mac asleep for eight hours: the wall clock moves, the awake clock does not. The
+    /// first probe after wake must not report the night as the lane's interval.
+    @Test func anEightHourSuspensionBetweenAttemptsLeavesTheChosenInterval() async {
+        let clock = MutableDateSource(t0)
+        let awake = MutableAwakeClock(1_000)
+        let provider = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder(),
+                                 result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) })
+        let store = UsageStore(providers: [provider], preferences: preferences(), now: clock.now, awakeTime: awake.now)
+        await store.refreshAll()
+
+        clock.set(t0.addingTimeInterval(8 * 3600))
+        awake.advance(2)
+        store.dispatchDueNow()
+        await settle { provider.fetchCount == 2 }
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 2)
+        #expect(store.pollCadence(for: .claude).effectiveInterval == 5 * 60)
+        #expect(!store.pollCadence(for: .claude).isStretched)
+    }
+
+    /// The same eight hours spent awake is a genuinely slow lane and still reads as one.
+    @Test func anEightHourGapWhileAwakeStillStretchesTheLane() async {
+        let clock = MutableDateSource(t0)
+        let awake = MutableAwakeClock(1_000)
+        let provider = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder(),
+                                 result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) })
+        let store = UsageStore(providers: [provider], preferences: preferences(), now: clock.now, awakeTime: awake.now)
+        await store.refreshAll()
+
+        clock.set(t0.addingTimeInterval(8 * 3600))
+        awake.advance(8 * 3600)
+        store.dispatchDueNow()
+        await settle { provider.fetchCount == 2 }
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 2)
+        #expect(store.pollCadence(for: .claude).effectiveInterval == 8 * 3600)
+    }
+
+    /// A probe in flight when the Mac slept ends after wake. Its span must count only its
+    /// awake time, so the gate stays open for the next timer probe.
+    @Test func aProbeSpanningASuspensionDoesNotCloseTheGate() async {
+        let clock = MutableDateSource(t0)
+        let awake = MutableAwakeClock(1_000)
+        let order = ProbeOrder()
+        let lane = ProviderPollingLane.serial("claude-cli")
+        let extraID = AccountID("work")
+        let primary = LaneProbe(id: .claude, accountID: .primary, lane: lane, order: order,
+                                result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) })
+        let extra = LaneProbe(id: .claude, accountID: extraID, lane: lane, order: order,
+                              result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) })
+        let store = UsageStore(
+            providers: [primary, extra],
+            preferences: preferences(),
+            accounts: [.builtIn(for: .claude), ProviderAccount(id: extraID, providerID: .claude, label: "Work")],
+            now: clock.now,
+            awakeTime: awake.now
+        )
+        await store.refreshAll()
+        #expect(primary.fetchCount == 1 && extra.fetchCount == 1)
+
+        // A timer probe of the main account starts, then the Mac sleeps for eight hours.
+        clock.set(t0.addingTimeInterval(5 * 60 + 1))
+        awake.advance(5 * 60 + 1)
+        primary.suspendNextFetch()
+        store.dispatchDueNow()
+        await primary.waitUntilStarted()
+        clock.set(t0.addingTimeInterval(8 * 3600))
+        awake.advance(2)
+        primary.release()
+        await settle { extra.fetchCount == 2 }
+        await store.scheduler.waitUntilLanesIdle()
+        // The extra was due long ago; an eight-hour busy span would have held it back. The
+        // main account's pre-sleep attempt is also an interval old by now, so it reads again.
+        #expect(extra.fetchCount == 2)
+        #expect(primary.fetchCount == 3)
+        #expect(!store.pollCadence(for: .claude).isStretched)
+    }
+
+    /// The clock set back three hours after a poll: the account is next due one interval
+    /// from the change, not three hours and an interval later.
+    @Test func aBackwardClockChangeLeavesAccountsDueOnSchedule() async {
+        let clock = MutableDateSource(t0)
+        let provider = LaneProbe(id: .claude, accountID: .primary, lane: .serial("claude-cli"), order: ProbeOrder(),
+                                 result: { .init(snapshot: self.liveSnapshot(.claude, at: clock.now())) })
+        let store = UsageStore(providers: [provider], preferences: preferences(), now: clock.now)
+        await store.refreshAll()
+        #expect(provider.fetchCount == 1)
+
+        let setBack = t0.addingTimeInterval(-3 * 3600)
+        clock.set(setBack)
+        store.dispatchDueNow()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(provider.fetchCount == 1)
+
+        clock.set(setBack.addingTimeInterval(5 * 60 + 1))
+        store.dispatchDueNow()
+        await settle { provider.fetchCount == 2 }
+        await store.scheduler.waitUntilLanesIdle()
+        #expect(provider.fetchCount == 2)
+        #expect(!store.pollCadence(for: .claude).isStretched)
+    }
+
     @Test func aTimerPassAppliesTheNewestCapabilityVerdictAtItsEnd() async {
         // KTD8: an earlier path miss in the pass is cleared by a later account that found the
         // CLI, and nothing is applied before the pass ends.
@@ -1052,6 +1156,17 @@ struct AccountProbeSchedulerTests {
 // MARK: - Doubles
 
 /// Records the order in which fetches started across every double in a test.
+/// A clock that stops while the machine sleeps: tests advance it only for time awake.
+final class MutableAwakeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TimeInterval
+
+    init(_ value: TimeInterval) { self.value = value }
+
+    func now() -> TimeInterval { lock.withLock { value } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { value += seconds } }
+}
+
 final class ProbeOrder: @unchecked Sendable {
     private let lock = NSLock()
     private var _keys: [AccountKey] = []

@@ -79,6 +79,8 @@ enum SetupCompletionCommand {
         trap 'exit 129' HUP
         trap 'exit 130' INT
         trap 'exit 143' TERM
+        IFS= read -r generation_state < "$PACEMARK_SETUP_GENERATION_STATE" 2>/dev/null || exit 73
+        [[ "$generation_state" == "$PACEMARK_SETUP_GENERATION_LINE" ]] || exit 73
         \(invocation)
         exit $?
         """

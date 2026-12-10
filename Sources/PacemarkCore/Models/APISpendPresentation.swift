@@ -205,7 +205,7 @@ public enum APISpendPresentation {
         case .stale(let reason):
             attentionStatus(
                 APISpendAttention(reason: reason),
-                sourceMessage: reason.message,
+                sourceMessage: message(for: reason, displayName: displayName),
                 vendor: vendorName(from: displayName),
                 credential: .forProvider(providerID),
                 kind: kind
@@ -213,6 +213,14 @@ public enum APISpendPresentation {
         }
     }
 
+    private static func message(for reason: FailureReason, displayName: String) -> String {
+        switch reason {
+        case .transient, .decode:
+            "Couldn’t refresh \(vendorName(from: displayName)). Pacemark will try again."
+        default:
+            reason.message
+        }
+    }
 
     /// PA3: no call to action. This is the *first* fetch after a key is saved, and with no
     /// retained amount the chip renders — telling a user who has just saved a key to add one,

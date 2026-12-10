@@ -663,22 +663,20 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         let executable = resolved.plan.executable
         let home = resolved.plan.signInHome
         let signInKey = home.memoryKey
-        if signedOutHomes.contains(signInKey) {
-            guard Self.clearsSignedOut(UserRequestedProbeContext.origins) else {
-                return .failed(.signedOut)
-            }
-            signedOutHomes.remove(signInKey)
+        if signedOutHomes.contains(signInKey), !Self.clearsSignedOut(UserRequestedProbeContext.origins) {
+            return .failed(.signedOut)
         }
+        // A background read may only start once the CLI's browser launcher is shadowed.
+        guard let noBrowserDir = prepareNoBrowserBinDirectory() else {
+            return .failed(.transient(.spawnFailed))
+        }
+        signedOutHomes.remove(signInKey)
         var environment = inheritedEnvironment()
         for name in Self.strippedEnvironment { environment.removeValue(forKey: name) }
         environment["BROWSER"] = Self.nonInteractiveBrowser
         environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = Self.disableAutoUpdateValue
-        if let noBrowserDir = prepareNoBrowserBinDirectory() {
-            environment["PATH"] = "\(noBrowserDir):\(resolved.loginPath)"
-        } else {
-            environment["PATH"] = resolved.loginPath
-        }
         environment.merge(home.environmentOverrides) { _, override in override }
+        environment["PATH"] = "\(noBrowserDir):\(resolved.loginPath)"
         var preparedWorkingDirectory = false
 
         let key = Self.executableKey(for: executable)

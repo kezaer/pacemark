@@ -8,6 +8,33 @@ import PacemarkCore
 @MainActor
 @Suite(.sharedAppState, .serialized)
 struct AccountsSettingsInteractionTests {
+    @Test func aReopenedSurfaceCanPresentTheBuiltInOpenCodeWarning() {
+        final class VisibleWindow: NSWindow {
+            override var isVisible: Bool { true }
+        }
+
+        let center = BuiltInSignInConfirmation()
+        let window = VisibleWindow(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
+                                   styleMask: [.borderless], backing: .buffered, defer: true)
+        let view = NSView()
+        window.contentView = view
+        let registration = BuiltInSignInPresenterRegistration()
+        let account = ProviderAccount.builtIn(for: .opencode)
+
+        registration.appeared(in: center)
+        registration.resolved(view, in: center)
+        center.request(account: account, purpose: .setup, onRetry: {})
+        #expect(center.pending?.presenter == registration.id)
+
+        registration.disappeared(in: center)
+        center.request(account: account, purpose: .setup, onRetry: {})
+        #expect(center.pending?.presenter == nil)
+
+        registration.appeared(in: center)
+        center.request(account: account, purpose: .setup, onRetry: {})
+        #expect(center.pending?.presenter == registration.id)
+    }
+
     // P7: both sizes keep a shared source/read axis and reserve room for fixed copy.
     @Test(arguments: [CGFloat(1), 2], [CGFloat(1), 1.3])
     func accountColumnsFitBothSettingsWidthsAndRoundTheirBreakpoint(scale: CGFloat, textScale: CGFloat) throws {

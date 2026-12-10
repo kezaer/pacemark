@@ -7,19 +7,33 @@ import PacemarkCore
 
 struct GeneralSettingsPane: View {
     @Binding var launchAtLogin: Bool
+    let launchAtLoginNotice: LaunchAtLoginSwitchState.Notice?
     let softwareUpdates: SoftwareUpdateControlling
-    let onLaunchAtLoginChange: (Bool) -> Void
 
     var body: some View {
         let _ = BenchCounters.hit("GeneralSettingsPane")
         SettingsPaneScaffold(SettingsPane.general.label) {
             SettingsLedgerTile {
-                SettingsLedgerSwitch(title: "Open at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in onLaunchAtLoginChange(enabled) }
+                SettingsLedgerSwitch(title: "Open at login", help: launchAtLoginHelp, isOn: $launchAtLogin)
             }
             if softwareUpdates.canCheckForUpdates {
                 SoftwareUpdatesTile(softwareUpdates: softwareUpdates)
             }
+        }
+    }
+
+    private var launchAtLoginHelp: String? {
+        switch launchAtLoginNotice {
+        case .needsApproval:
+            "Allow Pacemark in System Settings › General › Login Items."
+        case .failed(suggestsMovingToApplications: true):
+            "Couldn’t turn on Open at login. Move Pacemark to Applications and try again."
+        case .failed(suggestsMovingToApplications: false):
+            "Couldn’t turn on Open at login. Try again."
+        case .failedToTurnOff:
+            "Couldn’t turn off Open at login. Try again."
+        case nil:
+            nil
         }
     }
 }

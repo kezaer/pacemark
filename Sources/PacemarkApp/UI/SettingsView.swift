@@ -22,7 +22,7 @@ struct SettingsView: View {
     // `.standard` would put a `--demo` Settings session back in the user's real defaults.
     var preferences = AppComposition.launchPreferences
     var credentialStore = AppComposition.settingsCredentialStore
-    var launchControl: LaunchAtLoginControlling = LaunchAtLogin()
+    var launchControl: LaunchAtLoginControlling = AppComposition.settingsLaunchControl
     var duplicateDetector = AppComposition.settingsDuplicateDetector
     var callouts = AppComposition.menuBarCallouts
 
@@ -31,7 +31,7 @@ struct SettingsView: View {
     @State private var offlineAgentAccess = AgentAccessController(demo: .off)
     @State private var hasVisitedAccounts = false
     @State private var intervalMinutes: Int = Preferences.defaultIntervalMinutes
-    @State private var launchAtLogin = false
+    @State private var launchAtLogin = LaunchAtLoginSwitchState(status: .notRegistered)
     @State private var apiSpendPeriod: APISpendPeriod = .currentMonth
     @State private var apiKeyDrafts: [APIKeyProvider: String] = [:]
     @State private var savedKeyProviders: Set<APIKeyProvider> = []
@@ -203,11 +203,12 @@ struct SettingsView: View {
         switch navigation.pane {
         case .general:
             GeneralSettingsPane(
-                launchAtLogin: $launchAtLogin,
-                softwareUpdates: softwareUpdates,
-                onLaunchAtLoginChange: { newValue in
-                    try? launchControl.setEnabled(newValue)
-                }
+                launchAtLogin: Binding(
+                    get: { launchAtLogin.isOn },
+                    set: { launchAtLogin.apply(requested: $0, control: launchControl, bundleURL: Bundle.main.bundleURL) }
+                ),
+                launchAtLoginNotice: launchAtLogin.notice,
+                softwareUpdates: softwareUpdates
             )
         case .appearance:
             PopoverSettingsPane(store: store)
@@ -305,7 +306,7 @@ struct SettingsView: View {
     private func loadPreferences() {
         intervalMinutes = preferences.pollIntervalMinutes
         apiSpendPeriod = store.apiSpendPeriod
-        launchAtLogin = launchControl.isEnabled
+        launchAtLogin = LaunchAtLoginSwitchState(status: launchControl.status)
     }
 
     /// Presence only (never the key material): selects the configured summary or the

@@ -388,6 +388,9 @@ extension UsageStore {
         // KTD8 (OpenCode plan): the check after the exit must start a fresh read, not join
         // one that began before it and whose result the generation bump already rejects.
         providers.first { $0.accountKey == key }?.invalidateInFlightUsage()
+        if accountRemovalStates[key] == .setupActive {
+            accountRemovalStates.removeValue(forKey: key)
+        }
         if key.providerID == .codex { expiringResets.reconcile(self) }
     }
 
@@ -510,11 +513,13 @@ extension UsageStore {
 
     @discardableResult
     public func removeAccount(_ key: AccountKey, keepingCLISourceStopped: Bool = false) async -> AccountRemovalResult {
-        guard let accountRegistry,
+        guard !removingAccounts.contains(key), let accountRegistry,
               let account = accounts(for: key.providerID).first(where: { $0.key == key }),
               !account.isBuiltIn
         else { return .notAllowed }
         if let blocked = await setupHandoffBlock(for: account) { return blocked }
+        guard !removingAccounts.contains(key), accounts(for: key.providerID).contains(where: { $0.key == key })
+        else { return .notAllowed }
         if account.borrowedHome != nil {
             // A2 (KTD11): as on the owned path, a row being removed holds no merge, so a
             // built-in merged into it takes its state before the row's history is purged.
@@ -534,6 +539,7 @@ extension UsageStore {
         // shows, with its own reading, before the row goes; no frame shows neither.
         refreshDisplayMerge(for: key.providerID)
         setupCoordinator?.markRemoving(key)
+        await setupCoordinator?.waitForAbandonedPreparations(for: key)
         let removal = await accountStorage.removeDirectories(for: home)
         guard case .success = removal else {
             removingAccounts.remove(key)
@@ -603,9 +609,16 @@ extension UsageStore {
     }
 
     private func setupHandoffBlock(for account: ProviderAccount) async -> AccountRemovalResult? {
-        guard let capable = SetupCapableAccount(account),
-              await accountStorage.setupHandoffIsActive(for: capable) else { return nil }
-        accountRemovalStates[account.key] = .setupActive
+        let key = account.key
+        if setupCoordinator?.refuseRemovalWhileHandoffOpen(key) == true {
+            accountRemovalStates[key] = .setupActive
+            return .setupActive
+        }
+        guard let capable = SetupCapableAccount(account) else { return nil }
+        let storedHandoffIsActive = await accountStorage.setupHandoffIsActive(for: capable)
+        let coordinatorHandoffIsActive = setupCoordinator?.refuseRemovalWhileHandoffOpen(key) == true
+        guard storedHandoffIsActive || coordinatorHandoffIsActive else { return nil }
+        accountRemovalStates[key] = .setupActive
         return .setupActive
     }
 
