@@ -86,6 +86,69 @@ func accountNamePrompt(visible: Bool) -> Text {
     Text("Account name").foregroundStyle(visible ? PDS.Ink.inkTertiary : Color.clear)
 }
 
+/// Shared chrome for click-to-rename account names.
+enum AccountNameEditorChrome {
+    static let radius: CGFloat = 4
+    static let highlight = 0.06
+
+    static func tooltip(_ name: String) -> String { "\(name)\nClick to rename this account" }
+}
+
+/// Click-to-rename account name outside the Accounts pane (Menu Bar › Meters). It commits
+/// through `AccountsSettingsInteractions.commitLabel`, the same rule the Accounts pane
+/// uses, so a rename made in either place shows in both.
+struct InlineAccountNameField<Label: View>: View {
+    let store: UsageStore
+    let row: DisplayAccount
+    /// The name as shown, for help and accessibility.
+    let name: String
+    let width: CGFloat
+    @ViewBuilder let label: () -> Label
+    @State private var draft = ""
+    @State private var hovering = false
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        let tooltip = AccountNameEditorChrome.tooltip(name)
+        label()
+            .opacity(editing ? 0 : 1)
+            .frame(width: width, alignment: .leading)
+            .overlay(alignment: .leading) {
+                TextField("Account name", text: $draft, prompt: accountNamePrompt(visible: editing))
+                    .textFieldStyle(.plain)
+                    .font(PopoverLedgerType.name)
+                    .foregroundStyle(editing ? PDS.Ink.ink : Color.clear)
+                    .focused($editing)
+                    .onSubmit { editing = false }
+                    .onExitCommand {
+                        draft = savedName
+                        editing = false
+                    }
+                    .help(tooltip)
+                    .accessibilityLabel("Account name for \(name)")
+            }
+            .background(Color.primary.opacity(editing || hovering ? AccountNameEditorChrome.highlight : 0),
+                        in: RoundedRectangle(cornerRadius: AccountNameEditorChrome.radius))
+            .onHover { hovering = $0 }
+            .onAppear { draft = savedName }
+            .onChange(of: savedName) { _, saved in if !editing { draft = saved } }
+            .onChange(of: editing) { _, editing in
+                if editing { draft = savedName } else { commit() }
+            }
+            .onDisappear { if editing { commit() } }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                if editing { commit() }
+            }
+    }
+
+    private var savedName: String { store.accountNameForEditing(row.account) }
+
+    private func commit() {
+        AccountsSettingsInteractions.commitLabel(draft, for: row, in: store)
+        draft = savedName
+    }
+}
+
 struct AccountsRowName: View {
     let name: String
     let tooltip: String?
