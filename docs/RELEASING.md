@@ -10,6 +10,17 @@ Finder, Sparkle and Homebrew use the same stapled Apple-silicon DMG. A successfu
 4. For hosted packaging, provision the protected release environment from the operator's secure backups. Set secrets `DEVELOPER_ID_P12_B64`, `DEVELOPER_ID_P12_PASSWORD`, `ASC_P8_B64` and `SPARKLE_PRIVATE_KEY`. Set environment variables `ASC_KEY_ID` and `ASC_ISSUER_ID`. The package job imports the identity into a temporary keychain on that runner.
 5. Initialize the public `kezaer/homebrew-tap` repository with a default branch. Add a write-enabled deploy key to that repository and store its private key as the `homebrew-tap` environment secret `TAP_DEPLOY_KEY`. The tap job pushes the cask with it. Users trust the tap once with `brew trust kezaer/tap`, then install with `brew install --cask kezaer/tap/pacemark`. If the tap job fails, update the cask locally with `Scripts/bump-homebrew-tap.sh <tag> "$(brew --repository kezaer/tap)"` from a checkout at the tag.
 
+## Cut a release with one command
+
+`Scripts/release-cut.sh X.Y.Z --notes notes.md` runs the whole local-signing path below, starting from a clean checkout of main:
+1. It opens the version bump PR (the next build number, `xcodegen`, the notes) and sets it to auto-merge. Main requires the three CI checks, so the PR merges only once they pass. `--ci local` runs them through Xiabo; the default is GitHub.
+2. It runs the live smoke on the merge commit, then tags it.
+3. It signs, notarizes and publishes on this Mac.
+4. It dispatches promotion. If no macOS runner takes promotion within 15 minutes, it verifies locally, promotes on Linux and bumps the tap here.
+5. It waits until the feed offers the new build, then installs the notarized DMG into `/Applications`. `--no-install` skips this.
+
+Each stage checks whether it already happened, so rerun the same command after a failure.
+
 ## Cut a release
 
 1. Confirm the highest previously distributed Pacemark build. Start at build 2 only if build 1 is the highest. Increment the build for every update. Check that the intended tag is unused, including inherited tags.

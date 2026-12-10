@@ -27,4 +27,10 @@ git -C "$tap" add Casks/pacemark.rb
 if ! git -C "$tap" diff --cached --quiet -- Casks/pacemark.rb; then
   git -C "$tap" commit -m "Update Pacemark to $version" -- Casks/pacemark.rb
 fi
-git -C "$tap" push origin HEAD
+# Other casks share the tap; replay this commit onto anything that landed meanwhile.
+for attempt in 1 2 3; do
+  git -C "$tap" pull --rebase --quiet origin main && git -C "$tap" push origin HEAD:main && exit 0
+  sleep $((attempt * 5))
+done
+echo "Couldn't push the tap" >&2
+exit 1
