@@ -178,9 +178,13 @@ enum AppVersionLabel {
     static let plain = label(in: Bundle.main.infoDictionary ?? [:])
 
     static func developmentDescription(in info: [String: Any]) -> String? {
-        guard let description = info["PacemarkBuildDescription"] as? String,
-              !description.isEmpty else { return nil }
-        return description
+        if let description = info["PacemarkBuildDescription"] as? String, !description.isEmpty {
+            return description
+        }
+        if info["CFBundleShortVersionString"] as? String == "0.0.0" {
+            return "0.0.0-dev"
+        }
+        return nil
     }
 
     static func label(in info: [String: Any]) -> String? {

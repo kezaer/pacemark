@@ -106,6 +106,7 @@ start_stage() {
   local label=$1
   shift
   (
+    set +m
     trap - EXIT
     began=$SECONDS
     trap 'status=$?; printf "%s %s\n" "$((SECONDS - began))" "$status" > "$run/$label.result"; if ((status)); then echo "$label failed (exit $status)"; fi' EXIT
@@ -142,10 +143,10 @@ new_notes() {
   local range=$sha previous
   if [[ -f $run/live.xml ]]; then
     previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
-    git fetch --quiet --no-tags origin "refs/tags/$previous:refs/tags/$previous"
-    git merge-base --is-ancestor "refs/tags/$previous^{commit}" "$sha" \
+    git fetch --quiet --no-tags origin "refs/tags/$previous"
+    git merge-base --is-ancestor "FETCH_HEAD^{commit}" "$sha" \
       || die "$previous is outside the release history"
-    range="$previous..$sha"
+    range="FETCH_HEAD..$sha"
   fi
   git log --first-parent --format='%s%x1f%b%x1e' "$range" | python3 -c '
 import re, sys

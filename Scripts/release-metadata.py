@@ -53,7 +53,7 @@ def main(command, *args):
     elif command == "previous-tag":
         _, item = latest(args[0])
         version = item.findtext(SPARKLE + "shortVersionString", "")
-        if not re.fullmatch(r"\d+(\.\d+){1,2}", version):
+        if not re.fullmatch(r"\d+\.\d+\.\d+", version):
             raise ValueError(f"invalid appcast version {version!r}")
         print("v" + version)
     elif command == "monotonic":
