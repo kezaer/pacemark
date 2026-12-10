@@ -598,6 +598,109 @@ struct LedgerHostedGeometryTests {
                 "Spend Stale chips start \(badges[1].minX - badges[0].minX) pt apart at \(scale)x")
     }
 
+    private static let cardWidths = [LedgerMetrics.columnWidth(for: 2) - 1,
+                                     LedgerMetrics.columnWidth(for: 1),
+                                     LedgerMetrics.columnWidth(for: 1) + 1]
+
+    @Test(arguments: cardWidths, [ColorScheme.light, .dark])
+    func spendFallbackSharesTheBadgeColumn(width: CGFloat, scheme: ColorScheme) throws {
+        let snapshots = [
+            APISpendSnapshot(providerID: .codex, displayName: "OpenAI API", amount: 58.90, currency: "usd",
+                             periodLabel: APISpendPeriod.currentMonth.label, capturedAt: now,
+                             freshness: .stale(.transient("Offline"))),
+            // The retained figure and Settings action compete with the name for room.
+            APISpendSnapshot(providerID: .claude,
+                             displayName: "Anthropic API for revenue operations and international billing",
+                             amount: 142.67, currency: "usd", periodLabel: APISpendPeriod.currentMonth.label,
+                             capturedAt: now, freshness: DemoFixture.anthropicSpendKeyRejectedRetained.freshness),
+        ]
+        let rows = snapshots
+        let view = LedgerSpendTable(snapshots: rows, period: "Current month", onOpenSettings: {})
+        let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
+        let context = "spend fallback, \(width) pt, \(scheme)"
+        let badges = try rows.map { snapshot in
+            try #require(frames["spend:\(snapshot.providerID.raw)"]?[.badge], "\(context), \(snapshot.displayName)")
+        }
+        #expect(abs(badges[0].minX - badges[1].minX) <= 0.5,
+                "\(context): badge leading edges \(badges.map(\.minX))")
+        try checkInvariantRows(card: card, frames: frames, rows: rows.map { "spend:\($0.providerID.raw)" }, context: context)
+    }
+
+    @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
+    func demoCardsPreserveRowGeometry(scenario: DemoFixture.MultiAccountScenario) async throws {
+        let fixture = DemoFixture.multiFixture(for: scenario, includesLedgerDetails: true)
+        var entries: [ProviderAccountEntry] = []
+        for (account, provider) in zip(fixture.accounts, fixture.providers) {
+            entries.append(ProviderAccountEntry(account: account, snapshot: await provider.fetchSnapshot()))
+        }
+        let groups = Dictionary(grouping: entries, by: { $0.account.providerID })
+        var spend: [APISpendSnapshot] = []
+        for provider in AppComposition.demoSpendProviders(for: scenario) {
+            spend.append(await provider.fetchSpend(period: .currentMonth))
+        }
+        for width in Self.cardWidths {
+            for scheme in [ColorScheme.light, .dark] {
+                let context = "\(scenario.rawValue), \(width) pt, \(scheme)"
+                for (provider, rows) in groups {
+                    let readings = Dictionary(uniqueKeysWithValues: rows.map { ($0.account.key, presentation($0)) })
+                    let view = LedgerSectionView(provider: provider, name: provider.displayName, entries: rows,
+                                                 fragment: nil, capability: nil, percentageMode: .remaining, now: now,
+                                                 paceTolerance: .default, usesEmailAsName: true, readings: readings, width: width)
+                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
+                    try checkInvariantRows(card: card, frames: frames, rows: rows.map(\.account.key.description),
+                                           context: context, readings: readings)
+                }
+                if !spend.isEmpty {
+                    let view = LedgerSpendTable(snapshots: spend, period: "Current month", onOpenSettings: {})
+                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width)
+                    try checkInvariantRows(card: card, frames: frames, rows: spend.map { "spend:\($0.providerID.raw)" },
+                                           context: context)
+                }
+            }
+        }
+    }
+
+    private func checkInvariantRows(
+        card: CGRect, frames: [String: [LedgerFramePart: CGRect]], rows: [String], context: String,
+        readings: [AccountKey: LedgerAccountPresentation] = [:]
+    ) throws {
+        let tolerance: CGFloat = 0.5
+        let renderedReadings = Dictionary(uniqueKeysWithValues: readings.map { ($0.key.description, $0.value) })
+        var previousBottom: CGFloat?
+        for id in rows {
+            let row = try #require(frames[id], "\(context), missing row \(id)")
+            let line = try #require(row[.nameLine] ?? row[.spendLine], "\(context), \(id) name line")
+            let name = try #require(row[.name] ?? row[.spendName], "\(context), \(id) name")
+            if let previousBottom {
+                let gap = line.minY - previousBottom
+                #expect(abs(gap - LedgerMetrics.accountGroupGap) <= tolerance, "\(context), \(id) group gap \(gap)")
+            }
+            previousBottom = row[.accountBlock]?.maxY ?? row[.helpLine]?.maxY ?? line.maxY
+            for (part, frame) in row where !frame.isEmpty {
+                #expect(card.insetBy(dx: -tolerance, dy: -tolerance).contains(frame),
+                        "\(context), \(id) \(part.rawValue) \(frame) exceeds card \(card)")
+            }
+            let capCentre = name.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
+            let parts: [LedgerFramePart] = [.name, .spendName, .badge, .plan, .bankedChip, .resetButton, .paceBar, .spendAction]
+            let siblings = parts.compactMap { part in row[part].map { (part, $0) } }.sorted { $0.1.minX < $1.1.minX }
+            for ((left, leading), (right, trailing)) in zip(siblings, siblings.dropFirst()) {
+                let overlap = leading.intersection(trailing)
+                #expect(overlap.isNull || overlap.width <= tolerance || overlap.height <= tolerance,
+                        "\(context), \(id) \(left.rawValue) \(leading) overlaps \(right.rawValue) \(trailing)")
+            }
+            for part in [LedgerFramePart.badge, .plan, .bankedChip, .resetButton] {
+                if let chip = row[part] {
+                    #expect(abs(chip.midY - capCentre) <= tolerance,
+                            "\(context), \(id) \(part.rawValue) center \(chip.midY), name cap center \(capCentre)")
+                }
+            }
+            if let reading = renderedReadings[id], let last = reading.detailWindows.last, let label = row[.detailLabel] {
+                #expect(abs(label.height - CGFloat(last.lines) * LedgerMetrics.statusText.lineHeight) <= tolerance,
+                        "\(context), \(id) detail frame \(label), expected \(last.lines) lines")
+            }
+        }
+    }
+
     // P17: Connected uses the same cap centre as an interactive reset button.
     @Test(arguments: [1.0, 2.0] as [CGFloat], [1, 2])
     func connectedBadgeAndResetButtonShareTheNameCentre(scale: CGFloat, columns: Int) throws {
