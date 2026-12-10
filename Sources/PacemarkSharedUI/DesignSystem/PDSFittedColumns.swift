@@ -216,7 +216,6 @@ public struct PDSSettingsTableRow<ID: Hashable & Sendable>: Layout {
 
 #if os(macOS)
 import AppKit
-import CoreText
 
 /// Measures the shaped text, including fallback glyphs, with the production font.
 public struct PDSFittedText {
@@ -225,9 +224,7 @@ public struct PDSFittedText {
     public init(font: NSFont) { self.font = font }
 
     public func width(_ text: String) -> CGFloat {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
-        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        return max(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), ink.maxX) - min(0, ink.minX)
+        PacemarkFontMetrics.fittedWidth(text, font: font)
     }
 
     /// Prefer complete words by default. Dense columns can use the longest fitting prefix.

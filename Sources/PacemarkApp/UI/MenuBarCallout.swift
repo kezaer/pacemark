@@ -708,12 +708,7 @@ enum CalloutLayout {
     static func size(for text: String) -> CGSize {
         let width = min(maximumWidth, max(minimumWidth, ceil(PDSFittedText(font: font).width(text)) + 2 * horizontalPadding))
         let contentWidth = width - 2 * horizontalPadding
-        let textBounds = (text as NSString).boundingRect(
-            with: CGSize(width: contentWidth, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
-        )
-        let nativeLineHeight = font.ascender - font.descender + font.leading
-        let lines = max(1, (textBounds.height / nativeLineHeight).rounded())
+        let lines = PacemarkFontMetrics.nativeWrappedLineCount(text, font: font, width: contentWidth)
         return CGSize(
             width: width,
             height: lines * metrics.lineHeight + verticalInsets.top + verticalInsets.bottom + CalloutOutline.caretHeight

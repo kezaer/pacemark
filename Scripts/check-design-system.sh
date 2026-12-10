@@ -458,6 +458,13 @@ def system_ink(code):
 
 
 def violations(path, code, literals):
+    native_text_measurement = (
+        r"\.\s*(?:size\s*\(\s*withAttributes\s*:|boundingRect\s*\()"
+        r"|\b(?:CTLineGetTypographicBounds|CTTypesetterSuggestLineBreak|NSLayoutManager)\b"
+    )
+    if path != Path("Sources/PacemarkSharedUI/FontMetrics.swift"):
+        for match in re.finditer(native_text_measurement, code):
+            yield "native-text-measurement", match, "measure SwiftUI subviews in layout; use FontMetrics for native artwork"
     reset_formatters = r"\bResetClockFormatter\s*\.|\bCountdown\s*\.\s*(?:string|shortString|spokenReset|reset\w*)\b"
     for match in re.finditer(reset_formatters, code):
         yield "reset-presentation", match, "use PacemarkCore ResetPresentation for quota readings"

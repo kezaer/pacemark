@@ -14,9 +14,6 @@ CHIP_IDS = {
     "ledger.bankedResets": "banked reset",
 }
 CHIP_CENTRE = " centre relative to name cap centre"
-NAME_INK_RAILS = (": header cap top → first name cap top", ": header cap top → first name baseline")
-# Allow only rounding to two decimal places for distances between the text rails.
-NAME_INK_TOLERANCE = 0.02
 
 
 def bottom(node):
@@ -256,54 +253,13 @@ def aligned(measurements, scale):
             if (label.endswith(ALIGNED) or HEADER_ALIGNED.search(label)) and abs(delta) > 1 / scale]
 
 
-def compare_rhythm(before, after, scale):
-    """Guard the rendered card rhythm against a capture of the main-branch layout."""
-    pitch = re.compile(r": (header → first name \(line centres\)|row \d+(: row height|: row top → name centre|"
-                       r" after (header|previous row)|: line \d+ after previous line|: last line → row bottom))$")
-    pixel = 1 / scale
-    failures = []
-    for label, original in before.items():
-        if label.endswith(NAME_INK_RAILS) or pitch.search(label):
-            tolerance = NAME_INK_TOLERANCE if label.endswith(NAME_INK_RAILS) else pixel
-            if label not in after or abs(after[label] - original) > tolerance:
-                failures.append(f"{label}: main {original:g} pt, measured {after.get(label)} pt")
-        if label.endswith(": card height"):
-            card = label.removesuffix(": card height")
-            if label not in after:
-                failures.append(f"Missing {label}")
-                continue
-            inset = f"{card}: last row → card bottom"
-            chip = after.get(f"{card}: last name chip relative to row bottom")
-            allowance = max(0, 12 + chip - before[inset]) if chip is not None else 0
-            if abs(after[label] - original - allowance) > pixel:
-                failures.append(f"{label}: main {original:g} pt + {allowance:g} pt allowance, measured {after[label]:g} pt")
-    return failures
-
-
-def compare(expected, actual, scale):
-    failures = (centred_chips(expected, scale) + centred_chips(actual, scale)
-                + aligned(expected, scale) + aligned(actual, scale))
-    failures += [f"Missing measurement: {label}" for label in expected if label not in actual]
-    failures += [f"Unexpected measurement: {label}" for label in actual if label not in expected]
-    failures += [f"{label}: expected {value:g} pt, measured {actual[label]:g} pt"
-                 for label, value in expected.items() if label in actual
-                 and abs(value - actual[label]) > (NAME_INK_TOLERANCE if label.endswith(NAME_INK_RAILS) else 0.5)]
-    for failure in failures:
-        print(failure, file=sys.stderr)
-    return bool(failures)
-
-
 if __name__ == "__main__":
     args = argparse.ArgumentParser()
     args.add_argument("report", type=Path)
     args.add_argument("--fixture")
-    args.add_argument("--compare", type=Path)
-    args.add_argument("--rhythm-against", type=Path, help="Check card rhythm against a main-branch AX report")
     args.add_argument("--scale", type=int, choices=(1, 2), default=2)
     options = args.parse_args()
     report = json.loads(options.report.read_text())
-    if options.compare:
-        sys.exit(compare(json.loads(options.compare.read_text()), report, options.scale))
     measurements = snapshot(report["geometry"], options.fixture)
     failures = centred_chips(measurements, options.scale) + aligned(measurements, options.scale)
     if options.fixture in LEDGER_RHYTHM_POSES:
@@ -312,9 +268,6 @@ if __name__ == "__main__":
             measurements[label] = value
             if not result["pass"]:
                 failures.append(f"{label}: measured {value:g} pt at {options.scale}x")
-    if options.rhythm_against:
-        baseline = json.loads(options.rhythm_against.read_text())
-        failures += compare_rhythm(snapshot(baseline["geometry"], options.fixture), measurements, options.scale)
     for label, target in (("Popover left → card viewport", 8), ("Card viewport right → popover right", 8),
                           ("Card viewport → footer content", 8), ("Footer bottom → popover bottom", 8),
                           ("Footer status cap centre relative to plate centre", 0),

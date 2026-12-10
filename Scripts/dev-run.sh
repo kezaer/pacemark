@@ -4,7 +4,7 @@
 # not directly, so agents on one Mac never collide. Output lands in $STUDIO_RECEIPTS under Xiabo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-usage='Usage: dev-run.sh swift-test|mac-app-tests|ui-pass [--mode]|ledger-rhythm [--record]'
+usage='Usage: dev-run.sh swift-test|mac-app-tests|ui-pass [--mode]|ledger-rhythm'
 task=${1:?$usage}
 shift
 out=${STUDIO_RECEIPTS:-$PWD/.build/qa}

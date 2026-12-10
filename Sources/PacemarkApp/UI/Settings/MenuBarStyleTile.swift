@@ -126,7 +126,7 @@ struct MeterLegendLayout {
                                  labelHeight: 0, logoScale: tuning.markScale, hasVisibleLabels: false)
         gauge = CGRect(x: PDS.Space.s, y: 2 * badgeSize, width: ring.artworkWidth, height: ring.height)
         numberFont = renderer.badgeFont(size: ring.besideFontSize, weight: .semibold)
-        let numberSize = (meter.summary.text as NSString).size(withAttributes: [.font: numberFont])
+        let numberSize = PacemarkFontMetrics.nativeLabelSize(meter.summary.text, font: numberFont)
         number = CGRect(x: gauge.maxX + PDS.Space.s, y: gauge.maxY - ring.center - numberSize.height / 2,
                         width: numberSize.width, height: numberSize.height)
     }

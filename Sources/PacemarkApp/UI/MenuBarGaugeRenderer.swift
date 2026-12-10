@@ -1,6 +1,9 @@
 import AppKit
 import CoreText
 import PacemarkCore
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 
 @MainActor
 struct MenuBarGaugeRenderer {
@@ -237,7 +240,7 @@ struct MenuBarGaugeRenderer {
         let line = textLine(value, size: size, weight: weight, color: color)
         // Measure actual ink so both lines fit even when their font line boxes overlap.
         let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        let width = ceil(useInkWidth ? bounds.width : max(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), bounds.width))
+        let width = ceil(useInkWidth ? bounds.width : max(PacemarkFontMetrics.lineAdvance(line), bounds.width))
         return Piece(width: width) { x in
             guard let context = NSGraphicsContext.current?.cgContext else { return }
             context.saveGState()

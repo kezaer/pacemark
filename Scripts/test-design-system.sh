@@ -95,6 +95,24 @@ test "$(grep -c 'account-health:' "$fixture/errors")" = 11
 rm "$ui/Unclassified.swift"
 shared="$fixture/Sources/PacemarkSharedUI"
 mkdir -p "$shared"
+cat > "$ui/WidthPrediction.swift" <<'SWIFT'
+let width = (title as NSString).size (withAttributes: [.font: NSFont.systemFont(ofSize: 10)])
+let bounds = (title as NSString).boundingRect(with: proposed, options: [], attributes: [:])
+let count = CTTypesetterSuggestLineBreak(typesetter, 0, 90)
+SWIFT
+cat > "$shared/WidthPrediction.swift" <<'SWIFT'
+let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+let layout = NSLayoutManager()
+SWIFT
+cp "$shared/WidthPrediction.swift" "$shared/FontMetrics.swift"
+if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
+    echo 'The native text measurement fixtures unexpectedly passed.' >&2
+    exit 1
+fi
+test "$(grep -c 'native-text-measurement:' "$fixture/errors")" = 5
+rm "$ui/WidthPrediction.swift" "$shared/WidthPrediction.swift"
+"$fixture/Scripts/check-design-system.sh"
+rm "$shared/FontMetrics.swift"
 cat > "$shared/Accepted.swift" <<'SWIFT'
 PDSHelpText("Choose a folder.")
 PDSHelpText(#"A plain "quoted" explanation."#)

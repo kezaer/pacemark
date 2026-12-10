@@ -56,7 +56,7 @@ struct LedgerAccountRow: View {
 
     var body: some View {
         let _ = BenchCounters.hit("LedgerAccountRow")
-        VStack(spacing: LedgerMetrics.detailGap) {
+        LedgerRowLines(frameID: account.key.description, nameLineHeight: presentation.nameLineHeight) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 if let message = presentation.nameLineMessage {
                     identityColumn(dimmed: Self.dimsName(presentation),
@@ -81,8 +81,7 @@ struct LedgerAccountRow: View {
                     }
                 }
             }
-            .frame(height: presentation.nameLineHeight)
-            .ledgerFrame(.nameLine, in: account.key.description)
+        } details: {
             ForEach(presentation.detailWindows, id: \.window.value.window.kind) { row in
                 detailRow(row)
             }
@@ -98,7 +97,7 @@ struct LedgerAccountRow: View {
                 }
                 .ledgerFrame(.resetLine, in: account.key.description)
             }
-        }
+        } action: { EmptyView() }
         .overlay(alignment: .topLeading) {
             if let span = presentation.limitRuleSpan { limitRule(span) }
         }
@@ -228,7 +227,6 @@ struct LedgerAccountRow: View {
             ink: nameInk(dimmed: dimmed),
             truncationMode: fit.truncationMode(isEmailTitle: identity.isEmailTitle, hasBankedChip: bankedCount != nil),
             minimumScaleFactor: presentation.health.needsSignIn && !identity.isEmailTitle ? 0.9 : 1,
-            nameLayoutPriority: identity.isEmailTitle ? 0 : 1,
             badge: fit.badge.map { .init(title: $0.title, icon: $0.icon, outlined: $0.isConnected) },
             plan: fit.showsPlan ? plan : nil,
             nameColumnWidth: fit.nameColumnWidth,
@@ -363,8 +361,7 @@ struct LedgerAccountRow: View {
     @ViewBuilder private func bankedChip(_ count: Int) -> some View {
         let tip = BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now)
         let isUsing = presentation.resetStatus == .using
-        let chip = LedgerChip(text: LedgerSectionView.bankedLabel(count), icon: "arrow.counterclockwise",
-                              outlined: true, compact: true, isLoading: isUsing).fixedSize()
+        let chip = LedgerSectionView.bankedChip(count, isLoading: isUsing)
         if let resetStatus = presentation.resetStatus, let actions {
             let offer: UsageStore.ManualResetOffer? = if case .available(let offer) = resetStatus { offer } else { nil }
             let help = switch resetStatus {
@@ -836,7 +833,6 @@ struct LedgerIdentityNameLine: View {
     var ink: Color = .primary
     var truncationMode: Text.TruncationMode = .tail
     var minimumScaleFactor: CGFloat = 1
-    var nameLayoutPriority: Double = 1
     var badge: Badge? = nil
     var plan: String? = nil
     /// Set, the name takes this width so its chips line up with the other rows' chips.
@@ -845,9 +841,8 @@ struct LedgerIdentityNameLine: View {
     var namePart: LedgerFramePart = .name
 
     var body: some View {
-        HStack(spacing: LedgerMetrics.nameGap) {
-            Text(title)
-                .font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
+        LedgerIdentityLineLayout(nameColumnWidth: nameColumnWidth) {
+            Self.nameText(title)
                 .foregroundStyle(ink)
                 .truncationMode(truncationMode)
                 .lineLimit(1)
@@ -857,23 +852,36 @@ struct LedgerIdentityNameLine: View {
                 .ledgerFrame(namePart, in: frameID)
                 .offset(y: LedgerMetrics.nameBaselineOffset)
                 .padding(.leading, -PopoverLedgerType.nameBearing(title))
-                .frame(minWidth: nameColumnWidth, alignment: .leading)
-                .layoutPriority(nameLayoutPriority)
             if let badge {
                 metadataChip(badge.title, icon: badge.icon, outlined: badge.outlined, part: .badge)
                     .ledgerFrame(.badge, in: frameID)
                     .offset(y: LedgerMetrics.nameCapCenterOffset)
-                    .layoutPriority(3)
             }
             if let plan {
                 metadataChip(plan, part: .plan)
                     .ledgerFrame(.plan, in: frameID)
                     .offset(y: LedgerMetrics.nameCapCenterOffset)
-                    .layoutPriority(2)
             }
         }
         .accessibilityElement(children: Self.exposesGeometry ? .contain : .combine)
         .accessibilityIdentifier("ledger.account.identity")
+    }
+
+    static func nameText(_ title: String) -> Text {
+        Text(title).font(PopoverLedgerType.name).kerning(PopoverLedgerType.nameKerning)
+    }
+
+    static func nameWidth(for title: String) -> CGFloat {
+        LedgerViewWidths.width(.name(title)) {
+            nameText(title).lineLimit(1).fixedSize()
+                .padding(.leading, -PopoverLedgerType.nameBearing(title))
+        }
+    }
+
+    static func chipWidth(_ title: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false) -> CGFloat {
+        LedgerViewWidths.width(.chip(title, icon, outlined, compact)) {
+            LedgerChip(text: title, icon: icon, outlined: outlined, compact: compact).fixedSize()
+        }
     }
 
     @ViewBuilder private func metadataChip(
@@ -887,6 +895,82 @@ struct LedgerIdentityNameLine: View {
         } else {
             chip
         }
+    }
+}
+
+/// One name band and its detail lines. Spend uses the trailing action slot to keep its
+/// Settings action centered on the complete block, including the help line.
+struct LedgerRowLines<Name: View, Details: View, Action: View>: View {
+    let frameID: String
+    var nameLineHeight = LedgerMetrics.accountContentHeight
+    var nameLinePart: LedgerFramePart = .nameLine
+    @ViewBuilder let name: () -> Name
+    @ViewBuilder let details: () -> Details
+    @ViewBuilder let action: () -> Action
+
+    var body: some View {
+        HStack(spacing: LedgerMetrics.rowGap) {
+            VStack(alignment: .leading, spacing: LedgerMetrics.detailGap) {
+                name()
+                    .frame(height: nameLineHeight)
+                    .ledgerFrame(nameLinePart, in: frameID)
+                details()
+            }
+            action()
+        }
+    }
+}
+
+/// The card chooses a common name track from its rows' ideal sizes and width budgets.
+/// The row proposes that track to the actual name, so even a truncated name ends at the
+/// same chip edge. Chip widths here come directly from the layout subviews.
+private struct LedgerIdentityLineLayout: Layout {
+    let nameColumnWidth: CGFloat?
+
+    private func sizes(in subviews: Subviews, width: CGFloat?) -> (name: CGFloat, sizes: [CGSize]) {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        guard let name = ideal.first else { return (0, []) }
+        let chips = ideal.dropFirst().reduce(CGFloat.zero) { $0 + $1.width + LedgerMetrics.nameGap }
+        let preferred = nameColumnWidth ?? name.width
+        let room = width.map { max(0, $0 - chips) } ?? preferred
+        let track = max(0, min(room, preferred))
+        let fitted = subviews[0].sizeThatFits(.init(width: track, height: nil))
+        return (track, [fitted] + ideal.dropFirst())
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let track = sizes(in: subviews, width: proposal.width)
+        return CGSize(width: track.name + track.sizes.dropFirst().reduce(0) { $0 + $1.width + LedgerMetrics.nameGap },
+                      height: track.sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let track = sizes(in: subviews, width: bounds.width)
+        var x = bounds.minX
+        for (index, size) in track.sizes.enumerated() {
+            subviews[index].place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                                  proposal: .init(width: index == 0 ? track.name : size.width, height: nil))
+            x += (index == 0 ? track.name : size.width) + LedgerMetrics.nameGap
+        }
+    }
+}
+
+/// Fixed slot heights need chip admission before SwiftUI places a card. Measure the same
+/// SwiftUI leaves used by its rows and bound the cache across account renames and refreshes.
+@MainActor
+enum LedgerViewWidths {
+    enum Key: Hashable {
+        case name(String), chip(String, String?, Bool, Bool), banked(String), spendAmount(String), spendAction(String)
+    }
+
+    private static var widths: [Key: CGFloat] = [:]
+
+    static func width(_ key: Key, content: () -> some View) -> CGFloat {
+        if let width = widths[key] { return width }
+        if widths.count >= 512 { widths.removeAll(keepingCapacity: true) }
+        let width = NSHostingView(rootView: content()).fittingSize.width
+        widths[key] = width
+        return width
     }
 }
 

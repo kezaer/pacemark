@@ -1,6 +1,9 @@
 import AppKit
 import CoreText
 import SwiftUI
+#if SWIFT_PACKAGE
+import PacemarkSharedUI
+#endif
 
 /// OA1: optical margin alignment for the card's content column — InDesign's hanging glyphs,
 /// in SwiftUI.
@@ -86,7 +89,7 @@ enum OpticalLeading {
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(last), attributes: [.font: font]))
             let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
             guard !ink.isEmpty else { return 0 }
-            return quantised(CTLineGetTypographicBounds(line, nil, nil, nil) - ink.maxX)
+            return quantised(PacemarkFontMetrics.lineAdvance(line) - ink.maxX)
         }
     }
 
@@ -210,7 +213,7 @@ enum OpticalCentering {
     static func inkCenterDrop(size: CGFloat, weight: NSFont.Weight) -> CGFloat {
         dropCache.value(for: MetricKey(size: size, weight: weight.rawValue)) {
             let font = NSFont.systemFont(ofSize: size, weight: weight)
-            let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+            let lineHeight = PacemarkFontMetrics.nativeLineHeight(font)
             let baselineFromTop = lineHeight + font.descender
             return (baselineFromTop - capHeightCenter(of: font)) - lineHeight / 2
         }
