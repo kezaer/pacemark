@@ -249,23 +249,25 @@ enum LiveSmoke {
     }
 
     /// Every label and string value in the window's accessibility tree, as VoiceOver reads
-    /// it. In-process, so it needs no Accessibility permission.
+    /// it. In-process, so it needs no Accessibility permission. SwiftUI's nodes are neither
+    /// NSView nor NSAccessibilityElement, so the getters are sent by selector.
     static func accessibilityTexts(in window: NSWindow) -> [String] {
         var texts: [String] = []
         var visited = 0
+        func send(_ name: String, to object: NSObject) -> Any? {
+            let selector = NSSelectorFromString(name)
+            guard object.responds(to: selector) else { return nil }
+            return object.perform(selector)?.takeUnretainedValue()
+        }
         func visit(_ element: Any, depth: Int) {
-            guard depth < 64, visited < 5_000, let element = element as? NSAccessibilityProtocol else { return }
+            guard depth < 64, visited < 5_000, let object = element as? NSObject else { return }
             visited += 1
-            for text in [element.accessibilityLabel?(), element.accessibilityTitle?(),
-                         element.accessibilityValue?() as? String] {
-                if let text, !text.isEmpty { texts.append(text) }
+            for name in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
+                if let text = send(name, to: object) as? String, !text.isEmpty { texts.append(text) }
             }
-            // SwiftUI's nodes aren't NSView or NSAccessibilityElement, and the protocol's
-            // `accessibilityChildren` doesn't resolve through optional chaining. Send the selector.
-            let selector = #selector(NSView.accessibilityChildren)
-            guard let object = element as? NSObject, object.responds(to: selector),
-                  let children = object.perform(selector)?.takeUnretainedValue() as? [Any] else { return }
-            for child in children { visit(child, depth: depth + 1) }
+            for child in send("accessibilityChildren", to: object) as? [Any] ?? [] {
+                visit(child, depth: depth + 1)
+            }
         }
         if let content = window.contentView { visit(content, depth: 0) }
         return texts
