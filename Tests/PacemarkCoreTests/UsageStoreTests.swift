@@ -1319,8 +1319,10 @@ struct UsageStoreTests {
     }
 
     @Test func menuBarFirstResultCarriesLiveProvenanceEvenWhenStaleHasANumber() async {
+        // A stale reading keeps its number only until its cached reset passes, so this one
+        // resets tomorrow.
         let stale = UsageSnapshot(providerID: .claude, windows: [
-            UsageWindow(kind: .weekly, utilization: 20, resetsAt: reset),
+            UsageWindow(kind: .weekly, utilization: 20, resetsAt: Date().addingTimeInterval(86_400)),
         ], planLabel: nil, capturedAt: Date(), freshness: .stale(.transient("offline")))
         let store = makeStore(source: .claude, providers: [
             StubProvider(id: .claude, displayName: "Claude", snapshot: stale),
