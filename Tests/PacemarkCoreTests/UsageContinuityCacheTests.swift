@@ -420,6 +420,28 @@ struct UsageContinuityCacheTests {
         return Data(json.utf8)
     }
 
+    /// A full Antigravity pool is still full after its reset, so a failed poll keeps it, as
+    /// stale, whether its reported reset had already passed when it was read or passes later.
+    @Test func aFailedPollKeepsAFullAntigravityPoolPastItsReset() {
+        let observedAt = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let failed = UsageSnapshot.stale(for: .antigravity, reason: .transient("Offline"))
+        for resetOffset in [-3_600.0, 600] {
+            let pool = UsageWindow(kind: .other("Gemini weekly"), utilization: 0,
+                                   resetsAt: observedAt.addingTimeInterval(resetOffset))
+            let prior = UsageSnapshot.live(.antigravity, windows: [pool], at: observedAt)
+            let merged = UsageContinuityPolicy.mergedSnapshot(failed, with: prior, at: observedAt.addingTimeInterval(3_600))
+            #expect(merged.windows.map(\.kind) == [pool.kind])
+            #expect(merged.windows.first?.freshness == .stale(observedAt: observedAt))
+            // A used pool still expires at its reset.
+            let used = UsageWindow(kind: .other("Gemini weekly"), utilization: 40,
+                                   resetsAt: observedAt.addingTimeInterval(resetOffset))
+            let usedMerged = UsageContinuityPolicy.mergedSnapshot(
+                failed, with: UsageSnapshot.live(.antigravity, windows: [used], at: observedAt),
+                at: observedAt.addingTimeInterval(3_600))
+            #expect(usedMerged.windows.first?.freshness != .stale(observedAt: observedAt))
+        }
+    }
+
     @Test func aFailedCopilotPollHidesLastMonthsReadingInTheNewMonth() throws {
         let observedAt = try #require(DateParsing.iso8601("2026-10-31T23:00:00Z"))
         let monthEnd = try #require(DateParsing.iso8601("2026-11-01T00:00:00Z"))

@@ -505,6 +505,12 @@ enum UsageContinuityPolicy {
     ) -> Date {
         switch window.resetSchedule {
         case .scheduled(let deadline):
+            // An unused pool's reset doesn't end its reading: a full pool is still full after
+            // it, and the meter names no deadline for it (`PaceEligibility.effectiveDeadline`).
+            // It keeps the bounded lifetime a reading without a deadline gets.
+            if PaceEligibility.isUnusedPool(window, now: deadline) {
+                return capturedAt.addingTimeInterval(ResetSchedulePolicy.fallbackLifetime(for: window.kind))
+            }
             return deadline
         case .unresolved:
             // Copilot's allowance resets at the start of each UTC month even when no reading
