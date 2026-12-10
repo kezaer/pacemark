@@ -2,6 +2,14 @@ import Foundation
 
 struct OpenAICostsDTO: Decodable {
     let data: [CostBucketDTO]
+    let hasMore: Bool?
+    let nextPage: String?
+
+    enum CodingKeys: String, CodingKey {
+        case data
+        case hasMore = "has_more"
+        case nextPage = "next_page"
+    }
 }
 
 struct AnthropicCostReportDTO: Decodable {

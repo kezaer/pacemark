@@ -28,13 +28,36 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
         case .failure(let reason):
             return stale(range, reason)
         case .success(let key):
-            switch await http.get(url: Self.endpoint.withOpenAICostQuery(range), headers: ["Authorization": "Bearer \(key)"]) {
+            return await fetchCosts(range: range, headers: ["Authorization": "Bearer \(key)"])
+        }
+    }
+
+    /// The endpoint returns 7 daily buckets per page unless asked for more, so a month-to-date
+    /// total needs an explicit `limit` and every `next_page`, or the latest days read as $0.
+    private func fetchCosts(range: APISpendRange, headers: [String: String]) async -> APISpendSnapshot {
+        var url = Self.endpoint.withOpenAICostQuery(range)
+        var results: [CostResultDTO] = []
+        var seenPageTokens: Set<String> = []
+
+        for _ in 0..<Self.maximumPages {
+            guard !Task.isCancelled else {
+                return stale(range, .transient("OpenAI cost request cancelled"))
+            }
+            switch await http.get(url: url, headers: headers) {
             case .failure(let reason):
                 return stale(range, reason)
             case .success(let result):
                 switch result.status {
                 case 200:
-                    return decode(result.body, range: range)
+                    guard let dto = try? JSONDecoder().decode(OpenAICostsDTO.self, from: result.body)
+                    else { return stale(range, .decode("Couldn’t read OpenAI cost response")) }
+                    results.append(contentsOf: dto.data.flatMap(\.results))
+                    guard dto.hasMore == true else { return snapshot(from: results, range: range) }
+                    guard let nextPage = dto.nextPage?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !nextPage.isEmpty,
+                          seenPageTokens.insert(nextPage).inserted
+                    else { return stale(range, .decode("Couldn’t read OpenAI cost response")) }
+                    url = url.withPage(nextPage)
                 case 401:
                     return stale(range, .needsReauth("OpenAI admin key rejected"))
                 case 403:
@@ -44,11 +67,16 @@ public struct OpenAIAPISpendProvider: APISpendProvider {
                 }
             }
         }
+        return stale(range, .decode("Couldn’t read OpenAI cost response"))
     }
 
-    private func decode(_ body: Data, range: APISpendRange) -> APISpendSnapshot {
-        guard let dto = try? JSONDecoder().decode(OpenAICostsDTO.self, from: body),
-              let total = CostAccumulator.total(from: dto.data.flatMap(\.results), emptyIsZero: true)
+    /// A spend period spans at most 31 daily buckets, which one page of 31 covers; the
+    /// extra pages only absorb grouped results.
+    static let pageSize = 31
+    private static let maximumPages = 5
+
+    private func snapshot(from results: [CostResultDTO], range: APISpendRange) -> APISpendSnapshot {
+        guard let total = CostAccumulator.total(from: results, emptyIsZero: true)
         else { return stale(range, .decode("Couldn’t read OpenAI cost response")) }
         return APISpendSnapshot(
             providerID: id,
@@ -127,7 +155,7 @@ public struct AnthropicAPISpendProvider: APISpendProvider {
                           !nextPage.isEmpty,
                           seenPageTokens.insert(nextPage).inserted
                     else { return stale(range, .decode("Couldn’t read Anthropic cost response")) }
-                    url = url.withAnthropicPage(nextPage)
+                    url = url.withPage(nextPage)
                 case 401:
                     return stale(range, .needsReauth("Anthropic admin key rejected"))
                 case 403:
@@ -404,6 +432,7 @@ private extension URL {
             URLQueryItem(name: "start_time", value: "\(Int(range.start.timeIntervalSince1970))"),
             URLQueryItem(name: "end_time", value: "\(Int(range.end.timeIntervalSince1970))"),
             URLQueryItem(name: "bucket_width", value: "1d"),
+            URLQueryItem(name: "limit", value: "\(OpenAIAPISpendProvider.pageSize)"),
         ]
         return components.url ?? self
     }
@@ -419,7 +448,7 @@ private extension URL {
         return components.url ?? self
     }
 
-    func withAnthropicPage(_ page: String) -> URL {
+    func withPage(_ page: String) -> URL {
         var components = URLComponents(url: self, resolvingAgainstBaseURL: false)!
         components.queryItems?.removeAll { $0.name == "page" }
         components.queryItems?.append(URLQueryItem(name: "page", value: page))

@@ -183,12 +183,14 @@ struct APISpendSettingsPane: View {
         // at the exact moment the user is pasting an org-wide admin key — one of them already
         // false — and neither named an action. Real failures are reported on the row that
         // fails ("Anthropic didn't accept the saved admin key"), where they can be acted on.
+        // Anthropic only issues admin keys to Console organizations; an individual account
+        // has no Admin keys page until it sets one up.
         let guidance: (text: String, linkLabel: String, url: URL) = switch provider {
         case .anthropic:
             (
-                "A regular API key can’t read organization spend. Create a dedicated admin key. Because it’s dedicated, you can revoke it without affecting other keys.",
+                "A regular API key can’t read organization spend. Create a dedicated admin key. Because it’s dedicated, you can revoke it without affecting other keys. An individual account must set up an organization first.",
                 "Open Anthropic Console",
-                URL(string: "https://platform.claude.com/settings/admin-keys")!
+                URL(string: "https://platform.claude.com/keys/admin-keys")!
             )
         case .openAI:
             (
@@ -219,9 +221,14 @@ struct APISpendSettingsPane: View {
             }
             VStack(alignment: .leading, spacing: SettingsMetrics.labelToControl) {
                 PDSHelpText(guidance.text, readableMeasure: true)
-                Link(guidance.linkLabel, destination: guidance.url)
-                    .foregroundStyle(PDS.Ink.link(linkScheme))
-                    .font(SettingsType.help)
+                HStack(spacing: PDS.Space.m) {
+                    Link(guidance.linkLabel, destination: guidance.url)
+                    if provider == .anthropic {
+                        Link("Set Up Organization", destination: URL(string: "https://platform.claude.com/settings/organization")!)
+                    }
+                }
+                .foregroundStyle(PDS.Ink.link(linkScheme))
+                .font(SettingsType.help)
             }
         }
     }
