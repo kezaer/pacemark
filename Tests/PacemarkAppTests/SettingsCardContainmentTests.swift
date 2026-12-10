@@ -135,6 +135,7 @@ struct SettingsCardContainmentTests {
     @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
     func demoSettingsTablesKeepTheirColumnEdges(scenario: DemoFixture.MultiAccountScenario) async throws {
         let fixture = await Fixture(scale: TestHostWindow.requestedScale ?? 2, scenario: scenario)
+        if scenario == .menubar { fixture.store.showMenuBarLabels = true }
         for width in [SettingsView.minimumWindowWidth, SettingsView.windowWidth, SettingsView.windowWidth + PDS.Space.l] {
             for scheme in [ColorScheme.light, .dark] {
                 for pane in [SettingsPane.accounts, .menuBar] {
@@ -142,7 +143,11 @@ struct SettingsCardContainmentTests {
                     let host = fixture.host(pane, width: width, scheme: scheme)
                     await host.layoutForMatrix(waitForMeterWidth: pane == .menuBar)
                     try host.check(state)
-                    host.checkSettingsEdges(state, trailingColumns: pane == .menuBar ? ["left", "resets"] : [])
+                    if pane == .accounts {
+                        try host.checkAccounts(fixture.store, state: state)
+                    } else {
+                        try host.checkMeters(fixture.store, state: state)
+                    }
                 }
             }
         }
@@ -232,21 +237,93 @@ struct SettingsCardContainmentTests {
             hosting.layoutSubtreeIfNeeded()
         }
 
-        func checkSettingsEdges(_ state: String, trailingColumns: Set<String>) {
-            for (name, frame) in columns.values where name.hasPrefix("cell.") && !frame.isEmpty {
-                let key = String(name.dropFirst("cell.".count))
-                let card = cards.values.filter { $0.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame) }
-                    .min { $0.bounds.height < $1.bounds.height }
-                let heading = columns.values.first { candidate in
-                    candidate.name == key && card?.bounds.contains(candidate.frame) == true
+        private func measured(_ id: String, state: String) throws -> CGRect {
+            let frame = try #require(columns.values.first { $0.name == id && !$0.frame.isEmpty }?.frame,
+                                     "\(state), missing visible \(id)")
+            let card = try #require(cards.values.first { $0.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame) },
+                                    "\(state), \(id) escaped its card at \(frame)")
+            check(frame, in: card, state: "\(id), \(state)")
+            return frame
+        }
+
+        func checkAccounts(_ store: UsageStore, state: String) throws {
+            for provider in store.enabledFirstSettingsOrder {
+                if let surface = UsageSurface.subscription(for: provider), !store.isSurfaceEnabled(surface) { continue }
+                let rows = store.accountSettingsRows(for: provider)
+                let available = provider == .codex ? store.availableCodexLogins() : []
+                if rows.isEmpty && available.isEmpty {
+                    for part in ["text", "action"] {
+                        _ = try measured("cell.empty.\(provider.raw).\(part)", state: state)
+                    }
                 }
-                #expect(heading != nil, "\(state), missing heading for \(name) at \(frame)")
-                guard let heading else { continue }
-                let isTrailing = trailingColumns.contains(key)
-                let actual = isTrailing ? frame.maxX : frame.minX
-                let expected = isTrailing ? heading.frame.maxX : heading.frame.minX
-                #expect(abs(actual - expected) <= 0.5,
-                        "\(state), \(name) edge \(actual), heading edge \(expected), row y \(frame.minY)")
+                for row in rows {
+                    let prefix = "cell.\(row.key)."
+                    let identity = try measured(prefix + "identity", state: state)
+                    let card = try #require(cards.values.filter { $0.bounds.contains(identity) }
+                        .min { $0.bounds.height < $1.bounds.height })
+                    let tracks = columns.values.filter { card.bounds.contains($0.frame) }
+                    let snapshot = store.appDisplaySnapshot(for: row.key)
+                    let health = store.accountHealth(for: row, snapshot: snapshot)
+                    var parts = ["identity", "source", "actions"]
+                    if row.isRemembered { parts.append("remembered") }
+                    if health.showsLastReadStatus || (row.isRemembered ? row.lastReadAt : snapshot.capturedAt) != nil {
+                        parts.append("lastRead")
+                    }
+                    for part in parts {
+                        let content = try measured(prefix + part, state: state)
+                        let trackName = part == "remembered" ? "identity" : part
+                        let heading = try #require(tracks.first { $0.name == trackName }?.frame,
+                                                   "\(state), missing \(provider) \(trackName) heading")
+                        #expect(content.minX >= heading.minX - 0.5 && content.maxX <= heading.maxX + 0.5,
+                                "\(state), \(prefix)\(part) \(content) exceeds track \(heading)")
+                    }
+                }
+                for row in available {
+                    _ = try measured("cell.\(row.key).availableIdentity", state: state)
+                }
+            }
+        }
+
+        func checkMeters(_ store: UsageStore, state: String) throws {
+            let account = try measured("account", state: state)
+            let limit = try measured("limit", state: state)
+            let left = try measured("left", state: state)
+            let resets = try measured("resets", state: state)
+            let rows = store.menuBarMeterRows
+            if !rows.contains(where: \.isShown) {
+                _ = try measured("cell.meters.emptyText", state: state)
+                _ = try measured("cell.meters.emptyAction", state: state)
+            }
+            var labelRail = columns.values.first { $0.name == "label" }?.frame.minX
+            for row in rows {
+                let prefix = "cell.\(row.key)."
+                let name = try measured(prefix + "account", state: state)
+                #expect(abs(name.minX - account.minX) <= 0.5, "\(state), \(prefix)Account edges \(name.minX), \(account.minX)")
+                if row.account.isRemembered {
+                    _ = try measured(prefix + "remembered", state: state)
+                    continue
+                }
+                let menu = try measured(prefix + "limit", state: state)
+                #expect(menu.minX >= limit.minX - 0.5 && menu.maxX <= left.minX + 0.5,
+                        "\(state), \(prefix)Limit \(menu) crossed its column")
+                _ = try measured(prefix + "actions", state: state)
+                let reading = store.menuBarReading(for: row, at: DemoFixture.now).selected
+                if reading?.value.displayedPercentage != nil {
+                    let amount = try measured(prefix + "left", state: state)
+                    #expect(abs(amount.maxX - left.maxX) <= 0.5, "\(state), \(prefix)Left edges \(amount.maxX), \(left.maxX)")
+                }
+                if reading?.reset.text != nil {
+                    let time = try measured(prefix + "resets", state: state)
+                    #expect(abs(time.maxX - resets.maxX) <= 0.5, "\(state), \(prefix)Resets edges \(time.maxX), \(resets.maxX)")
+                }
+                if store.showMenuBarLabels {
+                    let label = try measured(prefix + "label", state: state)
+                    if let labelRail {
+                        #expect(abs(label.minX - labelRail) <= 0.5, "\(state), \(prefix)Label edges \(label.minX), \(labelRail)")
+                    } else {
+                        labelRail = label.minX
+                    }
+                }
             }
         }
 

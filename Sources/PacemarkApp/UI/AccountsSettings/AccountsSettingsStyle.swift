@@ -77,7 +77,7 @@ struct AccountsColumns<Identity: View, Source: View, LastRead: View, Actions: Vi
         if isHeading {
             view.pdsSettingsTableHeadingColumn(track.rawValue)
         } else {
-            view.pdsSettingsTableCellColumn(track.rawValue)
+            view
         }
     }
 }

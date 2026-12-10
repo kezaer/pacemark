@@ -327,12 +327,14 @@ struct LedgerAccountRow: View {
     }
 
     private func detailRow(_ row: LedgerAccountPresentation.DetailRow) -> some View {
-        HStack(spacing: LedgerMetrics.rowGap) {
+        let frameID = ledgerWindowFrameID(account.key, row.window.value.window.kind)
+        return HStack(spacing: LedgerMetrics.rowGap) {
             Text(row.window.detailLabel)
                 .font(PopoverLedgerType.sentence)
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .ledgerFrame(.detailLabel, in: account.key.description)
+                .ledgerFrame(.windowLabel, in: frameID)
                 .frame(width: LedgerMetrics.detailLabelWidth, alignment: .leading)
                 .frame(height: CGFloat(row.lines) * LedgerMetrics.statusText.lineHeight, alignment: .bottomLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -341,6 +343,7 @@ struct LedgerAccountRow: View {
         }
         .padding(.leading, limitLabelLeading)
         .frame(height: row.height)
+        .ledgerFrame(.windowBand, in: frameID)
     }
 
     @ViewBuilder private func quotaReading(
@@ -353,6 +356,7 @@ struct LedgerAccountRow: View {
                 .font(PopoverLedgerType.sentence)
                 .foregroundStyle(PDS.Ink.inkSecondary)
                 .lineLimit(1)
+                .ledgerFrame(.windowReset, in: ledgerWindowFrameID(account.key, window.value.window.kind))
         } else {
             reading(window, showsInlineReset: showsInlineReset)
         }
@@ -426,12 +430,14 @@ struct LedgerAccountRow: View {
         return HStack(spacing: LedgerMetrics.rowGap) {
             HStack(spacing: LedgerMetrics.rowGap) {
                 paceBar(window, dimmed: muted)
+                    .ledgerFrame(.windowPace, in: ledgerWindowFrameID(account.key, liveWindow.kind))
                 Group {
                     if let percentage {
                         Text("\(percentage)%")
                             .font(PopoverLedgerType.value)
                             .foregroundStyle(LedgerInk.reading(window, scheme: scheme, paceColors: paceColors,
                                                                colorsByPace: presentation.colorsByPace(window)))
+                            .ledgerFrame(.windowPercentage, in: ledgerWindowFrameID(account.key, liveWindow.kind))
                             .contentTransition(PacemarkMotion.numericText(value: Double(percentage), reduceMotion: reduceMotion))
                             .animation(PacemarkMotion.resolved(PacemarkMotion.valueSpring, .movement, reduceMotion: reduceMotion),
                                        value: percentage)
@@ -453,7 +459,8 @@ struct LedgerAccountRow: View {
     }
 
     private func resetCell(_ window: LedgerRowRecipe.Window) -> some View {
-        LedgerReadingTimeCell(window: window, alignsTrailingInk: true)
+        LedgerReadingTimeCell(window: window, alignsTrailingInk: true,
+                              windowFrameID: ledgerWindowFrameID(account.key, window.value.window.kind))
             .ledgerFrame(.resetRail, in: account.key.description)
     }
 
@@ -794,6 +801,8 @@ struct LedgerReadingTimeCell: View {
     var showsBlankCell = false
     var alignsTrailingInk = false
     var width = LedgerMetrics.resetWidth
+    var settingsCell: String?
+    var windowFrameID: String?
 
     var body: some View {
         Group {
@@ -805,6 +814,8 @@ struct LedgerReadingTimeCell: View {
                     .foregroundStyle(window.isDimmed ? PDS.Ink.disabledText : PDS.Ink.inkTertiary)
                     .accessibilityLabel(window.reset.spoken)
                     .pdsColumnGuide("pds.cell.number.resets")
+                    .pdsSettingsTableCellColumn(settingsCell)
+                    .modifier(OptionalLedgerFrame(part: .windowReset, frameID: windowFrameID))
                     .padding(.trailing, alignsTrailingInk ? -OpticalLeading.trailingInkBearing(
                         for: label, size: PDS.Typography.secondarySize, weight: .regular
                     ) : .zero)

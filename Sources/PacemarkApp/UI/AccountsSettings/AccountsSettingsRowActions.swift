@@ -64,6 +64,7 @@ extension AccountsSettingsTile {
         }
         .focused($focusedRemovalAction, equals: account.key)
         .accessibilityIdentifier("accounts.row.menu")
+        .pdsSettingsTableCellColumn("\(row.key).actions")
         .disabled(setupRowRecovery(for: setupState) == .sessionOnly && SetupSessions.hasActiveHandoff(for: account))
     }
 

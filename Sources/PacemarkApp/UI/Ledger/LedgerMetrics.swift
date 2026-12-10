@@ -211,7 +211,12 @@ enum LedgerFramePart: String {
     case resetLine, resetFeedback, resetButton, bankedChip, paceBar, resetRail
     case capabilityLine, capabilityStatus, capabilityAction, capabilitySecondary
     case spendLine, spendAmount, spendAction
-    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue
+    case emptyHeading, emptyAction, summaryHeading, summaryCaption, summaryValue, loadingStatus
+    case windowLabel, windowPace, windowPercentage, windowReset, windowBand
+}
+
+func ledgerWindowFrameID(_ account: AccountKey, _ kind: WindowKind) -> String {
+    "\(account.description)/\(kind.persistentID)"
 }
 
 extension EnvironmentValues {

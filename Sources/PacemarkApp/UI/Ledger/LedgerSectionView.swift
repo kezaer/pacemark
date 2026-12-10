@@ -186,7 +186,7 @@ struct LedgerSectionView: View {
         }
     }
 
-    private static func identityLayout(
+    static func identityLayout(
         accounts: [(ProviderAccountEntry, LedgerAccountPresentation)], identities: [DesktopAccountIdentity],
         banked: [Int?], width: CGFloat, connected: Set<AccountKey>
     ) -> LedgerBankedColumnLayout {
@@ -386,8 +386,7 @@ struct LedgerIdentityTrack {
 
     static func sharedWidth(_ rows: [Self]) -> CGFloat? {
         guard let limit = rows.map({ $0.room - $0.chips }).min() else { return nil }
-        let wholeNames = rows.filter { $0.name + $0.chips <= $0.room }
-        let preferred = (wholeNames.isEmpty ? rows : wholeNames).map(\.name).max() ?? 0
+        let preferred = rows.map(\.name).max() ?? 0
         return max(0, min(preferred, limit))
     }
 }

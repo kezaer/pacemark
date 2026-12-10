@@ -466,6 +466,15 @@ def violations(path, code, literals):
     if path != Path("Sources/PacemarkSharedUI/FontMetrics.swift"):
         for match in re.finditer(native_text_measurement, code):
             yield "native-text-measurement", match, "measure SwiftUI subviews in layout; use FontMetrics for native artwork"
+        measured_helpers = (
+            r"\bPacemarkFontMetrics\s*\.\s*(?:textWidth|lineAdvance|fittedWidth|nativeLabelSize"
+            r"|nativeLineHeight|nativeWrappedLineCount|shapedLineCount)\b"
+            r"|\b(?:CTLineGetBoundsWithOptions|CTLineGetImageBounds|CTFontGetBoundingRectsForGlyphs"
+            r"|CTRunGetTypographicBounds|PDSFittedText)\s*\("
+        )
+        for match in re.finditer(measured_helpers, code):
+            name = re.sub(r"\s+", "", match[0]).removesuffix("(")
+            yield f"native-text-measurement:{name}", match, f"{name} requires an existing artwork or preflight allowance"
     reset_formatters = r"\bResetClockFormatter\s*\.|\bCountdown\s*\.\s*(?:string|shortString|spokenReset|reset\w*)\b"
     for match in re.finditer(reset_formatters, code):
         yield "reset-presentation", match, "use PacemarkCore ResetPresentation for quota readings"

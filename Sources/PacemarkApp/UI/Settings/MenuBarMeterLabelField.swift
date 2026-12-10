@@ -8,6 +8,7 @@ import PacemarkCore
 struct MenuBarMeterLabelField: View {
     let value: String
     let accountLabel: String
+    var settingsCell: String?
     static let placeholder = "Add label"
     // AppKit counterpart of PDS.Typography.smallControl for sizing the native field.
     private static let font = NSFont.systemFont(ofSize: PDS.Typography.smallControlSize, weight: .semibold)
@@ -23,6 +24,7 @@ struct MenuBarMeterLabelField: View {
         TextField("Label", text: $draft, prompt: Text(Self.placeholder).foregroundStyle(PDS.Ink.inkTertiary))
             .font(PDS.Typography.smallControl)
             .multilineTextAlignment(.leading)
+            .pdsSettingsTableCellColumn(settingsCell)
             .frame(maxWidth: .infinity)
             .controlSize(.small)
             .focused($editing)

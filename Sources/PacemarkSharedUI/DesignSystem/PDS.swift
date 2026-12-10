@@ -1077,15 +1077,17 @@ public struct PDSHelpText: View {
 /// A short empty-state sentence with an optional action for the current surface.
 public struct PDSEmptyState<Action: View>: View {
   private let message: String
+  private let messageColumn: String?
   private let action: Action
 
-  public init(_ message: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+  public init(_ message: String, messageColumn: String? = nil, @ViewBuilder action: () -> Action = { EmptyView() }) {
     self.message = message
+    self.messageColumn = messageColumn
     self.action = action()
   }
 
   public var body: some View {
-    PDSRow { PDSHelpText(message) } trailing: { action }
+    PDSRow { PDSHelpText(message).pdsSettingsTableCellColumn(messageColumn) } trailing: { action }
   }
 }
 
@@ -1510,8 +1512,12 @@ public extension View {
     modifier(PDSSettingsColumnTrack(column: column))
   }
 
-  func pdsSettingsTableCellColumn(_ column: String) -> some View {
-    modifier(PDSSettingsColumnTrack(column: "cell.\(column)"))
+  @ViewBuilder func pdsSettingsTableCellColumn(_ column: String?) -> some View {
+    if let column {
+      modifier(PDSSettingsColumnTrack(column: "cell.\(column)"))
+    } else {
+      self
+    }
   }
 
   /// Preserve the text's own frame when SwiftUI coalesces the enclosing control for VoiceOver.

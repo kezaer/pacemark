@@ -96,7 +96,7 @@ struct PopoverColumnsSizingTests {
         let long = LedgerBankedColumnLayout.Identity(title: "platform-operations@example.com", plan: nil,
                                                      bankedChipWidth: nil, showsStatus: false, badge: .stale)
         let layout = LedgerBankedColumnLayout(identities: [first, second, long], paceLeading: 156, hasBankedChips: false)
-        let column = max(first.nameWidth, second.nameWidth)
+        let column = 156 - LedgerMetrics.rowGap - LedgerIdentityBadge.stale.widthWithGap
         #expect(long.nameWidth + LedgerIdentityBadge.stale.widthWithGap > 156 - LedgerMetrics.rowGap)
         #expect(layout.presentations.map(\.nameColumnWidth) == [column, column, column])
         #expect(layout.presentations.map(\.badge) == [.stale, .stale, .stale])

@@ -245,7 +245,11 @@ struct LedgerHostedGeometryTests {
         }
 
         func frame(_ part: LedgerFramePart, account: AccountKey) throws -> CGRect {
-            try #require(frames[account.description]?[part])
+            try frame(part, row: account.description)
+        }
+
+        func frame(_ part: LedgerFramePart, row: String) throws -> CGRect {
+            try #require(frames[row]?[part], "Missing \(row) \(part.rawValue)")
         }
 
         func header(_ provider: ProviderID) throws -> CGRect {
@@ -645,11 +649,83 @@ struct LedgerHostedGeometryTests {
             let naturalChip = LedgerIdentityNameLine.chipWidth(badge)
             #expect(chip.width >= naturalChip - 0.5, "\(context), \(badge) chip width \(chip.width), ideal \(naturalChip)")
         }
-        try checkInvariantRows(card: card, frames: frames, rows: snapshots.map { "spend:\($0.providerID.raw)" }, context: context)
+        try checkInvariantRows(card: card, frames: frames, rows: spendExpectations(snapshots), context: context)
+    }
+
+    @Test func emptyPopoverShowsItsSetupAction() async throws {
+        let store = await demoGeometryStore(.empty)
+        let hosted = HostedReorder(store: store)
+        defer { hosted.close() }
+        await hosted.mount(PopoverView(store: store, onOpenSettings: { _ in }, forceSolidSurface: true)
+            .testHostDisplayScale())
+        let tile = try hosted.frame(.cardBounds, row: LedgerEmptyTile.id)
+        let heading = try hosted.frame(.emptyHeading, row: LedgerEmptyTile.id)
+        let action = try hosted.frame(.emptyAction, row: LedgerEmptyTile.id)
+        #expect(tile.contains(heading) && tile.contains(action))
+        #expect(action.minY > heading.maxY)
+    }
+
+    @Test func loadingPopoverShowsRefreshWhileItsRequestIsHeld() async throws {
+        let owner = LoadingDemoController(loading: true, automaticCompletion: false,
+                                          probeDelay: .zero, spendDelay: .zero)
+        let store = AppComposition.demoMultiAccountStore(scenario: .loading, controller: owner, defaults: DemoMemoryDefaults())
+        owner.configure(store: store)
+        let key = try #require(store.primaryAccount(for: .claude)?.key)
+        let checkpoint = await owner.sources.checkpoint(for: key)
+        await checkpoint.hold()
+        let refresh = Task { await store.refreshAll() }
+        let hosted = HostedReorder(store: store)
+        defer { hosted.close() }
+        do {
+            for _ in 0..<200 {
+                if await checkpoint.waiterCount > 0 { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let waiters = await checkpoint.waiterCount
+            try #require(waiters > 0, "Loading fixture did not reach the held request")
+            await hosted.mount(PopoverView(store: store, onOpenSettings: { _ in }, forceSolidSurface: true)
+                .testHostDisplayScale())
+            let loading = try hosted.frame(.loadingStatus, row: "footer")
+            #expect(!loading.isEmpty)
+            #expect(store.visibleRefreshWork.isInFlight)
+        } catch {
+            await checkpoint.release()
+            await refresh.value
+            await owner.shutdown()
+            throw error
+        }
+        await checkpoint.release()
+        await refresh.value
+        #expect(!store.visibleRefreshWork.isInFlight)
+        await owner.shutdown()
+    }
+
+    @Test func longSpendNameUsesTheAvailableCommonTrack() throws {
+        let names = ["A", "C", "An account with a long name for international operations and billing"]
+        let ids: [ProviderID] = [.codex, .claude, .grok]
+        let snapshots = zip(ids, names).map { id, name in
+            APISpendSnapshot(providerID: id, displayName: name, amount: nil, currency: "usd",
+                             periodLabel: APISpendPeriod.currentMonth.label, capturedAt: now,
+                             freshness: .stale(.transient("Offline")))
+        }
+        let width = LedgerMetrics.columnWidth(for: 2)
+        let scale = TestHostWindow.requestedScale ?? 2
+        let (card, frames) = hostedCard(LedgerSpendTable(snapshots: snapshots, period: "Current month", width: width,
+                                                        onOpenSettings: {}), width: width, scale: scale)
+        try checkInvariantRows(card: card, frames: frames, rows: spendExpectations(snapshots), context: "short names and long spend name")
+        let long = try #require(frames["spend:grok"])
+        let badge = try requireFrame(.badge, in: long, context: "long spend name")
+        let name = try requireFrame(.spendName, in: long, context: "long spend name")
+        let available = card.width - 2 * PDS.Metrics.cardHorizontalInset - badge.width - LedgerMetrics.nameGap
+        #expect(abs(card.maxX - PDS.Metrics.cardHorizontalInset - badge.maxX) <= 0.5)
+        // A truncated SwiftUI Text uses only the prefix and ellipsis that fit the offered width.
+        #expect(name.width > available - PDS.Space.l, "Long name uses \(name.width) pt of its \(available) pt track")
     }
 
     @Test(arguments: DemoFixture.MultiAccountScenario.allCases)
     func demoCardsPreserveRowGeometry(scenario: DemoFixture.MultiAccountScenario) async throws {
+        if scenario == .empty || scenario == .loading { return }
+        let scale = TestHostWindow.requestedScale ?? 2
         let store = await demoGeometryStore(scenario)
         let groups = store.providerOrder.map { ($0, PopoverView.accountEntries(for: $0, in: store)) }
         let spend = store.apiSpendProviderOrder.map { store.apiSpendSnapshot(for: $0) }
@@ -658,7 +734,7 @@ struct LedgerHostedGeometryTests {
         defer { hostWindow.close() }
         for width in Self.cardWidths {
             for scheme in [ColorScheme.light, .dark] {
-                let context = "\(scenario.rawValue), \(width) pt, \(scheme)"
+                let context = "\(scenario.rawValue), \(width) pt, \(scheme), \(scale)x"
                 var providerRails: [CGFloat] = []
                 var readingRails: [CGFloat] = []
                 for (provider, rows) in groups {
@@ -675,9 +751,20 @@ struct LedgerHostedGeometryTests {
                                                  fragment: nil, capability: capability, percentageMode: .remaining, now: now,
                                                  paceTolerance: .default, usesEmailAsName: true, providerPresentation: brand,
                                                  actions: actions, readings: readings, width: width, connectedAccounts: .constant(connected))
-                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width, window: hostWindow)
-                    try checkInvariantRows(card: card, frames: frames, rows: rows.map(\.account.key.description),
-                                           context: context, readings: readings)
+                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width, scale: scale, window: hostWindow)
+                    let expectations = try accountExpectations(rows, readings: readings, width: width, connected: connected)
+                    try checkInvariantRows(card: card, frames: frames, rows: expectations, context: context)
+                    if let capability, !rows.isEmpty {
+                        let id = "capability:\(provider.raw)"
+                        let header = try #require(frames[id], "\(context), missing \(id)")
+                        let band = try requireFrame(.capabilityLine, in: header, context: "\(context), \(id)")
+                        let actions: [LedgerFramePart] = capability.recovery.secondaryAction == nil
+                            ? [.capabilityAction] : [.capabilityAction, .capabilitySecondary]
+                        try checkBand([.capabilityStatus] + actions, frames: header, in: band, context: "\(context), \(id)")
+                        for action in actions {
+                            try checkCentered(action, frames: header, in: band, context: "\(context), \(id)")
+                        }
+                    }
                     providerRails += rows.compactMap { row in
                         let name = LedgerSectionView.identity(for: row, usesEmailAsName: true).title
                         return frames[row.account.key.description]?[.name].map {
@@ -690,9 +777,8 @@ struct LedgerHostedGeometryTests {
                 }
                 if !spend.isEmpty {
                     let view = LedgerSpendTable(snapshots: spend, period: "Current month", width: width, onOpenSettings: {})
-                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width, window: hostWindow)
-                    try checkInvariantRows(card: card, frames: frames, rows: spend.map { "spend:\($0.providerID.raw)" },
-                                           context: context)
+                    let (card, frames) = hostedCard(view.environment(\.colorScheme, scheme), width: width, scale: scale, window: hostWindow)
+                    try checkInvariantRows(card: card, frames: frames, rows: spendExpectations(spend), context: context)
                     for row in spend {
                         let parts = try #require(frames["spend:\(row.providerID.raw)"], "\(context), spend row")
                         let frame = try #require(parts[.spendName], "\(context), spend name")
@@ -714,63 +800,183 @@ struct LedgerHostedGeometryTests {
         }
     }
 
-    private func checkInvariantRows(
-        card: CGRect, frames: [String: [LedgerFramePart: CGRect]], rows: [String], context: String,
-        readings: [AccountKey: LedgerAccountPresentation] = [:]
+    private struct RowExpectation {
+        let id: String
+        var isSpend = false
+        var nameParts: [LedgerFramePart] = [.name]
+        var helpParts: [LedgerFramePart] = []
+        var hasTrailingAction = false
+        var windows: [(window: LedgerRowRecipe.Window, lines: Int?)] = []
+        var feedback = false
+    }
+
+    private func accountExpectations(
+        _ rows: [ProviderAccountEntry], readings: [AccountKey: LedgerAccountPresentation],
+        width: CGFloat, connected: Set<AccountKey>
+    ) throws -> [RowExpectation] {
+        let accounts = try rows.map { entry in
+            (entry, try #require(readings[entry.account.key]))
+        }
+        let banked = accounts.map { entry, reading in reading.displayedBankedCount(isRemembered: entry.isRemembered) }
+        let fit = LedgerSectionView.identityLayout(
+            accounts: accounts, identities: rows.map { LedgerSectionView.identity(for: $0, usesEmailAsName: true) },
+            banked: banked, width: width, connected: connected
+        ).presentations
+        return accounts.enumerated().map { index, pair in
+            let (entry, reading) = pair
+            var row = RowExpectation(id: entry.account.key.description)
+            if fit[index].badge != nil { row.nameParts.append(.badge) }
+            if fit[index].showsPlan { row.nameParts.append(.plan) }
+            if banked[index] != nil, reading.nameLineMessage == nil || entry.isRemembered {
+                row.nameParts.append(reading.resetStatus == nil ? .bankedChip : .resetButton)
+            }
+            if reading.nameLineMessage != nil { row.nameParts.append(.status) }
+            if reading.helpLineMessage != nil { row.helpParts.append(.status) }
+            if let window = reading.inlineWindow { row.windows.append((window, nil)) }
+            else if reading.hiddenWindowsMessage != nil, !reading.putsRecoveryActionsOnNameLine, reading.nameLineMessage == nil {
+                row.nameParts.append(.hiddenStatus)
+            }
+            row.windows += reading.detailWindows.map { ($0.window, $0.lines) }
+            let recovery = reading.recovery
+            var actions: [LedgerFramePart] = []
+            if !recovery.chips.isEmpty { actions.append(.recoveryChip) }
+            if recovery.chips.count > 1 { actions.append(.overflow) }
+            if recovery.canContinue { actions.append(.continueSetup) }
+            if recovery.canOpenTerminal { actions.append(.showTerminal) }
+            if recovery.canStop { actions.append(.stopWaiting) }
+            if reading.nameLineMessage != nil || reading.putsRecoveryActionsOnNameLine {
+                row.nameParts += actions
+            } else if reading.helpLineMessage != nil {
+                row.helpParts += actions
+            }
+            row.feedback = reading.resetFeedback != nil
+            return row
+        }
+    }
+
+    private func spendExpectations(_ snapshots: [APISpendSnapshot]) -> [RowExpectation] {
+        snapshots.map { snapshot in
+            let status = APISpendPresentation.rowStatus(freshness: snapshot.freshness, providerID: snapshot.providerID,
+                                                       displayName: snapshot.displayName, kind: snapshot.kind)
+            let amount = APISpendPresentation.amountText(amount: snapshot.amount, currency: snapshot.currency)
+            let offersSettings = status.showsCTA(hasAmount: amount != nil) && status.callToAction != nil
+            var row = RowExpectation(id: "spend:\(snapshot.providerID.raw)", isSpend: true, nameParts: [.spendName])
+            if status.shortBadge != nil { row.nameParts.append(.badge) }
+            if amount != nil { row.nameParts.append(.spendAmount) }
+            if (offersSettings || APISpendPresentation.isAwaitingFirstReading(snapshot)),
+               let message = status.message, !message.isEmpty { row.helpParts.append(.status) }
+            row.hasTrailingAction = offersSettings
+            return row
+        }
+    }
+
+    private func requireFrame(_ part: LedgerFramePart, in frames: [LedgerFramePart: CGRect], context: String) throws -> CGRect {
+        try #require(frames[part].flatMap { $0.isEmpty ? nil : $0 }, "\(context), missing \(part.rawValue)")
+    }
+
+    private func checkBand(
+        _ parts: [LedgerFramePart], frames: [LedgerFramePart: CGRect], in bounds: CGRect, context: String
     ) throws {
-        let tolerance: CGFloat = 0.5
-        let renderedReadings = Dictionary(uniqueKeysWithValues: readings.map { ($0.key.description, $0.value) })
+        let visible = try parts.map { ($0, try requireFrame($0, in: frames, context: context)) }
+        for (index, pair) in visible.enumerated() {
+            let (part, frame) = pair
+            #expect(bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame),
+                    "\(context), \(part.rawValue) \(frame) exceeds band \(bounds)")
+            for (other, sibling) in visible.dropFirst(index + 1) {
+                let overlap = frame.intersection(sibling)
+                #expect(overlap.isNull || overlap.width <= 0.5 || overlap.height <= 0.5,
+                        "\(context), \(part.rawValue) \(frame) overlaps \(other.rawValue) \(sibling)")
+            }
+        }
+    }
+
+    private func checkCentered(
+        _ part: LedgerFramePart, frames: [LedgerFramePart: CGRect], in band: CGRect, context: String
+    ) throws {
+        let frame = try requireFrame(part, in: frames, context: context)
+        let top = frame.minY - band.minY
+        let bottom = band.maxY - frame.maxY
+        #expect(abs(top - bottom) <= 0.5, "\(context), \(part.rawValue) clearances \(top) and \(bottom) pt")
+    }
+
+    private func checkInvariantRows(
+        card: CGRect, frames: [String: [LedgerFramePart: CGRect]], rows: [RowExpectation], context: String
+    ) throws {
         var previousBottom: CGFloat?
-        var leadingChip: CGFloat?
-        var trailingAmount: CGFloat?
-        for id in rows {
-            let row = try #require(frames[id], "\(context), missing row \(id)")
-            let line = try #require(row[.nameLine] ?? row[.spendLine], "\(context), \(id) name line")
-            let name = try #require(row[.name] ?? row[.spendName], "\(context), \(id) name")
+        var chipEdges: [CGFloat] = []
+        var trailingAmounts: [CGFloat] = []
+        let actions: Set<LedgerFramePart> = [.recoveryChip, .continueSetup, .showTerminal, .overflow, .stopWaiting]
+        for expected in rows {
+            let context = "\(context), \(expected.id)"
+            let row = try #require(frames[expected.id], "\(context), missing row")
+            let line = try requireFrame(expected.isSpend ? .spendLine : .nameLine, in: row, context: context)
+            let name = try requireFrame(expected.isSpend ? .spendName : .name, in: row, context: context)
+            try checkBand(expected.nameParts, frames: row, in: line, context: context)
+            let help = expected.helpParts.isEmpty ? nil : try requireFrame(.helpLine, in: row, context: context)
+            if let help { try checkBand(expected.helpParts, frames: row, in: help, context: context) }
             if let previousBottom {
                 let gap = line.minY - previousBottom
-                #expect(abs(gap - LedgerMetrics.accountGroupGap) <= tolerance, "\(context), \(id) group gap \(gap)")
+                #expect(abs(gap - LedgerMetrics.accountGroupGap) <= 0.5, "\(context) group gap \(gap)")
             }
-            previousBottom = row[.accountBlock]?.maxY ?? row[.helpLine]?.maxY ?? line.maxY
-            for (part, frame) in row where !frame.isEmpty {
-                #expect(card.insetBy(dx: -tolerance, dy: -tolerance).contains(frame),
-                        "\(context), \(id) \(part.rawValue) \(frame) exceeds card \(card)")
+            let block = expected.isSpend ? line.union(help ?? line) : try requireFrame(.accountBlock, in: row, context: context)
+            previousBottom = block.maxY
+            #expect(card.insetBy(dx: -0.5, dy: -0.5).contains(block), "\(context), block \(block) exceeds card \(card)")
+            for action in expected.nameParts where actions.contains(action) {
+                try checkCentered(action, frames: row, in: line, context: context)
+            }
+            for action in expected.helpParts where actions.contains(action) {
+                try checkCentered(action, frames: row, in: try #require(help), context: context)
+            }
+            if expected.hasTrailingAction {
+                try checkBand([.spendAction], frames: row, in: card, context: context)
+                try checkCentered(.spendAction, frames: row, in: block, context: context)
+                let action = try requireFrame(.spendAction, in: row, context: context)
+                for part in expected.nameParts + expected.helpParts {
+                    let content = try requireFrame(part, in: row, context: context)
+                    #expect(content.maxX <= action.minX + 0.5, "\(context), \(part.rawValue) overlaps the Settings action")
+                }
+            }
+            if expected.feedback {
+                let band = try requireFrame(.resetLine, in: row, context: context)
+                try checkBand([.resetFeedback], frames: row, in: band, context: context)
             }
             let capCentre = name.maxY - 3 - PopoverLedgerType.nameFont.capHeight / 2
-            let parts: [LedgerFramePart] = [.name, .spendName, .badge, .plan, .bankedChip, .resetButton, .paceBar,
-                                           .spendAmount, .spendAction]
-            let siblings = parts.compactMap { part in row[part].map { (part, $0) } }.sorted { $0.1.minX < $1.1.minX }
-            for ((left, leading), (right, trailing)) in zip(siblings, siblings.dropFirst()) {
-                let overlap = leading.intersection(trailing)
-                #expect(overlap.isNull || overlap.width <= tolerance || overlap.height <= tolerance,
-                        "\(context), \(id) \(left.rawValue) \(leading) overlaps \(right.rawValue) \(trailing)")
+            for part in expected.nameParts where [.badge, .plan, .bankedChip, .resetButton].contains(part) {
+                let chip = try requireFrame(part, in: row, context: context)
+                #expect(abs(chip.midY - capCentre) <= 0.5,
+                        "\(context), \(part.rawValue) center \(chip.midY), name cap center \(capCentre)")
             }
-            for part in [LedgerFramePart.badge, .plan, .bankedChip, .resetButton] {
-                if let chip = row[part] {
-                    #expect(abs(chip.midY - capCentre) <= tolerance,
-                            "\(context), \(id) \(part.rawValue) center \(chip.midY), name cap center \(capCentre)")
+            if expected.nameParts.contains(.badge) || expected.nameParts.contains(.plan) {
+                chipEdges.append(try requireFrame(expected.nameParts.contains(.badge) ? .badge : .plan, in: row, context: context).minX)
+            }
+            if expected.nameParts.contains(.spendAmount), !expected.hasTrailingAction {
+                trailingAmounts.append(try requireFrame(.spendAmount, in: row, context: context).maxX)
+            }
+            for (window, lines) in expected.windows {
+                let key = "\(expected.id)/\(window.value.window.kind.persistentID)"
+                let windowContext = "\(context), \(key)"
+                let reading = try #require(frames[key], "\(windowContext), missing reading")
+                let band = lines == nil ? line : try requireFrame(.windowBand, in: reading, context: windowContext)
+                var parts = lines == nil ? [] : [LedgerFramePart.windowLabel]
+                if !window.reset.isMissed {
+                    parts.append(.windowPace)
+                    if window.value.displayedPercentage != nil { parts.append(.windowPercentage) }
                 }
-            }
-            if let chip = row[.badge] ?? row[.plan] {
-                if let leadingChip {
-                    #expect(abs(chip.minX - leadingChip) <= tolerance,
-                            "\(context), \(id) chip leading edge \(chip.minX), column \(leadingChip)")
+                if window.reset.text != nil { parts.append(.windowReset) }
+                try checkBand(parts, frames: reading, in: band, context: windowContext)
+                if let lines {
+                    let label = try requireFrame(.windowLabel, in: reading, context: windowContext)
+                    #expect(abs(label.height - CGFloat(lines) * LedgerMetrics.statusText.lineHeight) <= 0.5,
+                            "\(windowContext), detail frame \(label), expected \(lines) lines")
                 } else {
-                    leadingChip = chip.minX
+                    try checkBand(expected.nameParts + parts, frames: row.merging(reading) { existing, _ in existing },
+                                  in: band, context: windowContext)
                 }
             }
-            if let amount = row[.spendAmount], row[.spendAction] == nil {
-                // When a row has a Settings action, the amount yields the trailing rail to it.
-                if let trailingAmount {
-                    #expect(abs(amount.maxX - trailingAmount) <= tolerance,
-                            "\(context), \(id) amount trailing edge \(amount.maxX), column \(trailingAmount)")
-                } else {
-                    trailingAmount = amount.maxX
-                }
-            }
-            if let reading = renderedReadings[id], let last = reading.detailWindows.last, let label = row[.detailLabel] {
-                #expect(abs(label.height - CGFloat(last.lines) * LedgerMetrics.statusText.lineHeight) <= tolerance,
-                        "\(context), \(id) detail frame \(label), expected \(last.lines) lines")
+        }
+        for (name, edges) in [("chip leading", chipEdges), ("amount trailing", trailingAmounts)] {
+            if let left = edges.min(), let right = edges.max() {
+                #expect(right - left <= 0.5, "\(context), \(name) edge spread \(right - left) pt across \(edges)")
             }
         }
     }
@@ -1164,6 +1370,27 @@ struct LedgerHostedGeometryTests {
 
         check(try #require(frames["summary"]), against: CGRect(x: 0, y: 0, width: gridWidth, height: LedgerMetrics.summaryHeight),
               label: "summary")
+        let summaryFrame = try #require(frames["summary"])
+        var leadCards: [CGRect] = []
+        for column in 0..<plan.columnCount {
+            let columnCards = fragments.filter { $0.column == column }
+            let first = try #require(columnCards.first)
+            let firstFrame = try #require(frames[first.id])
+            leadCards.append(firstFrame)
+            let gap = firstFrame.minY - summaryFrame.maxY
+            #expect(abs(gap - LedgerMetrics.summaryToCards) <= 0.5, "Summary to column \(column): \(gap) pt")
+            for (previous, next) in zip(columnCards, columnCards.dropFirst()) {
+                let previousFrame = try #require(frames[previous.id])
+                let nextFrame = try #require(frames[next.id])
+                let measured = nextFrame.minY - previousFrame.maxY
+                let expected = next.providerID == nil ? PDS.Space.s : LedgerMetrics.providerCardGap
+                #expect(abs(measured - expected) <= 0.5, "\(previous.id) to \(next.id): \(measured) pt, expected \(expected)")
+            }
+        }
+        if leadCards.count == 2 {
+            let gap = leadCards[1].minX - leadCards[0].maxX
+            #expect(abs(gap - LedgerMetrics.columnGap) <= 0.5, "Split-column gap \(gap) pt")
+        }
         for fragment in fragments {
             let frame = try #require(frames[fragment.id])
             let bounds = try #require(fragment.fixedBounds)

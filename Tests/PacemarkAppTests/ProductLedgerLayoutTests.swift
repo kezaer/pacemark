@@ -152,8 +152,7 @@ struct ProductLedgerLayoutTests {
     }
 
     // P7
-    @Test(.disabled("P7: fixed by P2-3 (fix/optical-layout-ledger)"),
-          arguments: [1, 2])
+    @Test(arguments: [1, 2])
     func fixtureNamesFitWithoutTruncation(columns: Int) async throws {
         let width = LedgerMetrics.columnWidth(for: columns)
         let fixture = DemoFixture.multiFixture(for: .sixProviders, includesLedgerDetails: true)
@@ -169,8 +168,9 @@ struct ProductLedgerLayoutTests {
             )
             let rows = frames(of: section, width: width)
             let name = try #require(rows[account.key.description]?[.name])
-            #expect(name.width + 1 >= textWidth(identity.title, font: PopoverLedgerType.nameFont),
-                    "\(columns) columns: \(identity.title)")
+            let reference = LedgerIdentityNameLine(title: identity.title, frameID: "reference")
+            let natural = try #require(frames(of: reference, width: width)["reference"]?[.name])
+            #expect(name.width + 0.5 >= natural.width, "\(columns) columns: \(identity.title), \(name.width) vs \(natural.width) pt")
         }
     }
 

@@ -99,6 +99,8 @@ cat > "$ui/WidthPrediction.swift" <<'SWIFT'
 let width = (title as NSString).size (withAttributes: [.font: NSFont.systemFont(ofSize: 10)])
 let bounds = (title as NSString).boundingRect(with: proposed, options: [], attributes: [:])
 let count = CTTypesetterSuggestLineBreak(typesetter, 0, 90)
+let size = PacemarkFontMetrics.nativeLabelSize(title, font: font)
+let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
 SWIFT
 cat > "$shared/WidthPrediction.swift" <<'SWIFT'
 let width = CTLineGetTypographicBounds(line, nil, nil, nil)
@@ -110,7 +112,7 @@ if "$fixture/Scripts/check-design-system.sh" > "$fixture/errors" 2>&1; then
     echo 'The native text measurement fixtures unexpectedly passed.' >&2
     exit 1
 fi
-test "$(grep -c 'native-text-measurement:' "$fixture/errors")" = 6
+test "$(grep -c 'native-text-measurement:' "$fixture/errors")" = 8
 rm "$ui/WidthPrediction.swift" "$shared/WidthPrediction.swift"
 "$fixture/Scripts/check-design-system.sh"
 rm "$shared/FontMetrics.swift"

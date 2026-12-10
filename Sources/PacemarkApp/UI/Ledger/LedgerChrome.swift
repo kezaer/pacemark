@@ -147,6 +147,7 @@ struct PopoverFooter: View {
                             switch phase {
                             case .refreshing:
                                 receiptLine(receipt ?? .init(checked: false, text: "Refreshing…", count: nil))
+                                    .modifier(LedgerLoadingFrame(active: work.isInFlight))
                             case .setup, .idle:
                                 freshnessLine(status, spokenWaiting: status.kind == .waiting
                                     ? setup.waitingStart.map {
@@ -336,9 +337,22 @@ struct LedgerEmptyTile: View {
         .modifier(PDSCardSurface())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(Self.id)
+        .ledgerFrame(.cardBounds, in: Self.id)
     }
 
     func openAccounts() {
         settings(.accounts)
+    }
+}
+
+private struct LedgerLoadingFrame: ViewModifier {
+    let active: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if active {
+            content.ledgerFrame(.loadingStatus, in: "footer")
+        } else {
+            content
+        }
     }
 }
