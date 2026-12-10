@@ -394,19 +394,67 @@ class Batch(unittest.TestCase):
 
     def test_status_names_the_batch_and_still_parses(self):
         text = ci.describe_status("success", job_id=7, runner="local", tested="1" * 40, base="2" * 40, seconds=60, batch=[174, 175])
-        self.assertTrue(text.endswith("batch #174 #175"))
+        self.assertTrue(text.endswith("batch #174 #175 · merge together"))
         self.assertLessEqual(len(text), 140)
         self.assertEqual(ci.parse_status_description(text)["base"], "2222222")
         self.assertEqual(ci.batch_key([176, 174, 175]), "batch-174-175-176")
 
-    def run_batch(self, job, outcome):
-        """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted and status calls)."""
+    def test_a_long_batch_collapses_its_list_and_never_cuts_a_number(self):
+        numbers = list(range(101, 118))
+        text = ci.describe_status("success", job_id=0, runner="skipped", tested="1" * 40, base="2" * 40,
+                                  batch=numbers, skipped=True)
+        self.assertLessEqual(len(text), 140)
+        self.assertTrue(text.endswith("batch #101…#117 (17 PRs) · merge together"), text)
+        self.assertIn("skipped: no UI paths changed", text)
+        self.assertEqual(ci.parse_status_description(text)["merge"], "1111111")
+        for seconds in (59, 7_199):
+            self.assertLessEqual(len(ci.describe_status("success", job_id=99999, runner="air32", tested="1" * 40,
+                                                         base="2" * 40, seconds=seconds, batch=numbers)), 140)
+        with self.assertRaises(ci.CIError):
+            ci.describe_status("success", job_id=0, runner="r" * 120, tested="1" * 40, base="2" * 40, batch=[1])
+
+    def test_the_combined_commit_names_its_base_for_the_ui_gate(self):
+        docs = self.branch("docs", "docs/ci.md", "doc\n")
+        combined = ci.combine_heads(self.root, self.base, [(1, docs)])
+        trailer = self.git("log", "-1", "--format=%(trailers:key=Pacemark-CI-Base,valueonly)", combined).strip()
+        self.assertEqual(trailer, self.base)
+
+    def test_the_ui_gate_gets_the_batch_base(self):
+        from unittest import mock
+        seen = []
+        with mock.patch.object(ci, "run", lambda argv, **k: seen.append(argv) or mock.Mock(stdout="false\n")):
+            self.assertFalse(ci.ui_changed("/r", "m" * 40, "b" * 40))
+            ci.ui_changed("/r", "m" * 40)
+        self.assertEqual(seen[0][-4:], ["--rev", "m" * 40, "--base", "b" * 40])
+        self.assertNotIn("--base", seen[1])
+
+    def run_batch(self, job, outcome, merge=False, prs=None, merges=None):
+        """command_local_batch with Xiabo and GitHub stubbed; returns (exit code, hosted, status and merge calls).
+
+        `prs` overrides what GitHub reports for a PR right before posting; `merges` lists gh merge exit codes."""
         from unittest import mock
         import types
         events = []
-        args = types.SimpleNamespace(prs=[1, 2], job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r")
+        args = types.SimpleNamespace(prs=[1, 2], job=job, dry_run=False, worker=None, timeout=60, repo_slug="o/r", merge=merge)
         submitted = iter(range(100, 110))
         heads = [(1, "a" * 40), (2, "c" * 40)]
+        merges = list(merges or [])
+        reported = {1: {"state": "open", "head": {"sha": "a" * 40}, "base": {"ref": "main"}, "auto_merge": None},
+                    2: {"state": "open", "head": {"sha": "c" * 40}, "base": {"ref": "main"}, "auto_merge": None}}
+        reported.update(prs or {})
+
+        def api(path):
+            if "/pulls/" in path:
+                return reported[int(path.rsplit("/", 1)[1])]
+            return {"commit": {"sha": "b" * 40}}
+
+        def run(argv, **k):
+            if argv[:3] == ["gh", "pr", "merge"]:
+                code = merges.pop(0)
+                events.append(f"merge:{argv[3]}:{code}")
+                return mock.Mock(returncode=code, stdout="", stderr="not mergeable")
+            return mock.Mock(stdout=json.dumps({"id": next(submitted)}))
+
         patches = [
             mock.patch.object(ci, "git", lambda *a, **k: "/r"),
             mock.patch.object(ci, "fetch_batch", lambda *a: (heads, "main", "b" * 40, "m" * 40)),
@@ -414,13 +462,14 @@ class Batch(unittest.TestCase):
             mock.patch.object(ci, "ui_gated_jobs", lambda *a: {"qa-display-smoke"}),
             mock.patch.object(ci, "ui_changed", lambda *a: True),
             mock.patch.object(ci.shutil, "which", lambda *a: "/bin/xiabo"),
-            mock.patch.object(ci, "run", lambda argv, **k: mock.Mock(stdout=json.dumps({"id": next(submitted)}))),
+            mock.patch.object(ci, "run", run),
             mock.patch.object(ci, "wait_for_jobs", lambda ids, t: {i: {"state": "passed"} for i in ids}),
             mock.patch.object(ci, "summarize_job", lambda *a: (outcome, "local", 1, None)),
-            mock.patch.object(ci, "cancel_hosted", lambda slug, head, **k: events.append(f"cancel:{head[0]}") or [(5, 1)]),
+            mock.patch.object(ci, "cancel_hosted", lambda slug, head, number, **k: events.append(f"cancel:{head[0]}") or [(5, 1)]),
             mock.patch.object(ci, "clear_cancelled_hosted", lambda *a, **k: events.append("clear") or 1),
             mock.patch.object(ci, "post_status", lambda slug, sha, ctx, state, *a, **k: events.append(f"{state}:{sha[0]}:{ctx}")),
-            mock.patch.object(ci, "api", lambda path: {"commit": {"sha": "b" * 40}}),
+            mock.patch.object(ci, "api", api),
+            mock.patch.object(ci.time, "sleep", lambda _: None),
             mock.patch.object(ci, "say", lambda *a: None),
         ]
         for item in patches:
@@ -444,6 +493,18 @@ class Batch(unittest.TestCase):
         code, events = self.run_batch(["Mac app tests"], "success")
         self.assertEqual((code, events), (0, ["success:a:Mac app tests", "success:c:Mac app tests"]))
 
+    def test_nothing_is_posted_or_cancelled_when_a_head_or_the_base_moved(self):
+        moved = {"state": "open", "head": {"sha": "d" * 40}, "base": {"ref": "main"}, "auto_merge": None}
+        self.assertEqual(self.run_batch(None, "success", prs={2: moved}), (1, []))
+        self.assertEqual(self.run_batch(None, "success", prs={1: dict(moved, state="closed")}), (1, []))
+
+    def test_merge_lands_the_batch_in_order_and_stops_at_the_first_failure(self):
+        code, events = self.run_batch(None, "success", merge=True, merges=[0, 0])
+        self.assertEqual((code, [e for e in events if e.startswith("merge")]), (0, ["merge:1:0", "merge:2:0"]))
+        self.assertLess(max(i for i, e in enumerate(events) if e.startswith("success")), events.index("merge:1:0"))
+        code, events = self.run_batch(None, "success", merge=True, merges=[1, 1, 1, 1])
+        self.assertEqual((code, [e for e in events if e.startswith("merge")]), (1, ["merge:1:1"] * 4))
+
 
 class Arguments(unittest.TestCase):
     def parse(self, *argv):
@@ -453,6 +514,7 @@ class Arguments(unittest.TestCase):
         self.assertEqual(self.parse("local", "--pr", "7", "--job", "Mac app tests").pr, 7)
         self.assertEqual(self.parse("local", "--rev", "abc").rev, "abc")
         self.assertEqual(self.parse("local", "--prs", "174", "175", "--job", "QA display and rendered layout").prs, [174, 175])
+        self.assertTrue(self.parse("local", "--prs", "1", "2", "--merge").merge)
         for bad in (("local",), ("local", "--pr", "1", "--rev", "x"), ("local", "--pr", "1", "--prs", "2"),
                     ("local", "--prs"), ("status", "--prs", "1"), ("status",), ("nope", "--pr", "1")):
             with self.assertRaises(SystemExit), open(os.devnull, "w") as sink:

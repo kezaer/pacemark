@@ -90,9 +90,10 @@ def ui_gated_jobs(workflow_text):
     return {key for key, gate in json.loads(out) if UI_GATE in gate}
 
 
-def ui_changed(root, rev):
-    """The same decision GitHub's `changes` job makes, for the tested revision."""
-    return run([os.path.join(root, "Scripts", "ci-ui-changed.sh"), "--rev", rev], cwd=root).stdout.strip() == "true"
+def ui_changed(root, rev, base=None):
+    """The same decision GitHub's `changes` job makes, for the tested revision (against `base` if given)."""
+    argv = [os.path.join(root, "Scripts", "ci-ui-changed.sh"), "--rev", rev] + (["--base", base] if base else [])
+    return run(argv, cwd=root).stdout.strip() == "true"
 
 
 def resolve_jobs(jobs, requested):
@@ -138,23 +139,40 @@ def short(sha):
     return (sha or "")[:7]
 
 
-def describe_status(state, *, job_id, runner, tested, base, seconds=None, note=None, batch=None):
+STATUS_LIMIT = 140  # GitHub rejects longer commit status descriptions
+
+
+def batch_label(numbers, room):
+    """`batch #A #B · merge together`, or `batch #A…#Z (N PRs) · merge together` when the list
+    does not fit in `room`. Numbers are never cut."""
+    listed = "batch " + " ".join(f"#{number}" for number in numbers) + " · merge together"
+    if len(listed) <= room:
+        return listed
+    return f"batch #{numbers[0]}…#{numbers[-1]} ({len(numbers)} PRs) · merge together"
+
+
+def describe_status(state, *, job_id, runner, tested, base, seconds=None, note=None, batch=None, skipped=False):
     """The commit status description. `tested` and `base` are SHAs; base may be None for --rev runs.
 
-    `note` replaces the generic word for a failure ("live QA could not run: ...") and is
-    trimmed so the fields `status` parses always fit in GitHub's 140 characters."""
+    The final wording is built first and then fitted to GitHub's 140 characters: a failure
+    `note` ("live QA could not run: ...") is trimmed, a long batch list collapses to its first
+    and last PR. The fields `status` parses always survive; anything that still cannot fit
+    raises CIError, before any hosted run is touched."""
     words = {"pending": "queued or running", "success": "passed", "failure": "failed", "error": "did not finish"}
     where = f"merge {short(tested)} on {short(base)}" if base else f"rev {short(tested)}"
     tail = [where] + ([f"{int(seconds // 60)}m{int(seconds % 60):02d}s"] if seconds is not None else [])
-    if batch:
-        tail.append("batch " + " ".join(f"#{number}" for number in batch))
     head = f"Xiabo #{job_id} on {runner or 'pending runner'}"
-    word = words[state]
+    word = "skipped: no UI paths changed" if skipped else words[state]
+    if batch:
+        tail.append(batch_label(batch, STATUS_LIMIT - len(" · ".join([head, word, *tail, ""]))))
     if note and state != "success":
         note = " ".join(note.replace("·", "-").split())
-        room = 140 - len(" · ".join([head, "", *tail])) - len("failed: ")
+        room = STATUS_LIMIT - len(" · ".join([head, "", *tail])) - len("failed: ")
         word = "failed: " + (note if len(note) <= room else note[:max(room - 1, 0)].rstrip() + "…")
-    return " · ".join([head, word, *tail])[:140]
+    text = " · ".join([head, word, *tail])
+    if len(text) > STATUS_LIMIT:
+        raise CIError(f"Status description is {len(text)} characters, over GitHub's {STATUS_LIMIT}: {text}")
+    return text
 
 
 LIVE_QA_MARKER = re.compile(r"live QA could not run: (?P<label>[^:\n]*): (?P<reason>[^\n]*)")
@@ -343,7 +361,8 @@ def combine_heads(root, base_tip, heads):
         merged.append((number, head))
     tree = git("rev-parse", f"{current}^{{tree}}", cwd=root)
     listed = ", ".join(f"#{number} ({short(head)})" for number, head in heads)
-    return commit_tree(root, tree, [base_tip], f"CI batch: PRs {listed} on {short(base_tip)}")
+    # The trailer tells Scripts/ci-ui-changed.sh (also in the Xiabo replay) which base to diff against.
+    return commit_tree(root, tree, [base_tip], f"CI batch: PRs {listed} on {short(base_tip)}\n\nPacemark-CI-Base: {base_tip}")
 
 
 def fetch_batch(root, slug, numbers):
@@ -700,6 +719,8 @@ def resolve_target(args, root, slug):
 def command_local(args):
     if getattr(args, "prs", None):
         return command_local_batch(args)
+    if getattr(args, "merge", False):
+        raise CIError("--merge goes with --prs.")
     root = git("rev-parse", "--show-toplevel")
     slug = repo_slug(args.repo_slug)
     head, tested, base, label = resolve_target(args, root, slug)
@@ -717,8 +738,7 @@ def command_local(args):
     for key in skipped:
         say(f"  skipped {names[key]}: no UI paths changed (Scripts/ci-ui-changed.sh)")
         post_status(slug, head, names[key], "success",
-                    describe_status("success", job_id=0, runner="skipped", tested=tested, base=base,
-                                    note=None).replace(" · passed · ", " · skipped: no UI paths changed · "),
+                    describe_status("success", job_id=0, runner="skipped", tested=tested, base=base, skipped=True),
                     dry_run=args.dry_run)
     for key in selected:
         if key in skipped:
@@ -777,8 +797,8 @@ def command_local(args):
     if deleted and not selected:
         for key in skipped:  # every job was skipped: re-post so a status event follows the deletion
             post_status(slug, head, names[key], "success",
-                        describe_status("success", job_id=0, runner="skipped", tested=tested, base=base)
-                        .replace(" · passed · ", " · skipped: no UI paths changed · "), dry_run=False)
+                        describe_status("success", job_id=0, runner="skipped", tested=tested, base=base, skipped=True),
+                        dry_run=False)
     for key in selected:
         state, runner, seconds, note = results[key]
         post_status(slug, head, names[key], state,
@@ -813,7 +833,7 @@ def command_local_batch(args):
         raise CIError("xiabo is not installed. Run `xiabo install-cli`, or use `ci.sh gh` to run on GitHub.")
 
     gated = ui_gated_jobs(git("show", f"{tested}:{WORKFLOW_PATH}", cwd=root))
-    skipped = [key for key in selected if key in gated and not ui_changed(root, tested)]
+    skipped = [key for key in selected if key in gated and not ui_changed(root, tested, base)]
     for key in skipped:
         say(f"  skipping {names[key]}: no UI paths changed in any PR of the batch (Scripts/ci-ui-changed.sh)")
     submitted = {}
@@ -848,33 +868,83 @@ def command_local_batch(args):
                 + " / --prs " + " ".join(map(str, numbers[half:])) + ") or each PR with --pr N.")
         return 1
 
-    full_run = len(selected) == len(jobs)  # skipped jobs still count: they are reported too
-    for number, head in heads:
-        # Only a full run replaces hosted CI; it then deletes only the runs it cancelled itself.
-        cancelled = cancel_hosted(slug, head, dry_run=args.dry_run) if full_run else []
-        if cancelled and not args.dry_run:
-            # Before the final statuses: auto-merge re-checks on a status event, not on a deletion.
-            try:
-                clear_cancelled_hosted(slug, cancelled)
-            except CIError as error:
-                say(f"  could not clear cancelled hosted runs on #{number}: {str(error)[-120:]}")
-        for key in skipped:
-            post_status(slug, head, names[key], "success",
-                        describe_status("success", job_id=0, runner="skipped", tested=tested, base=base, batch=numbers)
-                        .replace(" · passed · ", " · skipped: no UI paths changed · "),
-                        dry_run=args.dry_run)
-        for key in ran:
-            state, runner, seconds, note = results[key]
-            post_status(slug, head, names[key], state,
-                        describe_status(state, job_id=submitted[key], runner=runner, tested=tested, base=base,
-                                        seconds=seconds, note=note, batch=numbers),
-                        dry_run=args.dry_run)
+    # Every description is built (and checked against GitHub's limit) before hosted CI is touched.
+    statuses = [(names[key], "success", describe_status("success", job_id=0, runner="skipped", tested=tested, base=base,
+                                                        batch=numbers, skipped=True)) for key in skipped]
+    for key in ran:
+        state, runner, seconds, note = results[key]
+        statuses.append((names[key], state, describe_status(state, job_id=submitted[key], runner=runner, tested=tested,
+                                                            base=base, seconds=seconds, note=note, batch=numbers)))
     if not args.dry_run:
-        base_now = api(f"repos/{slug}/branches/{base_ref}")["commit"]["sha"]
-        if base_now != base:
-            say(f"\nNote: {base_ref} moved to {short(base_now)} while CI ran; the batch tested {short(base)}. Run again before merging.")
+        moved, auto = batch_state(slug, heads, base_ref, base)
+        if moved:
+            say("\nNOT POSTED: the batch passed, but what it tested changed since: " + "; ".join(moved)
+                + ". Run the batch again.")
+            return 1
+        if auto and not args.merge:
+            say("  note: auto-merge is on for " + ", ".join(f"#{n}" for n in auto)
+                + "; they merge as soon as these statuses land. Merge the rest of the batch with them.")
+
+    replaces_hosted = len(selected) == len(jobs)  # skipped jobs still count: they are reported too
+    for number, head in heads:
+        if replaces_hosted:
+            # Only this PR's own runs, and only now that the batch passed; then delete what was cancelled.
+            try:
+                cancelled = cancel_hosted(slug, head, number, dry_run=args.dry_run)
+                if cancelled and not args.dry_run:
+                    clear_cancelled_hosted(slug, cancelled)
+            except CIError as error:
+                say(f"  could not replace the hosted runs of #{number}: {str(error)[-120:]}")
+        for context, state, description in statuses:
+            post_status(slug, head, context, state, description, dry_run=args.dry_run)
+    order = ", then ".join(f"#{n}" for n in numbers)
     say(f"\n{'DRY RUN: would post statuses' if args.dry_run else 'PASSED: statuses posted'} on "
         + ", ".join(f"#{n} {short(h)}" for n, h in heads))
+    if args.dry_run:
+        return 0
+    if not args.merge:
+        say(f"These PRs passed together, not one by one. Merge the whole batch, in order: {order}"
+            f" (or rerun with --merge). Leaving one out means testing the rest again.")
+        return 0
+    return merge_batch(slug, numbers)
+
+
+def batch_state(slug, heads, base_ref, base):
+    """Right before posting: ([what changed since the batch was built], [PRs with auto-merge on])."""
+    moved, auto = [], []
+    tip = api(f"repos/{slug}/branches/{base_ref}")["commit"]["sha"]
+    if tip != base:
+        moved.append(f"{base_ref} moved {short(base)} -> {short(tip)}")
+    for number, head in heads:
+        pr = api(f"repos/{slug}/pulls/{number}")
+        if pr.get("state") != "open":
+            moved.append(f"PR #{number} is {pr.get('state')}")
+        elif pr["head"]["sha"] != head:
+            moved.append(f"PR #{number} head moved {short(head)} -> {short(pr['head']['sha'])}")
+        elif pr["base"]["ref"] != base_ref:
+            moved.append(f"PR #{number} now targets {pr['base']['ref']}")
+        elif pr.get("auto_merge"):
+            auto.append(number)
+    return moved, auto
+
+
+def merge_batch(slug, numbers, attempts=4):
+    """`--merge`: merge the batch PRs in order with merge commits, stopping at the first that fails."""
+    for index, number in enumerate(numbers):
+        for attempt in range(attempts):
+            result = run(["gh", "pr", "merge", str(number), "--merge", "--repo", slug], check=False)
+            if result.returncode == 0:
+                say(f"  merged #{number}")
+                break
+            if attempt + 1 < attempts:
+                time.sleep(10)  # GitHub recomputes mergeability after the previous merge
+        else:
+            rest = numbers[index:]
+            say(f"\nMERGE STOPPED at #{number}: {(result.stderr or result.stdout).strip()[-200:]}")
+            say("Not merged: " + ", ".join(f"#{n}" for n in rest) + ". They were tested together with the PRs already"
+                " merged; merge them next, or run the batch again.")
+            return 1
+    say("Merged the whole batch: " + ", ".join(f"#{n}" for n in numbers))
     return 0
 
 
@@ -998,7 +1068,9 @@ def build_parser():
             target.add_argument("--rev", metavar="SHA", help="a pushed revision without a PR (statuses go on it)")
             target.add_argument("--prs", type=int, nargs="+", metavar="N",
                                 help="several PRs merged together onto their base and tested once; "
-                                     "on a pass every PR head gets the statuses")
+                                     "on a pass every PR head gets the statuses, to be merged together")
+            item.add_argument("--merge", action="store_true",
+                              help="with --prs: after a pass, merge the PRs in order (merge commits), stopping at the first failure")
             item.add_argument("--worker", help="pin every job to one Xiabo runner")
             item.add_argument("--timeout", type=int, default=10800, help="seconds to wait for Xiabo")
         item.add_argument("--job", action="append", metavar="NAME", help="only this job (key or hosted name); repeatable")
