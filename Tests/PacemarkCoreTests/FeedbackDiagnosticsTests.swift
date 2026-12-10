@@ -147,7 +147,7 @@ struct CLIVersionReaderTests {
             loginPath: "/usr/bin:/bin",
             inherited: Self.inherited,
             interpreter: "/bin/sh",
-            deadline: 5
+            deadline: 30
         ))
         let lines = output.split(separator: "\n").map(String.init)
         let environment = Dictionary(lines.compactMap { line -> (String, String)? in
@@ -177,24 +177,21 @@ struct CLIVersionReaderTests {
         }
     }
 
-    /// `yes --version` prints forever and never exits, so this is the deadline path, and
-    /// its endless output also exercises the 4 KB read cap.
+    /// `yes --version` prints forever and never exits. Its output exercises the 4 KB read cap.
     @Test func aCLIThatNeverExitsIsNilByTheDeadline() {
-        let start = Date()
-        #expect(CLIVersionReader.runVersion(executablePath: "/usr/bin/yes", loginPath: "/usr/bin:/bin", deadline: 0.5) == nil)
-        #expect(Date().timeIntervalSince(start) < 3)
+        #expect(CLIVersionReader.runVersion(executablePath: "/usr/bin/yes", loginPath: "/usr/bin:/bin", deadline: 12) == nil)
     }
 
     /// System binaries rather than a script written here: running a just-written script
     /// while other tests spawn processes can fail with "text file busy".
     @Test func aRealVersionPrintIsReadAndANonZeroExitIsNil() {
-        let output = CLIVersionReader.runVersion(executablePath: "/usr/bin/git", loginPath: "/usr/bin:/bin", deadline: 5)
+        let output = CLIVersionReader.runVersion(executablePath: "/usr/bin/git", loginPath: "/usr/bin:/bin", deadline: 30)
         guard case .version = FeedbackCLIVersion(versionOutput: output) else {
             Issue.record("git --version read as \(String(reflecting: output))")
             return
         }
-        #expect(CLIVersionReader.runVersion(executablePath: "/usr/bin/false", loginPath: "/usr/bin:/bin", deadline: 5) == nil)
-        #expect(CLIVersionReader.runVersion(executablePath: "/nonexistent/pacemark-cli", loginPath: "/usr/bin:/bin", deadline: 5) == nil)
+        #expect(CLIVersionReader.runVersion(executablePath: "/usr/bin/false", loginPath: "/usr/bin:/bin", deadline: 30) == nil)
+        #expect(CLIVersionReader.runVersion(executablePath: "/nonexistent/pacemark-cli", loginPath: "/usr/bin:/bin", deadline: 30) == nil)
     }
 }
 

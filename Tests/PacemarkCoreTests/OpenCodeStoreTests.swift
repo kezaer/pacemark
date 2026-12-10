@@ -52,10 +52,11 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
 
 @MainActor
 @Suite struct OpenCodeStoreTests {
+    private static let fixtureDate = Date(timeIntervalSince1970: 2_000_000_000)
     private let go = OpenCodeCapture.goUsage(OpenCodeGoUsage(
-        rolling: .init(percentUsed: 10, isLimited: false, resetsAt: Date(timeIntervalSince1970: 3_000_000)),
-        weekly: .init(percentUsed: 20, isLimited: false, resetsAt: Date(timeIntervalSince1970: 3_000_000)),
-        monthly: .init(percentUsed: 30, isLimited: false, resetsAt: Date(timeIntervalSince1970: 3_000_000))
+        rolling: .init(percentUsed: 10, isLimited: false, resetsAt: fixtureDate.addingTimeInterval(18_000)),
+        weekly: .init(percentUsed: 20, isLimited: false, resetsAt: fixtureDate.addingTimeInterval(604_800)),
+        monthly: .init(percentUsed: 30, isLimited: false, resetsAt: fixtureDate.addingTimeInterval(2_592_000))
     ))
     private let work = OpenCodeAccountHome.isolated(root: "/tmp/opencode-work")
     private let builtInKey = AccountKey(providerID: .opencode, accountID: .primary)
@@ -69,7 +70,7 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
         let registry = AccountRegistry(defaults: defaults)
         let extra = registry.addAccount(for: .opencode)!
         let work = work
-        let now: @Sendable () -> Date = { clock?.now() ?? Date() }
+        let now: @Sendable () -> Date = { clock?.now() ?? Self.fixtureDate }
         let store = UsageStore(
             providers: [
                 OpenCodeProvider(source: source, accountID: .primary, home: .builtIn, now: now),
@@ -84,10 +85,6 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
             now: now
         )
         return (store, extra)
-    }
-
-    private func yieldALot() async {
-        for _ in 0..<100 { await Task.yield() }
     }
 
     @Test func theSurfaceIsOffByDefaultAndPollsOnceTurnedOn() async {
@@ -148,7 +145,7 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
 
         // An unarmed open with fresh captures probes nothing.
         store.refreshOnPopoverOpen()
-        await yieldALot()
+        await store.scheduler.waitUntilLanesIdle()
         #expect(await source.count(.builtIn) == 1)
 
         store.armRecheckOnNextPopoverOpen(builtInKey)
@@ -157,14 +154,14 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
         store.armRecheckOnNextPopoverOpen(extra.key)
         store.refreshOnPopoverOpen()
         #expect(store.popoverOpenRechecks.isEmpty)
-        for _ in 0..<500 where store.snapshot(for: builtInKey).planStatus != nil { await Task.yield() }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(store.snapshot(for: builtInKey).planStatus == nil)
         #expect(await source.count(.builtIn) == 2)
         #expect(await source.count(work) == 1)
 
         // Spent: the next open probes nothing more.
         store.refreshOnPopoverOpen()
-        await yieldALot()
+        await store.scheduler.waitUntilLanesIdle()
         #expect(await source.count(.builtIn) == 2)
     }
 
@@ -173,7 +170,7 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
     /// OpenCode's own lane wait for the lane's next pass either way: a draining lane is left
     /// alone by `dispatchDue`.)
     @Test func anArmedRecheckNeverSuppressesThePopoverOpenWakeForOtherProviders() async {
-        let clock = MutableDateSource(Date(timeIntervalSince1970: 2_000_000_000))
+        let clock = MutableDateSource(Self.fixtureDate)
         let claude = ClockedClaudeProvider(clock: clock)
         let source = ScriptedOpenCodeSource([.builtIn: [.noGoPlan, go], work: [go]])
         let (store, extra) = makeStore(source: source, clock: clock, otherProviders: [claude])
@@ -188,10 +185,7 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
         clock.set(clock.now().addingTimeInterval(Double(Preferences.defaultIntervalMinutes) * 60 + 1))
         store.armRecheckOnNextPopoverOpen(builtInKey)
         store.refreshOnPopoverOpen()
-        for _ in 0..<2_000 {
-            if claude.fetchCount >= 2, store.snapshot(for: builtInKey).planStatus == nil { break }
-            await Task.yield()
-        }
+        await store.scheduler.waitUntilLanesIdle()
         #expect(store.snapshot(for: builtInKey).planStatus == nil, "the armed re-check ran")
         #expect(claude.fetchCount == 2, "the other provider's due account was woken too")
     }
@@ -206,7 +200,7 @@ private actor ScriptedOpenCodeSource: OpenCodeUsageSource {
 
         #expect(await store.removeAccount(extra.key) == .removed)
         await source.release()
-        await yieldALot()
+        await store.scheduler.waitUntilLanesIdle()
         #expect(!store.accounts(for: .opencode).contains { $0.key == extra.key })
         #expect(store.snapshots[extra.key] == nil)
     }

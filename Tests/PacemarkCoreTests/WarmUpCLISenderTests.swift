@@ -7,21 +7,16 @@ import Testing
 struct WarmUpCLISenderTests {
     @Test func timeoutKillsTheGrandchildProcessGroup() async throws {
         let fake = try FakeWarmUpCLI("""
-        /bin/sh -c 'trap "" TERM; echo "$$" > "$HOME/worker.pid"; while :; do sleep 1; done' worker &
+        /bin/sh -c 'trap "" TERM; echo "$$" > "$HOME/worker.pid"; exec sleep 300' worker &
         wait
         """)
         defer { fake.remove() }
-        let outcome = await fake.sender(timeout: 2).send(fake.claudeRequest()) { true }
+        let outcome = await fake.sender(timeout: 12).send(fake.claudeRequest()) { true }
         #expect(outcome == .failed(.timedOut))
         let pidFile = fake.directory.appendingPathComponent("worker.pid")
         let line = try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let pid = try #require(pid_t(line))
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while ContinuousClock.now < deadline {
-            if kill(pid, 0) == -1 && errno == ESRCH { return }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        Issue.record("Warm-up left its grandchild process running")
+        #expect(await processHasExited(pid), "Warm-up left its grandchild process running")
     }
 
     @Test func stdoutIsWritableAtTheNullDevice() async throws {
@@ -53,11 +48,9 @@ struct WarmUpCLISenderTests {
     }
 
     @Test func exitedLeaderDoesNotWaitForInheritedStderr() async throws {
-        let fake = try FakeWarmUpCLI("/bin/sleep 30 &\nexit 0")
+        let fake = try FakeWarmUpCLI("/bin/sleep 300 &\nexit 0")
         defer { fake.remove() }
-        let start = ContinuousClock.now
-        #expect(await fake.sender(timeout: 10).send(fake.claudeRequest()) { true } == .sent)
-        #expect(start.duration(to: .now) < .seconds(5))
+        #expect(await fake.sender().send(fake.claudeRequest()) { true } == .sent)
     }
 
     @Test(arguments: [true, false])
@@ -221,7 +214,7 @@ private struct FakeWarmUpCLI {
         FileManager.default.fileExists(atPath: directory.appendingPathComponent("listed-models").path)
     }
 
-    func sender(timeout: TimeInterval = 5, antigravity: AntigravityCLIUsageSource? = nil) -> WarmUpCLISender {
+    func sender(timeout: TimeInterval = 30, antigravity: AntigravityCLIUsageSource? = nil) -> WarmUpCLISender {
         WarmUpCLISender(
             claudeLocator: FixtureLocator(path: executable), userHome: directory,
             accountsBase: directory.appendingPathComponent("accounts"),

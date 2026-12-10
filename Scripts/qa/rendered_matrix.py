@@ -91,7 +91,6 @@ def capture_case(case, look, folder, qa):
         heading = {'id': 'settings.paneTitle', 'title': PANES[pane], 'role': 'AXHeading'}
         for _ in range(2):
             checked(qa('ax', 'select-pane', pane, '--window', 'settings'))
-            time.sleep(0.45)
             ax = read_geometry(qa, 'settings', ready_targets=[heading])
             if any(selected(node, heading) for node in ax['geometry']):
                 break
@@ -105,7 +104,8 @@ def capture_case(case, look, folder, qa):
             primary = 'popover' if window == 'reset-confirmation' else 'settings' if window == 'settings-confirmation' else window
             selected_window = ('--window', primary) if action[0] == 'ax' and '--window' not in action else ()
             checked(qa(*action, *selected_window))
-            time.sleep(0.45)
+            if window != 'settings-confirmation':
+                time.sleep(0.45)
     ax = None
     targets = case.get('targets', {})
     if case['actions'] and window == 'settings-confirmation' and targets:

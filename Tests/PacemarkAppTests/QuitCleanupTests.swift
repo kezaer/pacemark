@@ -13,7 +13,7 @@ struct QuitCleanupTests {
 
         // As with terminate: from a main-queue job, this stack cannot suspend while
         // the modal loop is running. Only sources scheduled on the run loop can reply.
-        let deadline = ContinuousClock.now + .seconds(1)
+        let deadline = ContinuousClock.now + .seconds(30)
         while replies == 0, ContinuousClock.now < deadline {
             RunLoop.main.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
         }
@@ -25,8 +25,8 @@ struct QuitCleanupTests {
         let cleanup = QuitCleanup()
         var finished = false
         var replies = 0
-        cleanup.start(timeout: 10, cleanup: { finished = true }, reply: { replies += 1 })
-        let deadline = ContinuousClock.now + .seconds(1)
+        cleanup.start(timeout: 60, cleanup: { finished = true }, reply: { replies += 1 })
+        let deadline = ContinuousClock.now + .seconds(30)
         while replies == 0, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }

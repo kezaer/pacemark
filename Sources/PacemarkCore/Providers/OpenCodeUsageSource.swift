@@ -611,17 +611,22 @@ public actor OpenCodeUsageCaptureCache: OpenCodeUsageSource {
     }
 
     public func capture(home: OpenCodeAccountHome) async -> OpenCodeCapture {
+        await captureTask(home: home).value
+    }
+
+    func captureTask(home: OpenCodeAccountHome) -> Task<OpenCodeCapture, Never> {
         let generation = generations.current(home)
         // An entry from before an invalidation is never joined; it finishes on its own.
-        if let entry = inFlight[home], entry.generation == generation { return await entry.task.value }
+        if let entry = inFlight[home], entry.generation == generation { return entry.task }
         let id = UUID()
-        let source = source
-        let task = Task { await source.capture(home: home) }
+        let task = Task {
+            let result = await source.capture(home: home)
+            // A removal or reset may have replaced this entry with a newer capture.
+            if inFlight[home]?.id == id { inFlight[home] = nil }
+            return result
+        }
         inFlight[home] = Entry(id: id, generation: generation, task: task)
-        let result = await task.value
-        // A removal or reset may have dropped this entry and a newer capture taken its place.
-        if inFlight[home]?.id == id { inFlight[home] = nil }
-        return result
+        return task
     }
 
     /// Account removal and `invalidateUsageForAccountReset` call this (through

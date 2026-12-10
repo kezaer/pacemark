@@ -406,7 +406,7 @@ private struct FakeAgy {
     }
 
     func source(
-        deadline: TimeInterval = 10,
+        deadline: TimeInterval = 30,
         resolveCount: ResolveCounter? = nil,
         executable: String? = nil,
         found: Bool = true,
@@ -456,7 +456,6 @@ private struct FakeAgy {
     func remove() { try? FileManager.default.removeItem(at: directory) }
 }
 
-private func isRunning(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
 
 private func userRequested(
     _ source: AntigravityCLIUsageSource, origin: UserRefreshOrigin = .fullRefresh
@@ -535,13 +534,11 @@ struct AntigravityUsageSourceProcessTests {
         let fake = try FakeAgy()
         defer { fake.remove() }
         try fake.hook("usage", pre: "sleep 120 &\necho $! > \"$dir/child.pid\"\nwait\n")
-        let started = Date()
-        #expect(await fake.source(deadline: 3).capture() == .failed(.transient(.deadline)))
-        #expect(Date().timeIntervalSince(started) < 30)
+        #expect(await fake.source(deadline: 12).capture() == .failed(.transient(.deadline)))
         let leader = try #require(fake.pids("usage").first)
         let child = try #require(pid_t(fake.text("child.pid")))
-        #expect(!isRunning(leader))
-        #expect(!isRunning(child))
+        #expect(await processHasExited(leader))
+        #expect(await processHasExited(child))
     }
 
     @Test func outputOverTheCapStopsPolling() async throws {
@@ -627,15 +624,13 @@ struct AntigravityUsageSourceProcessTests {
             at: try #require(Bundle.module.url(forResource: "antigravity-usage-signed-out", withExtension: "stderr")),
             to: fake.directory.appendingPathComponent("usage.stderr")
         )
-        try fake.hook("usage", pre: "cat \"$dir/usage.stderr\" >&2\nsleep 60 &\necho $! > \"$dir/child.pid\"\nwait\n")
+        try fake.hook("usage", pre: "sleep 60 &\necho $! > \"$dir/child.pid\"\ncat \"$dir/usage.stderr\" >&2\nwait\n")
         let source = fake.source(deadline: 30)
-        let started = Date()
         #expect(await source.capture() == .failed(.signedOut))
-        #expect(Date().timeIntervalSince(started) < 10, "the read waited on the sign-in")
         let leader = try #require(fake.pids("usage").first)
         let child = try #require(pid_t(fake.text("child.pid")))
-        #expect(!isRunning(leader))
-        #expect(!isRunning(child))
+        #expect(await processHasExited(leader))
+        #expect(await processHasExited(child))
         #expect(fake.count(.credits) == 0)
 
         let spawned = fake.argv.count

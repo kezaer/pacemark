@@ -82,7 +82,13 @@ extension UsageStore {
     }
 
     @discardableResult
-    func useManualReset(_ offer: ManualResetOffer, refreshBudget: Duration) async -> Task<Void, Never>? {
+    func useManualReset(
+        _ offer: ManualResetOffer, refreshBudget: Duration,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        sleepUntil: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
+            try await Task.sleep(until: $0, clock: .continuous)
+        }
+    ) async -> Task<Void, Never>? {
         let key = offer.account
         guard manualResetStatus(for: key) == .available(offer), let consumeManualReset,
               let account = manualResetAccount(for: key), let count = snapshot(for: key).bankedResets else { return nil }
@@ -113,14 +119,14 @@ extension UsageStore {
         }
         guard case .success(let outcome) = result, manualResetAccount(for: key) != nil else { return nil }
         let usedReset = outcome == .reset || outcome == .alreadyRedeemed
-        let deadline = ContinuousClock.now.advanced(by: refreshBudget)
+        let deadline = now().advanced(by: refreshBudget)
         let timeout: Task<Void, Never>?
         if usedReset {
             manualResetAttempts[key]?.phase = .updating(idempotencyKey)
             postManualResetCallout(offer, idempotencyKey: idempotencyKey)
             // The chip's deadline also covers a stalled cache invalidation before the probe is queued.
             timeout = Task { @MainActor [weak self] in
-                do { try await Task.sleep(until: deadline, clock: .continuous) }
+                do { try await sleepUntil(deadline) }
                 catch { return }
                 self?.finishManualResetRefresh(offer, id: idempotencyKey)
             }
@@ -132,7 +138,7 @@ extension UsageStore {
                 timeout?.cancel()
                 self?.finishManualResetRefresh(offer, id: idempotencyKey)
             }
-            await self?.refreshAfterManualReset(offer, retryStale: usedReset, until: deadline)
+            await self?.refreshAfterManualReset(offer, retryStale: usedReset, until: deadline, now: now, sleepUntil: sleepUntil)
         }
     }
 
@@ -170,21 +176,22 @@ extension UsageStore {
     }
 
     private func refreshAfterManualReset(
-        _ offer: ManualResetOffer, retryStale: Bool, until deadline: ContinuousClock.Instant
+        _ offer: ManualResetOffer, retryStale: Bool, until deadline: ContinuousClock.Instant,
+        now: @Sendable () -> ContinuousClock.Instant,
+        sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
     ) async {
         let key = offer.account
         guard isCurrentManualReset(offer), manualResetAccount(for: key) != nil else { return }
         let log = CodexResetLog.manual
         let started = log.refreshStarted()
         defer { log.refreshEnded(since: started) }
-        let clock = ContinuousClock()
         let merged = mergedBuiltIn(shownBy: key)
         await (schedulerProvider(for: key) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
         if let merged, merged == mergedBuiltIn(shownBy: key),
            isCurrentManualReset(offer), manualResetAccount(for: key) != nil {
             let generation = schedulerAttachmentGeneration(for: merged)
             await (schedulerProvider(for: merged) as? any CodexResetDetailsRefreshing)?.invalidateResetCreditDetails()
-            if clock.now < deadline, merged == mergedBuiltIn(shownBy: key),
+            if now() < deadline, merged == mergedBuiltIn(shownBy: key),
                generation == schedulerAttachmentGeneration(for: merged),
                isCurrentManualReset(offer), manualResetAccount(for: key) != nil, !Task.isCancelled {
                 scheduler.requestPostAccountAction(merged)
@@ -193,8 +200,9 @@ extension UsageStore {
         let before = snapshot(for: key).capturedAt
         // A completed reset can retry a stale reading at 1, 2, and 4 seconds within one budget.
         for delay in retryStale ? [0, 1, 2, 4] : [0] {
-            if delay > 0 { try? await clock.sleep(until: min(deadline, clock.now.advanced(by: .seconds(delay)))) }
-            guard isCurrentManualReset(offer), manualResetAccount(for: key) != nil, !Task.isCancelled else { return }
+            if delay > 0 { try? await sleepUntil(min(deadline, now().advanced(by: .seconds(delay)))) }
+            guard now() < deadline, isCurrentManualReset(offer), manualResetAccount(for: key) != nil,
+                  !Task.isCancelled else { return }
             guard await scheduler.refreshAfterAccountAction(key, until: deadline) else { break }
             let reading = snapshot(for: key)
             if reading.freshness == .live && reading.capturedAt != before { break }

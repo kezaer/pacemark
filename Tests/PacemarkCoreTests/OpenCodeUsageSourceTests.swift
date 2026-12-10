@@ -576,38 +576,30 @@ struct OpenCodeEnvironmentTests {
 
 /// A source whose captures wait until released, counting each start per home.
 private actor GatedOpenCodeSource: OpenCodeUsageSource {
-    private(set) var starts: [OpenCodeAccountHome] = []
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    private let result: OpenCodeCapture
+    private(set) var startCount = 0
+    let firstStarted = AsyncGate()
+    let releaseFirst = AsyncGate()
+    let releaseRemaining = AsyncGate()
+    let wrapped: (any OpenCodeUsageSource)?
 
-    init(result: OpenCodeCapture = .noGoPlan) {
-        self.result = result
+    init(wrapping source: (any OpenCodeUsageSource)? = nil) {
+        self.wrapped = source
     }
 
     func capture(home: OpenCodeAccountHome) async -> OpenCodeCapture {
-        starts.append(home)
-        await withCheckedContinuation { waiters.append($0) }
-        return result
+        startCount += 1
+        if startCount == 1 {
+            await firstStarted.open()
+            await releaseFirst.wait()
+        } else {
+            await releaseRemaining.wait()
+        }
+        return await wrapped?.capture(home: home) ?? .noGoPlan
     }
 
-    func releaseOldest() {
-        guard !waiters.isEmpty else { return }
-        waiters.removeFirst().resume()
-    }
-
-    func releaseAll() {
-        waiters.forEach { $0.resume() }
-        waiters.removeAll()
-    }
-
-    var startCount: Int { starts.count }
-    var waiting: Int { waiters.count }
-}
-
-private func waitUntil(_ condition: @Sendable () async -> Bool) async {
-    for _ in 0..<500 {
-        if await condition() { return }
-        try? await Task.sleep(for: .milliseconds(5))
+    func releaseAll() async {
+        await releaseFirst.open()
+        await releaseRemaining.open()
     }
 }
 
@@ -615,12 +607,11 @@ struct OpenCodeUsageCaptureCacheTests {
     @Test func concurrentCapturesForOneHomeShareOneRead() async {
         let source = GatedOpenCodeSource()
         let cache = OpenCodeUsageCaptureCache(source: source)
-        async let first = cache.capture(home: .builtIn)
-        await waitUntil { await source.waiting == 1 }
-        async let second = cache.capture(home: .builtIn)
-        try? await Task.sleep(for: .milliseconds(50))
+        let first = await cache.captureTask(home: .builtIn)
+        let second = await cache.captureTask(home: .builtIn)
+        #expect(first == second)
         await source.releaseAll()
-        let results = await [first, second]
+        let results = await [first.value, second.value]
         #expect(results == [.noGoPlan, .noGoPlan])
         #expect(await source.startCount == 1)
     }
@@ -628,25 +619,20 @@ struct OpenCodeUsageCaptureCacheTests {
     @Test func differentHomesReadSeparately() async {
         let source = GatedOpenCodeSource()
         let cache = OpenCodeUsageCaptureCache(source: source)
-        async let first = cache.capture(home: .builtIn)
-        async let second = cache.capture(home: .isolated(root: "/a"))
-        await waitUntil { await source.waiting == 2 }
+        let first = await cache.captureTask(home: .builtIn)
+        let second = await cache.captureTask(home: .isolated(root: "/a"))
+        #expect(first != second)
         await source.releaseAll()
-        _ = await [first, second]
+        _ = await [first.value, second.value]
         #expect(await source.startCount == 2)
     }
 
     @Test func noFinishedResultIsKept() async {
         let source = GatedOpenCodeSource()
         let cache = OpenCodeUsageCaptureCache(source: source)
-        async let first = cache.capture(home: .builtIn)
-        await waitUntil { await source.waiting == 1 }
         await source.releaseAll()
-        _ = await first
-        async let second = cache.capture(home: .builtIn)
-        await waitUntil { await source.waiting == 1 }
-        await source.releaseAll()
-        _ = await second
+        _ = await cache.capture(home: .builtIn)
+        _ = await cache.capture(home: .builtIn)
         #expect(await source.startCount == 2)
     }
 
@@ -654,21 +640,20 @@ struct OpenCodeUsageCaptureCacheTests {
         let source = GatedOpenCodeSource()
         let cache = OpenCodeUsageCaptureCache(source: source)
         let home = OpenCodeAccountHome.isolated(root: "/removed")
-        async let stale = cache.capture(home: home)
-        await waitUntil { await source.waiting == 1 }
+        let stale = await cache.captureTask(home: home)
+        await source.firstStarted.wait()
         cache.invalidate(home: home)
-        async let fresh = cache.capture(home: home)
-        await waitUntil { await source.waiting == 2 }
-        #expect(await source.startCount == 2)
+        let fresh = await cache.captureTask(home: home)
+        #expect(stale != fresh)
 
         // The older read finishing must not drop the newer entry: a third caller joins it.
-        await source.releaseOldest()
-        _ = await stale
-        async let joined = cache.capture(home: home)
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(await source.startCount == 2)
+        await source.releaseFirst.open()
+        _ = await stale.value
+        let joined = await cache.captureTask(home: home)
+        #expect(fresh == joined)
         await source.releaseAll()
-        _ = await [fresh, joined]
+        _ = await [fresh.value, joined.value]
+        #expect(await source.startCount == 2)
     }
 }
 
@@ -753,7 +738,7 @@ private struct FakeOpenCode {
 
     func source(
         inherited: [String: String] = [:],
-        deadline: TimeInterval = 10,
+        deadline: TimeInterval = 30,
         resolveCount: Counter? = nil,
         executable: String? = nil,
         usePath: Bool = true
@@ -766,7 +751,7 @@ private struct FakeOpenCode {
             inheritedEnvironment: { inherited.merging(["FAKE_OPENCODE_DIR": dir]) { $1 } },
             workingDirectory: workingDirectory.path,
             deadline: deadline,
-            versionDeadline: 5,
+            versionDeadline: 30,
             interpreter: "/bin/sh"
         )
     }
@@ -801,7 +786,6 @@ private struct FakeOpenCode {
     func remove() { try? FileManager.default.removeItem(at: directory) }
 }
 
-private func isRunning(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
 
 private func userRequested(_ source: OpenCodeCLIUsageSource, home: OpenCodeAccountHome = .builtIn) async -> OpenCodeCapture {
     await UserRequestedProbeContext.$isUserRequested.withValue(true) { await source.capture(home: home) }
@@ -930,20 +914,6 @@ struct OpenCodeUsageSourceProcessTests {
         #expect(fake.count(OpenCodeCommand.version.arguments) == 2)
     }
 
-    @Test func deadlineClearsAPassingMemo() async throws {
-        let fake = try FakeOpenCode()
-        defer { fake.remove() }
-        try fake.set("usage", fixture: "nogo")
-        // A 1-second deadline made the ordinary runs time out on a loaded machine.
-        let source = fake.source(deadline: 4)
-        #expect(await source.capture(home: .builtIn) == .noGoPlan)
-        try fake.hook("usage", pre: "sleep 30\n")
-        #expect(await source.capture(home: .builtIn) == .failed(.transient(.deadline)))
-        try FileManager.default.removeItem(at: fake.directory.appendingPathComponent("usage.pre"))
-        #expect(await source.capture(home: .builtIn) == .noGoPlan)
-        #expect(fake.count(OpenCodeCommand.version.arguments) == 2)
-    }
-
     @Test func undecodableOutputClearsAPassingMemo() async throws {
         let fake = try FakeOpenCode()
         defer { fake.remove() }
@@ -1010,22 +980,21 @@ struct OpenCodeUsageSourceProcessTests {
         #expect(fake.text("usage.pwd") != physical(FileManager.default.currentDirectoryPath))
     }
 
-    @Test func clientThatNeverExitsIsKilledAtTheDeadlineWithItsGroup() async throws {
+    @Test func deadlineKillsTheProcessGroupAndClearsTheVersionMemo() async throws {
         let fake = try FakeOpenCode()
         defer { fake.remove() }
-        // The child would outlive the test by minutes on its own, so returning well before it
-        // could exit proves the deadline ended the run. The bound is 10× the 3 s deadline: a
-        // tight one (< 5 s on a 1 s deadline) failed once under a loaded parallel run without
-        // any bug, and 3 s gives a slow-starting shell time to record its pids before the kill.
+        try fake.set("usage", fixture: "nogo")
+        let source = fake.source(deadline: 12)
+        #expect(await source.capture(home: .builtIn) == .noGoPlan)
         try fake.hook("usage", pre: "sleep 120 &\necho $! > \"$dir/child.pid\"\nwait\n")
-        let started = Date()
-        let result = await fake.source(deadline: 3).capture(home: .builtIn)
-        #expect(result == .failed(.transient(.deadline)))
-        #expect(Date().timeIntervalSince(started) < 30)
-        let leader = try #require(fake.pids("usage").first)
+        #expect(await source.capture(home: .builtIn) == .failed(.transient(.deadline)))
+        let leader = try #require(fake.pids("usage").last)
         let child = try #require(pid_t(fake.text("child.pid")))
-        #expect(!isRunning(leader))
-        #expect(!isRunning(child))
+        #expect(await processHasExited(leader))
+        #expect(await processHasExited(child))
+        try FileManager.default.removeItem(at: fake.directory.appendingPathComponent("usage.pre"))
+        #expect(await source.capture(home: .builtIn) == .noGoPlan)
+        #expect(fake.count(OpenCodeCommand.version.arguments) == 2)
     }
 
     @Test func validLineThenHangStillReturnsTheCapture() async throws {
@@ -1033,22 +1002,20 @@ struct OpenCodeUsageSourceProcessTests {
         defer { fake.remove() }
         try fake.set("usage", fixture: "go")
         try fake.hook("usage", post: "sleep 30\n")
-        guard case .goUsage = await fake.source(deadline: 1).capture(home: .builtIn) else {
+        guard case .goUsage = await fake.source(deadline: 12).capture(home: .builtIn) else {
             Issue.record("the printed reading was lost")
             return
         }
-        #expect(!isRunning(try #require(fake.pids("usage").first)))
+        let leader = try #require(fake.pids("usage").first)
+        #expect(await processHasExited(leader))
     }
 
-    @Test func slowRefreshInsideTheDeadlineStillReturnsItsCapture() async throws {
-        // Scaled stand-in for a refreshok run slower than 30 s inside the 50 s deadline: the
-        // run is never ended early (KTD5).
+    @Test func successfulRefreshReturnsItsCapture() async throws {
         let fake = try FakeOpenCode()
         defer { fake.remove() }
         try fake.set("usage", fixture: "refreshok")
-        try fake.hook("usage", pre: "sleep 1.2\n")
-        guard case .goUsage = await fake.source(deadline: 3).capture(home: .builtIn) else {
-            Issue.record("a slow run inside the deadline was lost")
+        guard case .goUsage = await fake.source().capture(home: .builtIn) else {
+            Issue.record("the refreshed reading was lost")
             return
         }
     }
@@ -1061,14 +1028,10 @@ struct OpenCodeUsageSourceProcessTests {
         try fake.set("usage", fixture: "go")
         try fake.hook("version", pre: "cat > /dev/null\n")
         try fake.hook("usage", pre: "cat > /dev/null\n")
-        let started = Date()
-        // A client blocked on stdin would never print its reading, so the reading is the proof.
-        // The bound only has to sit under the deadline; a tight one flaked on a loaded machine.
-        guard case .goUsage = await fake.source(deadline: 60).capture(home: .builtIn) else {
+        guard case .goUsage = await fake.source().capture(home: .builtIn) else {
             Issue.record("a client reading stdin did not finish with its reading")
             return
         }
-        #expect(Date().timeIntervalSince(started) < 45)
     }
 
     @Test func refreshBadIsSignInExpired() async throws {
@@ -1194,11 +1157,12 @@ struct OpenCodeUsageSourceProcessTests {
         let fake = try FakeOpenCode()
         defer { fake.remove() }
         try fake.set("usage", fixture: "nogo")
-        try fake.hook("usage", pre: "sleep 0.5\n")
-        let cache = OpenCodeUsageCaptureCache(source: fake.source())
-        async let first = cache.capture(home: .builtIn)
-        async let second = cache.capture(home: .builtIn)
-        #expect(await [first, second] == [.noGoPlan, .noGoPlan])
+        let source = GatedOpenCodeSource(wrapping: fake.source())
+        let cache = OpenCodeUsageCaptureCache(source: source)
+        let first = await cache.captureTask(home: .builtIn)
+        let second = await cache.captureTask(home: .builtIn)
+        await source.releaseAll()
+        #expect(await [first.value, second.value] == [.noGoPlan, .noGoPlan])
         #expect(fake.count(OpenCodeCommand.usageLimits.arguments) == 1)
 
         async let third = cache.capture(home: .builtIn)

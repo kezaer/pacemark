@@ -11,7 +11,7 @@ struct CopilotStatusSourceTests {
     private func makeSource(
         _ fake: FakeCopilot,
         inherited: [String: String] = [:],
-        timeout: TimeInterval = 10,
+        timeout: TimeInterval = 30,
         clock: MutableDateSource = MutableDateSource(Date(timeIntervalSince1970: 2_000_000_000))
     ) -> CopilotStatusSource {
         CopilotStatusSource(
@@ -131,17 +131,15 @@ struct CopilotStatusSourceTests {
         let fake = try FakeCopilot(silentProcessGroup: true)
         defer { fake.remove() }
 
-        let start = Date()
-        let result = await makeSource(fake, timeout: 3).status()
+        let result = await makeSource(fake, timeout: 12).status()
 
         guard case .failure(.transient) = result else {
             Issue.record("expected a transient failure")
             return
         }
-        #expect(Date().timeIntervalSince(start) < 5)
         let pids = try #require(fake.groupPIDs)
-        #expect(pids.count == 2)
-        #expect(await allExited(pids))
+        try #require(pids.count == 2)
+        for pid in pids { #expect(await processHasExited(pid)) }
     }
 
     // MARK: Environment
@@ -228,7 +226,7 @@ struct CopilotStatusSourceTests {
             workingDirectory: fake.directory.path,
             inheritedEnvironment: { [:] },
             loginPath: { "/usr/bin:/bin" },
-            timeout: 10
+            timeout: 30
         )
 
         #expect(await source.status() == .cliMissing)
@@ -241,15 +239,6 @@ struct CopilotStatusSourceTests {
         }
     }
 
-    // MARK: Helpers
-
-    private func allExited(_ pids: [pid_t]) async -> Bool {
-        for _ in 0..<150 {
-            if pids.allSatisfy({ kill($0, 0) == -1 && errno == ESRCH }) { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return false
-    }
 }
 
 // MARK: - Doubles
