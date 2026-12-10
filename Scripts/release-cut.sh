@@ -269,7 +269,7 @@ preflight() {
     jq -e 'any(.commands[]; .name == "end_test_session" and .inputSchema.properties.session_id != null)' <<<"$response" >/dev/null \
       || die "Enclosure Bar is missing session-ID cleanup"
     jq -e 'any(.commands[]; .name == "click_item" and .inputSchema.properties.bundle_id != null)' <<<"$response" >/dev/null \
-      || die "Live smoke needs Enclosure Bar 1.3.7 or later (click_item by bundle ID); update it with brew upgrade --cask enclosure-bar"
+      || die "Live smoke needs Enclosure Bar 1.3.7 or later (click_item by bundle ID); update Enclosure Bar"
   fi
   echo "Pacemark $version ($(cat "$work/plan/build")) at $sha"
   if ! $published; then in_checkout Scripts/release.sh preflight "$tag"; fi
