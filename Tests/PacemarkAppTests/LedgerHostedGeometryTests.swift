@@ -598,9 +598,9 @@ struct LedgerHostedGeometryTests {
                 "Spend Stale chips start \(badges[1].minX - badges[0].minX) pt apart at \(scale)x")
     }
 
-    private static let cardWidths = [LedgerMetrics.columnWidth(for: 2),
-                                     LedgerMetrics.columnWidth(for: 1),
-                                     LedgerMetrics.columnWidth(for: 1) + 1]
+    private nonisolated static let cardWidths = [LedgerMetrics.columnWidth(for: 2),
+                                                 LedgerMetrics.columnWidth(for: 1),
+                                                 LedgerMetrics.columnWidth(for: 1) + 1]
 
     @Test(arguments: cardWidths, [ColorScheme.light, .dark])
     func spendFallbackSharesTheBadgeColumn(width: CGFloat, scheme: ColorScheme) throws {
