@@ -11,7 +11,7 @@ struct StdioChildProcessTests {
         try #require(status.si_pid == 0, "The child must still be running at handoff")
 
         ChildProcessReaper.reapWhenExited(pid)
-        try #require(kill(pid, SIGTERM) == 0)
+        try #require(kill(pid, SIGKILL) == 0)
 
         let deadline = ContinuousClock.now + .seconds(30)
         while !isReaped(pid), ContinuousClock.now < deadline {
