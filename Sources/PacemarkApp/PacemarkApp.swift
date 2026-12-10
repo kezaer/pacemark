@@ -693,18 +693,7 @@ struct PacemarkApp: App {
         // would install inert cleanup over tests that stage real handoff fixture scripts.
         let demoController = DemoFixture.isEnabled && !AppComposition.isTestHost()
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
-        let store: UsageStore
-        if let directory = LiveSmoke.directory {
-            do {
-                store = try RealShapeFixture(home: directory.appendingPathComponent("fixture-home"))
-                    .store(preferences: preferences)
-            } catch {
-                FileHandle.standardError.write(Data("Live smoke could not set up synthetic accounts.\n".utf8))
-                exit(EX_IOERR)
-            }
-        } else {
-            store = AppComposition.store(preferences: preferences, demoController: demoController)
-        }
+        let store = AppComposition.store(preferences: preferences, demoController: demoController)
         let agentAccess = AppComposition.makeAgentAccess {
             AgentAccessController(
                 preferences: preferences, source: store,
@@ -867,19 +856,11 @@ struct PacemarkApp: App {
                         }
                     }
                     if let directory = LiveSmoke.directory {
-                        let callouts = AppComposition.menuBarCallouts
                         do {
                             try await LiveSmoke.run(
-                                in: directory, store: store, callouts: callouts,
-                                openSettings: { openSettings(pane: .expiringResets) },
-                                settingsReady: {
-                                    NSApp.isActive && Self.settingsWindow?.isKeyWindow == true
-                                        && Self.settingsWindow?.alphaValue == 1
-                                },
-                                nativeItems: {
-                                    guard let width = callouts.artwork?.width else { return [] }
-                                    return await menuBarOverflow.calloutItems(width: width)
-                                }
+                                in: directory,
+                                launched: { appDelegate.finishedLaunching },
+                                popoverWindow: { appDelegate.statusItemMenu.popoverWindow }
                             )
                         } catch {
                             FileHandle.standardError.write(Data("Live smoke could not write its report.\n".utf8))

@@ -3,11 +3,19 @@ set -euo pipefail
 
 plist=$1
 version=$(plutil -extract CFBundleShortVersionString raw "$plist")
+placeholder=$version
+if [[ $placeholder == 0.0.0 ]]; then
+  tag=$(git describe --tags --first-parent --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' 2>/dev/null || true)
+  if [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    version=${tag#v}
+    plutil -replace CFBundleShortVersionString -string "$version" "$plist"
+  fi
+fi
 if revision=$(git rev-parse --short=7 HEAD 2>/dev/null); then
   changes=$(git status --porcelain --untracked-files=normal)
   if [[ -n "$changes" ]]; then
     revision+="-dirty"
-  elif [[ -n $(git tag --points-at HEAD --list "v$version") ]]; then
+  elif [[ $placeholder != 0.0.0 && -n $(git tag --points-at HEAD --list "v$version") ]]; then
     exit 0
   fi
 else
