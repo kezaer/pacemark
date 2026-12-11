@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import PacemarkCore
 
@@ -257,6 +258,111 @@ struct GrokProviderTests {
         #expect(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path))
     }
 
+    // P15: The scoped billing read follows the two structured reads and the panel,
+    // and neither a successful official read nor an unrelated CLI error opens it.
+    @Test(arguments: [true, false])
+    func stableRefusalTriesThePanelBeforeLegacyBilling(panelSucceeds: Bool) async throws {
+        let fixture = try ScriptedGrok(usageRefusal: true)
+        defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
+        let trace = GrokReadTrace()
+        let body = try self.fixture()
+        let reading = GrokUsagePanelReading(window: UsageWindow(
+            kind: .weekly, utilization: 18, resetSchedule: .unresolved(.absent)
+        ), plan: "SuperGrok", observedAt: now)
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { true }, capturePanel: { _ in
+            let cliRan = FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path)
+            #expect(cliRan)
+            await trace.record("panel")
+            return panelSucceeds ? .panel(reading) : .failure(.providerSetup(.grokUsageFormatChanged))
+        }, readBilling: { home in
+            #expect(home.path == fixture.root.resolvingSymlinksInPath().path)
+            await trace.record("billing")
+            return .payload(body, transport: .http)
+        })
+        let provider = GrokProvider(cli: fixture.status.configuration, legacyUsage: fallback)
+        let result = await provider.fetchSnapshot()
+        #expect(result.freshness == .live)
+        #expect(result.windows.first?.utilization == (panelSucceeds ? 18 : 0))
+        #expect(await trace.calls == (panelSucceeds ? ["panel"] : ["panel", "billing"]))
+        if panelSucceeds {
+            let agent = GrokBuildAgentProvider(resolveAgent: { fixture.status }, legacy: CursorProvider(source: MissingLegacyAgent()),
+                                               legacyUsage: fallback)
+            let aliasReading = await agent.fetchSnapshot()
+            #expect(aliasReading.providerID == .cursor)
+            #expect(aliasReading.windows.first?.utilization == 18)
+            #expect(aliasReading.capturedAt == now)
+            #expect(await trace.calls == ["panel"])
+        }
+    }
+
+    @Test func aHandoffInvalidatesTheCachedPanelWithoutLiftingTheHomeCooldown() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        let trace = GrokReadTrace()
+        let clock = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+        let reading = GrokUsagePanelReading(window: UsageWindow(
+            kind: .weekly, utilization: 18, resetSchedule: .unresolved(.absent)
+        ), plan: "SuperGrok", observedAt: now)
+        let fallback = GrokLegacyUsageFallback(
+            allowsPanel: { true }, uptime: { clock.withLock { $0 } },
+            capturePanel: { _ in
+                await trace.record("panel")
+                return .panel(reading)
+            },
+            readBilling: { _ in
+                await trace.record("billing")
+                return .failure(.providerSetup(.grokCredentialIO))
+            }
+        )
+        let cli = fixture.status
+        let accountStatus = GrokAccountStatus.unavailable
+        #expect(await fallback.fetch(using: cli, status: accountStatus) == .panel(reading))
+        fallback.invalidatePanel(for: cli.configuration.environmentOverrides)
+        clock.withLock { $0 += .seconds(1799) }
+        #expect(await fallback.fetch(using: cli, status: accountStatus) == .failure(.providerSetup(.grokCredentialIO)))
+        clock.withLock { $0 += .seconds(1) }
+        #expect(await fallback.fetch(using: cli, status: accountStatus) == .panel(reading))
+        #expect(await trace.calls == ["panel", "billing", "panel"])
+    }
+
+    @Test func otherUsageFailuresAndSuccessesDoNotAttemptEitherFallback() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        let trace = GrokReadTrace()
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { true }, capturePanel: { _ in
+            await trace.record("panel")
+            return .methodUnavailable
+        }, readBilling: { _ in
+            await trace.record("billing")
+            return .methodUnavailable
+        })
+        let provider = GrokProvider(cli: fixture.status.configuration, legacyUsage: fallback)
+        try fixture.setUsage(to: nil)
+        #expect(await provider.fetchSnapshot().freshness == .stale(.providerSetup(.grokTransientCapture)))
+        try fixture.setUsage(to: 34)
+        #expect(await provider.fetchSnapshot().windows.first?.utilization == 34)
+        #expect(await trace.calls.isEmpty)
+    }
+
+    @Test func switchingOffThePanelStillAllowsLegacyBilling() async throws {
+        let fixture = try ScriptedGrok(usageRefusal: true)
+        defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
+        let trace = GrokReadTrace()
+        let body = try self.fixture()
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { false }, capturePanel: { _ in
+            await trace.record("panel")
+            return .methodUnavailable
+        }, readBilling: { _ in
+            await trace.record("billing")
+            return .payload(body, transport: .http)
+        })
+        let provider = GrokProvider(cli: fixture.status.configuration, legacyUsage: fallback)
+        #expect(await provider.fetchSnapshot().freshness == .live)
+        #expect(await trace.calls == ["billing"])
+    }
+
     // P15
     @Test func legacyCLIShowsAnUpdateWithoutStartingUsageOrSignIn() async throws {
         let fixture = try ScriptedGrok(supportsUsage: false)
@@ -463,7 +569,8 @@ private struct ScriptedGrok {
     let source: GrokFallbackUsageSource
     let status: GrokCLIUsageSource
 
-    init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 30,
+    init(supportsUsage: Bool = true, usageRefusal: Bool = false, usageDelay: TimeInterval? = nil,
+         timeout: TimeInterval = 30,
          usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -484,6 +591,10 @@ private struct ScriptedGrok {
             ;;
           "usage --json")
             touch usage-called
+            if [ "${USAGE_REFUSAL:-}" = yes ]; then
+                printf '%s\n' "Error: grok usage can't show your plan's usage here yet. Run /usage inside grok instead." >&2
+                exit 1
+            fi
             [ -r usage.json ] || exit 1
             if [ -f switch-login ]; then rm signed-in; fi
             [ -z "${USAGE_DELAY:-}" ] || sleep "$USAGE_DELAY"
@@ -504,6 +615,7 @@ private struct ScriptedGrok {
         """#.write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
         var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
+        environment["USAGE_REFUSAL"] = usageRefusal ? "yes" : nil
         environment["USAGE_DELAY"] = usageDelay.map { String($0) }
         let configuration = GrokACPUsageSource(
             grokPath: cli.path, workingDirectory: root.path,
@@ -534,4 +646,10 @@ private struct ScriptedGrok {
     }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+
+private actor GrokReadTrace {
+    private(set) var calls: [String] = []
+    func record(_ call: String) { calls.append(call) }
 }

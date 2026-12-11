@@ -457,7 +457,7 @@ public struct CursorOnDemandSpendProvider: APISpendProvider {
 }
 
 /// Keep the old source key as `agent` replaces `cursor-agent`. The modern
-/// executable is probed with help-gated structured commands only.
+/// executable shares Grok's fallbacks after a confirmed Grok usage refusal.
 public struct GrokBuildAgentProvider: UsageProvider {
     public let id = ProviderID.cursor
     public var displayName: String { id.displayName }
@@ -465,6 +465,7 @@ public struct GrokBuildAgentProvider: UsageProvider {
     public let accountCapacity = 1
 
     private let resolveAgent: @Sendable () -> GrokCLIUsageSource?
+    private let legacyUsage: GrokLegacyUsageFallback?
     private let legacy: CursorProvider
 
     public init(
@@ -473,10 +474,16 @@ public struct GrokBuildAgentProvider: UsageProvider {
                 GrokCLIUsageSource(configuration: GrokACPUsageSource(grokPath: $0))
             }
         },
-        legacy: CursorProvider
+        legacy: CursorProvider,
+        legacyUsage: GrokLegacyUsageFallback? = nil
     ) {
         self.resolveAgent = resolveAgent
+        self.legacyUsage = legacyUsage
         self.legacy = legacy
+    }
+
+    public func invalidateInFlightUsage() {
+        legacyUsage?.invalidatePanel(for: [:])
     }
 
     public func fetchSnapshot() async -> UsageSnapshot {
@@ -485,7 +492,7 @@ public struct GrokBuildAgentProvider: UsageProvider {
 
     public func fetchResult() async -> UsageProviderFetchResult {
         guard let source = await CLIProcessThread.run(resolveAgent) else { return await legacy.fetchResult() }
-        let result = await GrokProvider(source: source, id: id, accountStatus: source).fetchResult()
+        let result = await GrokProvider(agent: source, legacyUsage: legacyUsage).fetchResult()
         switch result.snapshot.freshness {
         case .stale(.providerSetup(.grokCLIMissing)), .stale(.providerSetup(.grokUpdateRequired)),
              .stale(.providerSetup(.grokAuthAbsent)):

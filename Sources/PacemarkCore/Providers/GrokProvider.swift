@@ -11,6 +11,8 @@ public struct GrokProvider: UsageProvider {
     private let accountStatus: (any GrokAccountStatusReading)?
     private let now: @Sendable () -> Date
     private var resolveOfficialCLI: (@Sendable () -> GrokACPUsageSource)?
+    private var structuredCLI: GrokCLIUsageSource?
+    private var legacyUsage: GrokLegacyUsageFallback?
 
     public init(
         source: any GrokUsageSource,
@@ -28,15 +30,33 @@ public struct GrokProvider: UsageProvider {
 
     /// Resolve on each official read so an install or removal can take effect
     /// without restarting the app.
-    public init(accountID: AccountID, environmentOverrides: [String: String]) {
-        self.init(cli: GrokACPUsageSource(grokPath: nil), accountID: accountID)
+    public init(
+        accountID: AccountID, environmentOverrides: [String: String], legacyUsage: GrokLegacyUsageFallback? = nil
+    ) {
+        self.init(cli: GrokACPUsageSource(grokPath: nil, environmentOverrides: environmentOverrides),
+                  accountID: accountID, legacyUsage: legacyUsage)
         resolveOfficialCLI = { GrokACPUsageSource(environmentOverrides: environmentOverrides) }
     }
 
-    public init(cli: GrokACPUsageSource, accountID: AccountID = .primary) {
+    public init(
+        cli: GrokACPUsageSource, accountID: AccountID = .primary, legacyUsage: GrokLegacyUsageFallback? = nil
+    ) {
         let usage = GrokCLIUsageSource(configuration: cli)
         self.init(source: GrokFallbackUsageSource(primary: cli, fallback: usage),
                   accountID: accountID, accountStatus: usage)
+        self.structuredCLI = usage
+        self.legacyUsage = legacyUsage
+    }
+
+    init(agent: GrokCLIUsageSource, legacyUsage: GrokLegacyUsageFallback?) {
+        self.init(source: agent, id: .cursor, accountStatus: agent)
+        self.structuredCLI = agent
+        self.legacyUsage = legacyUsage
+    }
+
+    public func invalidateInFlightUsage() {
+        guard let structuredCLI else { return }
+        legacyUsage?.invalidatePanel(for: structuredCLI.configuration.environmentOverrides)
     }
 
     public func fetchSnapshot() async -> UsageSnapshot {
@@ -48,12 +68,19 @@ public struct GrokProvider: UsageProvider {
     public func fetchResult() async -> UsageProviderFetchResult {
         if let resolveOfficialCLI {
             let cli = await CLIProcessThread.run(resolveOfficialCLI)
-            return await GrokProvider(cli: cli, accountID: accountID).fetchResult()
+            return await GrokProvider(cli: cli, accountID: accountID, legacyUsage: legacyUsage).fetchResult()
         }
         let before = await accountStatus?.readAccountStatus()
-        let capture = await source.fetchUsage()
+        let official = await source.fetchUsage()
+        let capture: GrokUsageSourceResult
+        if let legacyUsage, let structuredCLI,
+           official == .interactiveUsageRequired || (id == .grok && official == .methodUnavailable) {
+            capture = await legacyUsage.fetch(using: structuredCLI, status: before)
+        } else {
+            capture = official
+        }
         let snapshot = usageSnapshot(for: capture)
-        if case .methodUnavailable = capture {
+        if capture == .methodUnavailable || capture == .interactiveUsageRequired {
             return UsageProviderFetchResult(snapshot: snapshot).withFailureStage(.methodUnavailable)
         }
         guard snapshot.freshness == .live, let before, let accountStatus else {
@@ -81,7 +108,10 @@ public struct GrokProvider: UsageProvider {
         switch capture {
         case .payload(let data, .cli): return decodeCLIUsage(data)
         case .payload(let data, _): return decode(data)
-        case .methodUnavailable: return stale(.providerSetup(.grokUpdateRequired))
+        case .panel(let reading):
+            return UsageSnapshot(providerID: id, windows: [reading.window], planLabel: reading.plan,
+                                 capturedAt: reading.observedAt, freshness: .live)
+        case .methodUnavailable, .interactiveUsageRequired: return stale(.providerSetup(.grokUpdateRequired))
         case .cliNotFound: return stale(.providerSetup(.grokCLIMissing))
         case .failure(let reason): return stale(reason)
         }

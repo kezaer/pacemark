@@ -81,6 +81,7 @@ public final class UsageStore {
     }
     /// Antigravity’s Claude and GPT pool visibility across display and reminder surfaces.
     public private(set) var showsAntigravityOtherModels: Bool
+    public private(set) var grokUsagePanelEnabled: Bool
     /// KTD14: notification preferences, mirrored so the Notifications pane edits through
     /// the store the way `meterStyle` does.
     public private(set) var useItUpRemindersEnabled: Bool
@@ -400,6 +401,7 @@ public final class UsageStore {
         self.savedAccountOrder = preferences.subscriptionAccountOrder ?? [:]
         self.grokBuildPrimaryAccount = preferences.grokBuildPrimaryAccount
         self.showsAntigravityOtherModels = preferences.showsAntigravityOtherModels
+        self.grokUsagePanelEnabled = preferences.grokUsagePanelEnabled
         preferences.migrateCalloutPreferences()
         self.useItUpRemindersEnabled = preferences.useItUpRemindersEnabled
         self.notificationsEnabled = preferences.notificationsEnabled
@@ -741,6 +743,11 @@ public final class UsageStore {
         }
         preferences.paceSettings = settings
         paceSettings = settings
+    }
+
+    public func setGrokUsagePanelEnabled(_ enabled: Bool) {
+        preferences.grokUsagePanelEnabled = enabled
+        grokUsagePanelEnabled = enabled
     }
 
     public func setShowsAntigravityOtherModels(_ enabled: Bool) {

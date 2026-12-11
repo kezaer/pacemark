@@ -16,7 +16,7 @@ credential_path = re.compile(
 )
 file_read = re.compile(
     r'\b(?:contentsOf(?:File)?|contents\s*\(\s*atPath|forReading(?:From|AtPath)'
-    r'|contentsAtPath|InputStream\s*\(\s*url|fopen|open|readlink)\s*[:(]'
+    r'|read\s*\(\s*upToCount|contentsAtPath|InputStream\s*\(\s*url|fopen|open|readlink)\s*[:(]'
 )
 banned = {
     "provider backend URL": re.compile(
@@ -27,6 +27,7 @@ banned = {
         r'\b(?:SecItemCopyMatching|SecItemAdd|SecItemUpdate|SecItemDelete|SecKeychainFindGenericPassword'
         r'|find-generic-password|kSecReturnData|kSecReturnAttributes|kSecAttrService|kSecAttrAccount)\b'
     ),
+    "Grok sign-in scope": re.compile(r'https://auth\.x\.ai::'),
     "reporting host": re.compile(r'\b(?:api\.openai\.com|api\.anthropic\.com|management-api\.x\.ai)\b', re.IGNORECASE),
     "authorization header": re.compile(r'\bauthorization\s*:\s*bearer\b|["\']bearer\s|["\']x-api-key["\']', re.IGNORECASE),
 }
@@ -34,6 +35,12 @@ banned = {
 store = "Sources/PacemarkCore/Credentials/CredentialStore.swift"
 spend = "Sources/PacemarkCore/Providers/APISpendProviders.swift"
 claude = "Sources/PacemarkCore/Providers/ClaudeAccountEmailReader.swift"
+grok = "Sources/PacemarkCore/Providers/GrokHTTPUsageSource.swift"
+grok_host = 'private static let endpoint = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!'
+grok_header = r'"Authorization": "Bearer \(credential.bearer)",'
+grok_open = "let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)"
+grok_read = "data = try handle.read(upToCount: maximumBytes + 1)"
+grok_scope = 'scope.hasPrefix("https://auth.x.ai::")'
 
 # Permit exact lines and their current occurrence counts. Every other access in
 # these files is still checked. The app's reporting Keychain selectors are fixed
@@ -66,6 +73,14 @@ allowed = {
             r'let headers = ["Authorization": "Bearer \(key)"]',
         ],
     },
+    # Legacy Grok billing uses exactly one account-local reader, one fixed
+    # endpoint, and one bearer header. No allowance for another credential path.
+    grok: {
+        "provider backend URL": [grok_host],
+        "authorization header": [grok_header],
+        "Grok sign-in scope": [grok_scope + " ? entry as? [String: Any] : nil"],
+        "Grok CLI billing credential reader": [grok_open, grok_read],
+    },
     # The reader projects only oauthAccount's three identity fields. This
     # exception does not apply if the file refers to any other credential path.
     claude: {
@@ -87,7 +102,11 @@ def check(source, path=""):
     rules = dict(banned)
     paths = {match.group().lower() for match in credential_path.finditer(code)}
     if paths:
-        reason = "Claude account metadata reader" if paths == {".claude.json"} else "credential path and file content reader"
+        reason = "credential path and file content reader"
+        if paths == {".claude.json"}:
+            reason = "Claude account metadata reader"
+        elif path == grok and paths == {"auth.json"}:
+            reason = "Grok CLI billing credential reader"
         rules[reason] = file_read
 
     for reason, pattern in rules.items():
@@ -122,6 +141,13 @@ def self_test():
         (spend, 'static let endpoint = URL(string: "https://api.openai.com/v1/other")!', ["reporting host"]),
         (spend, 'let endpoint = "https://chatgpt.com/backend-api/wham/usage"', ["provider backend URL"]),
         (spend, 'let endpoint = "https://cli-chat-proxy.grok.com/v1/billing"', ["provider backend URL"]),
+        (grok, '\n'.join(['let file = home.appendingPathComponent("auth.json")', grok_open, grok_read, grok_host, grok_header]), []),
+        ("", '\n'.join(['let file = home.appendingPathComponent("auth.json")', grok_open]), ["credential path and file content reader"]),
+        (grok, '\n'.join(['let file = home.appendingPathComponent("auth.json")', grok_open, grok_read, grok_read]), ["Grok CLI billing credential reader"]),
+        (grok, '\n'.join(['let file = "auth.json"', 'let other = "token.json"', grok_open]), ["credential path and file content reader"]),
+        (grok, grok_host.replace("billing?format=credits", "other"), ["provider backend URL"]),
+        (grok, grok_header.replace("credential.bearer", "other"), ["authorization header"]),
+        (grok, 'let environment = "https://auth.x.ai::other"', ["Grok sign-in scope"]),
         (store, 'let status = SecItemCopyMatching(query as CFDictionary, &attributes)', []),
         (store, 'query[kSecReturnData as String] = true', []),
         (store, 'anotherQuery[kSecReturnData as String] = true', ["Keychain access"]),

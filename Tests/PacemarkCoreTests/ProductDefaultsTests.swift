@@ -75,6 +75,7 @@ struct ProductDefaultsTests {
             "renewalDates": UsageSurface.allCases.compactMap { prefs.renewalDate(for: $0.providerID) }.count,
             "antigravitySource": prefs.antigravitySourcePreference.rawValue,
             "antigravityShowOtherModels": store.showsAntigravityOtherModels,
+            "grokUsagePanelEnabled": store.grokUsagePanelEnabled,
             "codexShowSparkCounters": prefs.showCodexSparkCountersInApp,
             "tracksT3Claude": store.tracksT3Claude,
         ]

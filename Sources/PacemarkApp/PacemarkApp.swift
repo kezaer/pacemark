@@ -379,7 +379,10 @@ enum Entry {
                 print("account home: built-in")
             }
 
-            let provider = GrokProvider(cli: GrokACPUsageSource(environmentOverrides: overrides))
+            let provider = GrokProvider(
+                cli: GrokACPUsageSource(environmentOverrides: overrides),
+                legacyUsage: AppComposition.grokLegacyUsage
+            )
             let snapshot = await provider.fetchSnapshot()
             switch snapshot.freshness {
             case .pending:
@@ -1757,6 +1760,12 @@ enum AppComposition {
         return ClaudeAccountEmailFileReader(configDirectory: configDirectory)
     }
 
+    static let grokLegacyUsage: GrokLegacyUsageFallback? = {
+        guard !usesIsolatedServices() else { return nil }
+        let preferences = Preferences(defaults: launchDefaults)
+        return GrokLegacyUsageFallback(allowsPanel: { preferences.grokUsagePanelEnabled })
+    }()
+
     @MainActor
     private static func makeGrokProvider(
         account: ProviderAccount,
@@ -1764,7 +1773,7 @@ enum AppComposition {
     ) -> any UsageProvider {
         let configuration = ProviderAccountConfiguration.make(for: account)
         let overrides = configuration.grokHomeDirectory.map { ["GROK_HOME": $0.path] } ?? [:]
-        return GrokProvider(accountID: account.id, environmentOverrides: overrides)
+        return GrokProvider(accountID: account.id, environmentOverrides: overrides, legacyUsage: grokLegacyUsage)
     }
 
     /// KTD10: the built-in account reads the default home (all four XDG variables unset); an
@@ -1788,7 +1797,8 @@ enum AppComposition {
     ) -> any UsageProvider {
         guard account.isBuiltIn else { return UnavailableAccountProvider(account: account) }
         return GrokBuildAgentProvider(
-            legacy: CursorProvider(source: cursorUsageSource, emailSource: CursorStatusEmailProbe())
+            legacy: CursorProvider(source: cursorUsageSource, emailSource: CursorStatusEmailProbe()),
+            legacyUsage: grokLegacyUsage
         )
     }
 

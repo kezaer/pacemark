@@ -54,6 +54,7 @@
     "renewalDates": 0,
     "antigravitySource": "autoPreferT3",
     "antigravityShowOtherModels": false,
+    "grokUsagePanelEnabled": true,
     "codexShowSparkCounters": false,
     "tracksT3Claude": false
   },

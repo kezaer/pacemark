@@ -52,6 +52,7 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         /// menu-bar window before providers became independently configurable.
         static let legacyMenuBarWindowSource = "menuBarWindowSource"
         static let showCodexSparkCountersInApp = "showCodexSparkCountersInApp"
+        static let grokUsagePanelEnabled = "grokUsagePanelEnabled"
         static let showsAntigravityOtherModels = "t3.showsAntigravityOtherModels"
         static let showsAntigravityFiveHourWindows = "showsAntigravityFiveHourWindows"
         static let antigravityStoppedClient = "antigravityStoppedClient"
@@ -384,6 +385,11 @@ public struct Preferences: @unchecked Sendable { // UserDefaults is thread-safe
         nonmutating set { defaults.set(newValue, forKey: Key.showCodexSparkCountersInApp) }
     }
 
+
+    public var grokUsagePanelEnabled: Bool {
+        get { defaults.object(forKey: Key.grokUsagePanelEnabled) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Key.grokUsagePanelEnabled) }
+    }
 
     public var showsAntigravityOtherModels: Bool {
         get { defaults.object(forKey: Key.showsAntigravityOtherModels) as? Bool ?? false }

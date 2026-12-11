@@ -235,7 +235,10 @@ struct StdioChildProcess: Sendable {
     /// the leader runs, then take any buffered output without waiting for EOF.
     /// When supplied, the startup budget gives the child time to emit its first bytes
     /// before the capture deadline begins.
-    func collectOutput(within seconds: TimeInterval, firstOutputTimeout: TimeInterval? = nil) -> (data: Data, timedOut: Bool) {
+    func collectOutput(
+        within seconds: TimeInterval, firstOutputTimeout: TimeInterval? = nil,
+        onError: ((Data) -> Void)? = nil
+    ) -> (data: Data, timedOut: Bool) {
         var data = Data()
         guard stdout >= 0, fcntl(stdout, F_SETFL, O_NONBLOCK) != -1 else { return (data, true) }
         var deadline = ContinuousClock.now + .seconds(firstOutputTimeout ?? seconds)
@@ -244,9 +247,22 @@ struct StdioChildProcess: Sendable {
         // stdout for the deadline without retaining an unlimited amount of output.
         let outputLimit = 1_048_576
         var chunk = [UInt8](repeating: 0, count: 8_192)
-        var descriptor = pollfd(fd: stdout, events: Int16(POLLIN), revents: 0)
+        var descriptors = [pollfd(fd: stdout, events: Int16(POLLIN), revents: 0)]
+        if onError != nil, stderr >= 0, fcntl(stderr, F_SETFL, O_NONBLOCK) != -1 {
+            descriptors.append(pollfd(fd: stderr, events: Int16(POLLIN), revents: 0))
+        }
         while ContinuousClock.now < deadline {
             let exited = CLIProcessGroups.hasExited(pid)
+            if descriptors.count == 2, descriptors[1].fd >= 0 {
+                let count = Darwin.read(stderr, &chunk, chunk.count)
+                if count > 0 {
+                    onError?(Data(chunk.prefix(count)))
+                    // Drain stderr buffered by an exited child before returning.
+                    if exited { continue }
+                } else if count == 0 {
+                    descriptors[1].fd = -1
+                }
+            }
             let count = Darwin.read(stdout, &chunk, chunk.count)
             if count > 0 {
                 if waitingForFirstOutput {
@@ -259,7 +275,7 @@ struct StdioChildProcess: Sendable {
             if count < 0, errno == EINTR { continue }
             if exited { return (data, false) }
             if count == 0 { usleep(10_000) }
-            else { _ = Darwin.poll(&descriptor, 1, 20) }
+            else { _ = Darwin.poll(&descriptors, nfds_t(descriptors.count), 20) }
         }
         return (data, !CLIProcessGroups.hasExited(pid))
     }

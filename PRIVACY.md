@@ -2,7 +2,7 @@
 
 Usage checks run on your Mac. Pacemark has no analytics service.
 
-Pacemark never reads or reuses a sign-in credential written by a provider's client. Usage, identity and resets come from the official clients. API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Account identity may be read from non-secret client metadata (e.g. ~/.claude.json account fields).
+Pacemark reads subscription usage, identity and resets through the official clients. The only sign-in credential exception is Grok Build’s legacy billing fallback. After the applicable CLI usage paths fail or are unavailable, Pacemark can read the bearer and user ID from the selected Grok CLI home for a read-only HTTPS GET to xAI’s own CLI billing endpoint. Redirects are blocked. Pacemark never stores or logs the bearer. API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Account identity may be read from non-secret client metadata (e.g. ~/.claude.json account fields).
 
 Copilot session logs can contain prompts and tool output. Pacemark decodes usage records and keeps no conversation text. Opting into subscription warm-up lets the official client send a short message that spends quota.
 

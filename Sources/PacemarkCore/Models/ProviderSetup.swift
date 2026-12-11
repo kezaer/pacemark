@@ -179,6 +179,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     case grokCredentialIO
     case grokRejectedAuth
     case grokTransientCapture
+    case grokUsageFormatChanged
+    case grokUsageSetupRequired
     case cursorCLIMissing
     case cursorAuthAbsent
     case cursorTrustRequired
@@ -266,6 +268,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .grokCredentialIO: "Couldn’t read Grok Build CLI sign-in data"
         case .grokRejectedAuth: ProviderSignInCopy.status(for: .grok, again: true)
         case .grokTransientCapture: "Couldn’t read usage from the Grok Build CLI, retrying"
+        case .grokUsageFormatChanged: "Pacemark couldn’t read the Grok Build /usage screen"
+        case .grokUsageSetupRequired: "Open Grok Build and finish setup to read usage"
         case .cursorCLIMissing: ProviderSignInCopy.cliMissing(for: .cursor)
         case .cursorAuthAbsent: ProviderSignInCopy.status(for: .cursor)
         case .cursorTrustRequired: "Approve Pacemark’s workspace in the Agent CLI"
@@ -324,7 +328,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     public var isPermanent: Bool {
         switch self {
         case .claudeUnknownUI, .claudeTransientCapture, .codexCredentialIO, .codexSessionUnverified, .codexAppServerUnavailable,
-             .grokCredentialIO, .grokTransientCapture, .cursorUnknownUI,
+             .grokCredentialIO, .grokTransientCapture, .grokUsageFormatChanged, .grokUsageSetupRequired, .cursorUnknownUI,
              .cursorTransientCapture, .copilotLogsUnreadable,
              .opencodeFormatChanged, .opencodeTransientCapture,
              .antigravityFormatChanged, .antigravityTransientCapture, .antigravitySignInTargetUnknown,
@@ -443,7 +447,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
             .init(status: message, primaryLabel: ProviderSignInCopy.buttonAgain, primaryAction: .reconnectGrok,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
-        case .grokCredentialIO, .grokTransientCapture:
+        case .grokCredentialIO, .grokTransientCapture, .grokUsageFormatChanged, .grokUsageSetupRequired:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .cursorCLIMissing:
             .init(status: message, primaryLabel: "Install Agent CLI", primaryAction: .installCursorAgent)

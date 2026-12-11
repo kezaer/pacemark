@@ -3,11 +3,14 @@ import Foundation
 public enum GrokUsageTransport: String, Sendable, Equatable {
     case stdio
     case cli
+    case http
 }
 
 public enum GrokUsageSourceResult: Sendable, Equatable {
     case payload(Data, transport: GrokUsageTransport)
+    case panel(GrokUsagePanelReading)
     case methodUnavailable
+    case interactiveUsageRequired
     case cliNotFound
     case failure(FailureReason)
 }
@@ -184,7 +187,7 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
     /// it gets a longer limit than the quick `help` and `whoami` checks.
     public static let defaultUsageTimeout: TimeInterval = 30
 
-    private let configuration: GrokACPUsageSource
+    let configuration: GrokACPUsageSource
     private let usageTimeout: TimeInterval
 
     public init(configuration: GrokACPUsageSource, usageTimeout: TimeInterval = Self.defaultUsageTimeout) {
@@ -194,7 +197,8 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
 
     public static func resolveAgentPath() -> String? {
         CLIExecutableResolver.resolve(named: "agent", fallbackPaths: [
-            "\(NSHomeDirectory())/.local/bin/agent", "/opt/homebrew/bin/agent", "/usr/local/bin/agent",
+            "\(NSHomeDirectory())/.local/bin/agent", "\(NSHomeDirectory())/.grok/bin/agent",
+            "/opt/homebrew/bin/agent", "/usr/local/bin/agent",
         ])
     }
 
@@ -221,9 +225,15 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
             $0.split(whereSeparator: \.isWhitespace).first == "--json"
         }) else { return .methodUnavailable }
 
-        guard let usage = run(path, ["usage", "--json"], environment: environment, within: usageTimeout) else { return failed }
+        guard let usage = run(
+            path, ["usage", "--json"], environment: environment, within: usageTimeout, watchError: true
+        ) else { return failed }
         if usage.exitCode == 0 { return .payload(usage.data, transport: .cli) }
-
+        let diagnostic = ANSI.strip(String(decoding: usage.diagnostic, as: UTF8.self)).lowercased()
+        if diagnostic.contains("can't show your plan's usage here")
+            || diagnostic.contains("run /usage inside grok") {
+            return .interactiveUsageRequired
+        }
         return failed
     }
 
@@ -254,7 +264,7 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
         }
     }
 
-    private func commandEnvironment() -> [String: String] {
+    func commandEnvironment() -> [String: String] {
         GrokACPUsageSource.environment(
             inherited: ProcessInfo.processInfo.environment,
             overrides: configuration.environmentOverrides,
@@ -264,17 +274,22 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
         )
     }
 
-    private func run(
-        _ path: String, _ arguments: [String], environment: [String: String], within timeout: TimeInterval? = nil
-    ) -> (data: Data, exitCode: Int32)? {
+    func run(
+        _ path: String, _ arguments: [String], environment: [String: String],
+        within timeout: TimeInterval? = nil, watchError: Bool = false
+    ) -> (data: Data, exitCode: Int32, diagnostic: Data)? {
         guard let process = StdioChildProcess.spawn(
             path: path, arguments: [path] + arguments, environment: environment,
-            workingDirectory: configuration.workingDirectory, stdin: .nullDevice
+            workingDirectory: configuration.workingDirectory, stdin: .nullDevice,
+            stderr: watchError ? .watch : .discard
         ) else { return nil }
         defer { process.terminate() }
-        let output = process.collectOutput(within: timeout ?? configuration.timeout)
+        var diagnostic = Data()
+        let output = process.collectOutput(within: timeout ?? configuration.timeout) { chunk in
+            diagnostic.append(contentsOf: chunk.prefix(16_384 - diagnostic.count))
+        }
         guard !output.timedOut, let exitCode = process.exitCode(within: 0) else { return nil }
-        return (output.data, exitCode)
+        return (output.data, exitCode, diagnostic)
     }
 }
 

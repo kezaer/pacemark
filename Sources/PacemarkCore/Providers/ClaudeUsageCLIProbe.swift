@@ -485,79 +485,31 @@ public struct ClaudeUsageCLIProbe: ClaudeUsageSource {
         panel: TimeInterval,
         timing: CaptureTiming
     ) -> (ExecutableCaptureResult, BootOutcome) {
-        var master: Int32 = -1
-        var slave: Int32 = -1
-        var win = winsize(ws_row: 45, ws_col: 140, ws_xpixel: 0, ws_ypixel: 0)
-        guard openpty(&master, &slave, nil, nil, &win) == 0 else {
-            return (.result(.transientCapture), BootOutcome(stage: .spawnFailed))
-        }
-
-        var fileActions = posix_spawn_file_actions_t(bitPattern: 0)
-        posix_spawn_file_actions_init(&fileActions)
-        // Darwin exposed the chdir spawn action as `_np` from macOS 10.15 through
-        // Sequoia, then standardized the unsuffixed symbol in Tahoe. Keep the working
-        // directory as a spawn action on both paths so the child never races a
-        // process-wide chdir and Finder-launched probes retain their stable workspace.
-        if #available(macOS 26.0, *) {
-            posix_spawn_file_actions_addchdir(&fileActions, workingDirectory)
-        } else {
-            posix_spawn_file_actions_addchdir_np(&fileActions, workingDirectory)
-        }
-        posix_spawn_file_actions_adddup2(&fileActions, slave, 0)
-        posix_spawn_file_actions_adddup2(&fileActions, slave, 1)
-        posix_spawn_file_actions_adddup2(&fileActions, slave, 2)
-        posix_spawn_file_actions_addclose(&fileActions, master)
-
-        var attr = posix_spawnattr_t(bitPattern: 0)
-        posix_spawnattr_init(&attr)
-        // New session so the child leads its own process group (clean group-kill) and
-        // the pty becomes its controlling terminal — the TUI needs a tty to render.
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
-
-        // Inherit the user's environment (so a node-based `claude` shim finds `node`),
-        // augmenting PATH via the login shell, and force a real TERM for TUI rendering.
-        var envDict = environment(
+        var environment = environment(
             inherited: ProcessInfo.processInfo.environment,
             overrides: environmentOverrides,
             loginPath: loginPath(),
             workingDirectory: workingDirectory
         )
-        envDict["TERM"] = "xterm-256color"
-        envDict["COLUMNS"] = "140"
-        envDict["LINES"] = "45"
-        // The interactive counterpart of `--no-session-persistence` (documented in the
-        // Claude Code environment-variable reference): probe launches add nothing to the
-        // user's prompt history or `--resume` list. Unknown to older CLIs, and harmless.
-        envDict["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
-        let env = envDict.map { "\($0.key)=\($0.value)" }
-        var pid: pid_t = 0
-        let cEnv = env.map { strdup($0) } + [nil]
-        let cArgv = argv.map { strdup($0) } + [nil]
-        defer {
-            cEnv.forEach { free($0) }
-            cArgv.forEach { free($0) }
-            posix_spawn_file_actions_destroy(&fileActions)
-            posix_spawnattr_destroy(&attr)
-        }
-
-        let spawnResult = CLIProcessGroups.shared.spawn({ pid in
-            posix_spawn(&pid, claudePath, &fileActions, &attr, cArgv, cEnv)
-        }, pid: &pid)
-        close(slave)
-        guard spawnResult == 0 else {
-            close(master)
-            let outcome = BootOutcome(stage: .spawnFailed)
-            return (spawnResult == ENOENT ? .launchNotFound : .result(.transientCapture), outcome)
-        }
-
-        defer {
-            close(master)
-            CLIProcessGroups.shared.terminate(pid)
-        }
-        guard fcntl(master, F_SETFL, O_NONBLOCK) != -1 else {
+        // The interactive counterpart of `--no-session-persistence`.
+        environment["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
+        switch PTYChildProcess.spawn(
+            path: claudePath, arguments: argv, environment: environment, workingDirectory: workingDirectory
+        ) {
+        case .success(let terminal):
+            defer { terminal.terminate() }
+            return readUsage(terminal.master, boot: boot, panel: panel, timing: timing)
+        case .failedToConfigure:
             return (.result(.transientCapture), BootOutcome(stage: .noOutput))
+        case .failedToLaunch(let status):
+            let outcome = BootOutcome(stage: .spawnFailed)
+            return (status == ENOENT ? .launchNotFound : .result(.transientCapture), outcome)
         }
+    }
 
+    private static func readUsage(
+        _ master: Int32, boot: TimeInterval, panel: TimeInterval, timing: CaptureTiming
+    ) -> (ExecutableCaptureResult, BootOutcome) {
         var bootBuffer = Data()
         drain(master: master, maxSeconds: boot, quiet: timing.bootQuiet, into: &bootBuffer)
         let bootText = ANSI.strip(String(decoding: bootBuffer, as: UTF8.self))

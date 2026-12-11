@@ -166,58 +166,14 @@ public struct CursorUsageCLIProbe: CursorUsageSource {
         panel: TimeInterval,
         timing: CaptureTiming
     ) -> CursorPanelResult {
-        var master: Int32 = -1
-        var slave: Int32 = -1
-        var window = winsize(ws_row: 45, ws_col: 140, ws_xpixel: 0, ws_ypixel: 0)
-        guard openpty(&master, &slave, nil, nil, &window) == 0 else { return .transientCapture }
-
-        var actions = posix_spawn_file_actions_t(bitPattern: 0)
-        posix_spawn_file_actions_init(&actions)
-        if #available(macOS 26.0, *) {
-            posix_spawn_file_actions_addchdir(&actions, workingDirectory)
-        } else {
-            posix_spawn_file_actions_addchdir_np(&actions, workingDirectory)
-        }
-        posix_spawn_file_actions_adddup2(&actions, slave, STDIN_FILENO)
-        posix_spawn_file_actions_adddup2(&actions, slave, STDOUT_FILENO)
-        posix_spawn_file_actions_adddup2(&actions, slave, STDERR_FILENO)
-        posix_spawn_file_actions_addclose(&actions, master)
-
-        var attributes = posix_spawnattr_t(bitPattern: 0)
-        posix_spawnattr_init(&attributes)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
-
-        // `--trust` covers only Pacemark's own empty, owner-only workspace, so it
-        // approves nothing the user owns. Cursor Agent 2026.09.15 honours it in
-        // interactive mode and persists trust for the path (verified 2026-09-18); older
-        // builds ignore it, and for those the trust classifier below hands the decision
-        // to the user instead of typing into the menu.
+        // `--trust` covers only Pacemark's own empty, owner-only workspace.
         let arguments = [cursorPath, "--mode", "ask", "--trust", "--workspace", workingDirectory]
-        var env = environment(workingDirectory: workingDirectory)
-        env["TERM"] = "xterm-256color"
-        env["COLUMNS"] = "140"
-        env["LINES"] = "45"
-        let cArguments = arguments.map { strdup($0) } + [nil]
-        let cEnvironment = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer {
-            cArguments.forEach { free($0) }
-            cEnvironment.forEach { free($0) }
-            posix_spawn_file_actions_destroy(&actions)
-            posix_spawnattr_destroy(&attributes)
-        }
-
-        var pid: pid_t = 0
-        let spawnStatus = CLIProcessGroups.shared.spawn({ pid in
-            posix_spawn(&pid, cursorPath, &actions, &attributes, cArguments, cEnvironment)
-        }, pid: &pid)
-        close(slave)
-        guard spawnStatus == 0 else { close(master); return .transientCapture }
-
-        defer {
-            close(master)
-            CLIProcessGroups.shared.terminate(pid)
-        }
-        guard fcntl(master, F_SETFL, O_NONBLOCK) != -1 else { return .transientCapture }
+        guard case .success(let terminal) = PTYChildProcess.spawn(
+            path: cursorPath, arguments: arguments,
+            environment: environment(workingDirectory: workingDirectory), workingDirectory: workingDirectory
+        ) else { return .transientCapture }
+        defer { terminal.terminate() }
+        let master = terminal.master
 
         var buffer = Data()
         // Ink asks the terminal for its background color before its first paint. A raw

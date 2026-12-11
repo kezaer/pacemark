@@ -1,0 +1,7 @@
+Context usage | Usage limit | Session info
+Weekly limit (SuperGrok)
+█████░░░░░░░░░░░░░░░░░░░░░░░░░  18%
+Resets: December 17, 21:17
+Loading session usage…
+Tab switch | ↑/↓ scroll | c copy session ID | Esc close
+Session usage: no model calls yet in this session.
