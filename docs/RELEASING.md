@@ -22,6 +22,8 @@ The command prints stage durations and the log path. Keep the invocation worktre
 
 A signed public DMG, Pages feed and Homebrew cask can advance independently when a downstream step fails. The command returns failure until the requested stages all complete.
 
+Read-only network failures are retried with a short delay. Preflight uses annotated builds and the live feed for published releases they cover. It reads remaining appcasts with at most four concurrent downloads, caches parsed published builds by asset ID under `.build/release-cut/appcast-builds`, and reads uploaded draft appcasts afresh. After an ambiguous notarization submission failure, check Apple’s submission history before rerunning. The local resume record requires the submission ID.
+
 ## Rehearse without publishing
 
 From a clean checkout, choose an unused numeric version and run:
