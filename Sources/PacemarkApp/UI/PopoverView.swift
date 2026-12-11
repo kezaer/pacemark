@@ -1087,14 +1087,32 @@ private struct WindowAccessor: NSViewRepresentable {
     /// the host's chrome.
     let onResolve: (NSWindow?, NSView) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { onResolve(view.window, view) }
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.onResolve = onResolve
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { onResolve(nsView.window, nsView) }
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.onResolve = onResolve
+        view.resolveAfterUpdate()
+    }
+
+    final class Anchor: NSView {
+        var onResolve: ((NSWindow?, NSView) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // MenuBarExtra can attach the view after the initial SwiftUI update.
+            resolveAfterUpdate()
+        }
+
+        func resolveAfterUpdate() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                onResolve?(window, self)
+            }
+        }
     }
 }
 
