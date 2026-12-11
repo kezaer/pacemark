@@ -129,6 +129,39 @@ struct DefaultLoginRecordsLaunchTests {
 
     // MARK: Attribution (KTD6)
 
+    @Test func anExpiredObservationCannotEvictAnotherAccountsSnapshotOrState() async throws {
+        let rig = DefaultLoginRig(extraLabels: ["Overflow"])
+        let overflow = rig.extras[0].accountKey
+        let now = rig.clock.now()
+        let expired = UsageSnapshot.live(.codex, windows: [
+            .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(-1)),
+        ], at: now.addingTimeInterval(-3600))
+        #expect(rig.store.schedulerMerge(key: overflow, result: .init(snapshot: expired), attachmentGeneration: 0))
+
+        rig.primary.set(rig.dueReading(a))
+        await rig.store.refreshAccount(rig.key)
+        await rig.coordinator.waitForPendingPosts()
+        let reminder = try #require(rig.ledger.entry(for: rig.key, windowID: "weekly"))
+        let owner = try #require(rig.store.historyOwner(for: rig.key))
+        let series = try #require(rig.series())
+        let usable = rig.snapshot
+        for index in 1...63 {
+            rig.continuity.save(usable, for: AccountKey(providerID: .codex, accountID: AccountID("fixture-\(index)")))
+        }
+        let cached = rig.continuity.load()
+        #expect(cached.count == 64)
+        #expect(cached[rig.key] != nil)
+        #expect(cached[overflow] == nil)
+
+        #expect(rig.store.schedulerMerge(key: overflow, result: .init(snapshot: rig.blip), attachmentGeneration: 0))
+        #expect(rig.continuity.load() == cached)
+
+        await rig.relaunch()
+        #expect(rig.ledger.entry(for: rig.key, windowID: "weekly") == reminder)
+        #expect(rig.store.historyOwner(for: rig.key) == owner)
+        #expect(rig.series() == series)
+    }
+
     @Test func anOrdinaryRelaunchKeepsTheReadingAndTheReminderState() async {
         let rig = await boundToWork()
         rig.launch()

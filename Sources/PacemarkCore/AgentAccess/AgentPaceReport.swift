@@ -43,7 +43,7 @@ public struct AgentPaceAccountInput: Sendable {
     let health: AccountHealth
     let capability: ProviderCapabilityState?
     let lastAttemptAt: Date?
-    let lastObservation: UsageObservation
+    let lastSuccessByPool: [AgentPool?: Date]
     var latestObservation: Date {
         snapshot.capturedAt ?? snapshot.windows.compactMap(\.observedAt).max() ?? .distantPast
     }
@@ -52,7 +52,7 @@ public struct AgentPaceAccountInput: Sendable {
         account: ProviderAccount, userLabel: String, ordinal: Int, homeURL: URL?, userHome: URL,
         snapshot: UsageSnapshot, health: AccountHealth? = nil,
         capability: ProviderCapabilityState? = nil, lastAttemptAt: Date? = nil,
-        lastObservation: UsageObservation? = nil
+        lastSuccessByPool: [AgentPool?: Date] = [:]
     ) {
         self.account = AgentAccountLabel.resolve(userLabel, for: account, ordinal: ordinal)
         self.home = homeURL.map { AgentAccountHome.exportedPath($0, userHome: userHome) } ?? "unavailable"
@@ -61,7 +61,7 @@ public struct AgentPaceAccountInput: Sendable {
         self.health = health ?? snapshot.accountHealth
         self.capability = capability
         self.lastAttemptAt = lastAttemptAt
-        self.lastObservation = lastObservation ?? UsageObservation(snapshot)
+        self.lastSuccessByPool = lastSuccessByPool
     }
 }
 

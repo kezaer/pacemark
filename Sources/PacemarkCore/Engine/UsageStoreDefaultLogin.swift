@@ -53,7 +53,6 @@ extension UsageStore {
                 // mints a new owner. `reconcileHistoryOwners` drops the series after launch.
                 state.slots[index].historyOwner = nil
                 snapshots[key] = .pending(for: key.providerID)
-                lastUsageObservations[key] = nil
                 continuityCache?.remove(for: key)
                 state.slots[index].continuityRemoved = true
             }
@@ -144,7 +143,7 @@ extension UsageStore {
         }
         if state != before { commitDefaultLogin(state) }
         if effects.needsMirror { finishDefaultLoginMirror(for: key) }
-        if effects.accountChanged { lastUsageObservations[key] = nil }
+        if effects.accountChanged { agentUsageObservations.remove(for: key) }
 
         switch effects.prior {
         case .current: return current
@@ -299,7 +298,7 @@ extension UsageStore {
             writePopoverWindowIDs(reminders.hiddenPopoverWindows ?? [], for: [key])
         }
         if mirror.removesContinuity {
-            lastUsageObservations[key] = nil
+            agentUsageObservations.remove(for: key)
             continuityCache?.remove(for: key)
         }
     }

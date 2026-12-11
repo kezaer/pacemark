@@ -18,7 +18,7 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
         message = diagnosis.message
         lastAttemptAt = account.lastAttemptAt
 
-        lastSuccessAt = account.lastObservation.date(for: pool)
+        lastSuccessAt = account.lastSuccessByPool[pool]
     }
 
     // Diagnostics use authored text and fixed command names. Never interpolate FailureReason's payload.

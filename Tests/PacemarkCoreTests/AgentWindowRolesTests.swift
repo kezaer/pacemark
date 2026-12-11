@@ -174,7 +174,9 @@ struct AgentWindowRolesTests {
         let expired = try #require(windows.first { AntigravityRowLabels.parse($0.kind)?.pool == .other })
             .withFreshness(.unavailable(since: now), observedAt: oldCapture)
         let retained = report(.antigravity, windows: geminiOnly + [expired]).first { $0.pool == .claudeGPT }
-        #expect(retained?.detail?.lastSuccessAt == oldCapture)
+        #expect(retained?.detail?.lastSuccessAt == nil)
+        let attributed = report(.antigravity, windows: geminiOnly + [expired], lastSuccessByPool: [.claudeGPT: oldCapture])
+        #expect(attributed.first { $0.pool == .claudeGPT }?.detail?.lastSuccessAt == oldCapture)
 
         let afterReset = try #require(DateParsing.iso8601("2026-11-24T01:00:00Z"))
         let unused = report(.antigravity, windows: windows, now: afterReset)
@@ -182,11 +184,13 @@ struct AgentWindowRolesTests {
                                       resetsInHours: nil, exhaustedUntil: nil))
     }
 
-    private func report(_ provider: ProviderID, windows: [UsageWindow], now date: Date? = nil) -> [AgentPaceEntry] {
+    private func report(
+        _ provider: ProviderID, windows: [UsageWindow], now date: Date? = nil, lastSuccessByPool: [AgentPool?: Date] = [:]
+    ) -> [AgentPaceEntry] {
         let observed = date ?? now
         let snapshot = UsageSnapshot(providerID: provider, windows: windows, planLabel: nil,
                                      capturedAt: observed, freshness: .live)
-        return paceEntries(snapshot, now: observed)
+        return paceEntries(snapshot, now: observed, lastSuccessByPool: lastSuccessByPool)
     }
 
     private struct CursorPanel: CursorUsageSource {
@@ -200,9 +204,12 @@ struct AgentWindowRolesTests {
     }
 }
 
-private func paceEntries(_ snapshot: UsageSnapshot, now: Date, provider: ProviderID? = nil) -> [AgentPaceEntry] {
+private func paceEntries(
+    _ snapshot: UsageSnapshot, now: Date, provider: ProviderID? = nil, lastSuccessByPool: [AgentPool?: Date] = [:]
+) -> [AgentPaceEntry] {
     let userHome = URL(fileURLWithPath: "/fake-home")
     let account = AgentPaceAccountInput(account: .builtIn(for: snapshot.providerID), userLabel: "", ordinal: 1,
-                                        homeURL: userHome, userHome: userHome, snapshot: snapshot)
+                                        homeURL: userHome, userHome: userHome, snapshot: snapshot,
+                                        lastSuccessByPool: lastSuccessByPool)
     return AgentPaceReport.entries(.init(accounts: [account], now: now), provider: provider)
 }

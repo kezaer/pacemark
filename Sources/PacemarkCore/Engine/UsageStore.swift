@@ -167,7 +167,7 @@ public final class UsageStore {
     let accountRegistry: AccountRegistry?
     let accountStorage: any AccountStorageManaging
     let continuityCache: (any UsageContinuityCaching)?
-    @ObservationIgnored var lastUsageObservations: [AccountKey: UsageObservation]
+    @ObservationIgnored var agentUsageObservations = AgentUsageObservations()
     /// Default-login plan KTD4: which account each row is bound to, and the accounts that
     /// left. Nil in demos, harnesses and most tests, which leaves every row as it was.
     let defaultLoginRecordStore: (any DefaultLoginRecordStoring)?
@@ -349,10 +349,6 @@ public final class UsageStore {
         // Uniquing, never trapping: a duplicated persisted account entry must degrade
         // to one row, not a launch crash loop (code-review finding).
         let cachedSnapshots = continuityCache?.load() ?? [:]
-        let cachedObservations = continuityCache?.loadLastObservations() ?? [:]
-        self.lastUsageObservations = cachedObservations.filter { key, _ in
-            providers.contains { $0.accountKey == key }
-        }
         let restorationDate = now()
         self.snapshots = Dictionary(
             providers.map { provider in
@@ -1143,14 +1139,13 @@ public final class UsageStore {
             fresh, for: key, expectedInterval: schedulerChosenInterval,
             trackedAccounts: providers.map(\.accountKey)
         )
+        let mergeDate = now()
         let next = UsageContinuityPolicy.mergedSnapshot(
             fresh,
             with: prior,
-            at: now()
+            at: mergeDate
         )
-        if fresh.freshness == .live {
-            lastUsageObservations[key] = UsageObservation(fresh, prior: lastUsageObservations[key])
-        }
+        recordAgentUsageObservation(fresh, for: key, at: mergeDate)
         if key.providerID == .antigravity {
             if fresh.freshness == .live {
                 lastAntigravitySignOutTarget = nil
@@ -1272,7 +1267,11 @@ public final class UsageStore {
         } else {
             saves = !snapshot.windows.isEmpty
         }
-        continuityCache?.save(saves ? snapshot : nil, observation: lastUsageObservations[key], for: key)
+        if saves {
+            continuityCache?.save(snapshot, for: key)
+        } else {
+            continuityCache?.remove(for: key)
+        }
         defaultLoginDidUpdateContinuity(for: key, removed: !saves)
     }
 

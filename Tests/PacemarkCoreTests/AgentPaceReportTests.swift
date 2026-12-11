@@ -148,7 +148,7 @@ struct AgentPaceReportTests {
     }
 
     @MainActor
-    @Test func lastSuccessSurvivesExpiryContinuingFailureAndRelaunch() async throws {
+    @Test func lastSuccessSurvivesExpiryAndContinuingFailureUntilResetOrRelaunch() async throws {
         let key = ProviderAccount.builtIn(for: .codex).key
         let captured = now.addingTimeInterval(-3600)
         let cache = UsageContinuityCache(defaults: DemoMemoryDefaults())
@@ -178,12 +178,76 @@ struct AgentPaceReportTests {
 
         let relaunched = makeStore()
         await relaunched.refreshAccount(key)
-        #expect(try detail(relaunched).lastSuccessAt == captured)
+        #expect(try detail(relaunched).lastSuccessAt == nil)
         #expect(try detail(relaunched).lastAttemptAt == now)
 
-        relaunched.invalidateUsageForAccountReset(key)
-        #expect(try detail(relaunched).lastSuccessAt == nil)
-        #expect(try detail(makeStore()).lastSuccessAt == nil)
+        store.invalidateUsageForAccountReset(key)
+        #expect(try detail(store).lastSuccessAt == nil)
+    }
+
+    @MainActor
+    @Test func legacyAntigravityObservationWithoutSourceDoesNotFollowAT3Reading() throws {
+        let key = ProviderAccount.builtIn(for: .antigravity).key
+        let captured = now.addingTimeInterval(-3600)
+        let defaults = DemoMemoryDefaults()
+        let cache = UsageContinuityCache(defaults: defaults)
+        let old = UsageSnapshot(providerID: .antigravity, windows: [
+            .init(kind: .other("Other weekly"), utilization: 50, resetsAt: .distantFuture),
+        ], planLabel: nil, capturedAt: captured, freshness: .live)
+        cache.save(old, for: key)
+        let storageKey = "usageContinuitySnapshots.v2"
+        let data = try #require(defaults.data(forKey: storageKey))
+        var envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var records = try #require(envelope["records"] as? [[String: Any]])
+        records[0]["observation"] = ["account": captured.timeIntervalSinceReferenceDate,
+                                     "claudeGPT": captured.timeIntervalSinceReferenceDate]
+        envelope["records"] = records
+        defaults.set(try JSONSerialization.data(withJSONObject: envelope), forKey: storageKey)
+
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        let source = AntigravitySignInTarget.t3Instance(T3Installation.instanceHash("fixture"))
+        let reading = UsageSnapshot(providerID: .antigravity, windows: [
+            .init(kind: .other("Gemini weekly"), utilization: 25, resetsAt: .distantFuture),
+        ], planLabel: nil, capturedAt: now, freshness: .live, antigravitySource: source)
+        let provider = StubProvider(id: .antigravity, displayName: "Antigravity", snapshot: reading)
+        let store = UsageStore(providers: [provider], preferences: preferences, accountStorage: DemoAccountStorage(),
+                               continuityCache: cache, now: { now })
+        #expect(store.snapshot(for: key).windows.count == 1)
+        #expect(store.schedulerMerge(key: key, result: .init(snapshot: reading), attachmentGeneration: 0))
+
+        let entries = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity)
+        let missing = try #require(entries.first { $0.pool == .claudeGPT })
+        #expect(missing.home.contains("antigravity"))
+        #expect(try #require(missing.detail).lastSuccessAt == nil)
+    }
+
+    @MainActor
+    @Test func firstFailedSystemAntigravityReadDoesNotReportExpiredT3Observation() async throws {
+        let key = ProviderAccount.builtIn(for: .antigravity).key
+        let captured = now.addingTimeInterval(-3600)
+        let source = AntigravitySignInTarget.t3Instance(T3Installation.instanceHash("fixture"))
+        let reading = UsageSnapshot(providerID: .antigravity, windows: [
+            .init(kind: .other("Gemini weekly"), utilization: 25, resetsAt: now.addingTimeInterval(-1)),
+        ], planLabel: nil, capturedAt: captured, freshness: .live, antigravitySource: source)
+        let signOut = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOut))
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        let provider = StubProvider(id: .antigravity, displayName: "Antigravity", snapshot: signOut)
+        let store = UsageStore(providers: [provider], preferences: preferences,
+                               accountStorage: DemoAccountStorage(), now: { now })
+        #expect(store.schedulerMerge(key: key, result: .init(snapshot: reading), attachmentGeneration: 0))
+        let transient = UsageSnapshot.stale(for: .antigravity, reason: .transient("Fixture timeout"))
+        #expect(store.schedulerMerge(key: key, result: .init(snapshot: transient), attachmentGeneration: 0))
+        #expect(store.snapshot(for: key).windows.isEmpty)
+        let beforeSwitch = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity).first)
+        #expect(try #require(beforeSwitch.detail).lastSuccessAt == captured)
+
+        await store.refreshAccount(key)
+        let switched = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity).first)
+        #expect(switched.home == "~/.gemini")
+        #expect(switched.unreadable == .signedOut)
+        #expect(try #require(switched.detail).lastSuccessAt == nil)
     }
 
     @MainActor
@@ -209,6 +273,7 @@ struct AgentPaceReportTests {
 
         await store.refreshAccount(key)
         #expect(try await readGemini(source: .system).lastSuccessAt == captured)
+        #expect(try await readGemini(source: .t3Instance(T3Installation.instanceHash("fixture"))).lastSuccessAt == nil)
         #expect(try await readGemini(source: .t3Managed).lastSuccessAt == nil)
     }
 
@@ -247,7 +312,8 @@ struct AgentPaceReportTests {
         let captured = now.addingTimeInterval(-3600)
         let snapshot = UsageSnapshot(providerID: .grok, windows: [], planLabel: nil, capturedAt: captured,
                                      freshness: .stale(.providerSetup(.grokUpdateRequired)))
-        let entries = AgentPaceReport.entries(.init(accounts: [input(snapshot, lastAttemptAt: now)], now: now), provider: .grok)
+        let account = input(snapshot, lastAttemptAt: now, lastSuccessByPool: [nil: captured])
+        let entries = AgentPaceReport.entries(.init(accounts: [account], now: now), provider: .grok)
         let json = try AgentPaceReport.encodeAccounts(entries, bundleInfo: [
             "CFBundleShortVersionString": "1.5.16", "CFBundleVersion": "161",
         ])
@@ -554,11 +620,12 @@ struct AgentPaceReportTests {
     }
 
     private func input(
-        _ snapshot: UsageSnapshot, label: String = "", home: URL? = nil, lastAttemptAt: Date? = nil
+        _ snapshot: UsageSnapshot, label: String = "", home: URL? = nil, lastAttemptAt: Date? = nil,
+        lastSuccessByPool: [AgentPool?: Date] = [:]
     ) -> AgentPaceAccountInput {
         .init(account: .builtIn(for: snapshot.providerID), userLabel: label, ordinal: 2,
               homeURL: home ?? userHome.appendingPathComponent(".fixture"), userHome: userHome,
-              snapshot: snapshot, lastAttemptAt: lastAttemptAt)
+              snapshot: snapshot, lastAttemptAt: lastAttemptAt, lastSuccessByPool: lastSuccessByPool)
     }
 
     private func objects(_ entries: [AgentPaceEntry]) throws -> [[String: Any]] {
