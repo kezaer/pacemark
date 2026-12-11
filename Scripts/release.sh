@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $# == 1 && $1 == protocol ]]; then
+  echo "commit-scoped-v1"
+  exit 0
+fi
 source Scripts/release-common.sh
 action=${1:-}
 tag=${2:-}
@@ -23,8 +27,12 @@ version=${tag#v}
 name=Pacemark-$version.dmg
 prefix=https://github.com/$repo/releases/download/$tag/
 head=$(git rev-parse HEAD)
-out="$PWD/dist/$tag"
-work="$PWD/.xcode-derived/release/$tag/$head"
+revision=$head
+if [[ $action == promote && ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]]; then
+  revision=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+fi
+out="$PWD/dist/$tag/$revision"
+work="$PWD/.xcode-derived/release/$tag/$revision"
 if $candidate; then
   out="$PWD/dist/candidates/$tag/$head"
   work="$PWD/.xcode-derived/release/candidates/$tag/$head"
@@ -94,16 +102,19 @@ preflight() {
 
 # Validate the public contract again after downloading from the draft or public release.
 validate() {
-  local dir=$1
+  local dir=$1 build=$2
   [[ $(cat "$dir/$name.sha256") == "$(cd "$dir" && shasum -a 256 "$name")" ]] || die "Checksum mismatch"
-  python3 -I - "$dir/appcast.xml" "$prefix$name" "$dir/$name" "$version" <<'PY'
+  python3 -I - "$dir/appcast.xml" "$prefix$name" "$dir/$name" "$version" "$build" "$revision" <<'PY'
 import base64, os, sys, xml.etree.ElementTree as ET
-path, url, dmg, version = sys.argv[1:]
+path, url, dmg, version, build, revision = sys.argv[1:]
 ns = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
 item, = ET.parse(path).findall('./channel/item')
 enc, = item.findall('enclosure')
 assert item.findtext(ns+'shortVersionString') == version
-assert int(item.findtext(ns+'version')) > 0
+if item.findtext(ns+'version') != build:
+    sys.exit("Appcast build differs from the expected release build")
+if item.findtext('{https://github.com/kezaer/pacemark}sourceRevision') != revision:
+    sys.exit("Appcast source revision differs from the release commit")
 assert item.findtext(ns+'minimumSystemVersion') in ('15', '15.0', '15.0.0')
 assert enc.get('url') == url and int(enc.get('length')) == os.path.getsize(dmg)
 signature = enc.attrib[ns+'edSignature']
@@ -136,15 +147,23 @@ notarize() {
   fi
 }
 
+require_bundle_stamp() {
+  local plist="$1/Contents/Info.plist" build=$2
+  [[ $(plutil -extract PacemarkSourceRevision raw "$plist" 2>/dev/null) == "$revision" ]] \
+    || die "Bundle $1 has no matching source revision for $revision"
+  [[ $(plutil -extract CFBundleVersion raw "$plist") == "$build" ]] \
+    || die "Bundle $1 does not have build $build"
+}
+
 audit_app() {
-  local app=$1 path details entitlements
+  local app=$1 build=$2 path details entitlements
   local framework="Contents/Frameworks/Sparkle.framework/Versions/B"
   local plist="$app/Contents/Info.plist"
   [[ $(plutil -extract SUFeedURL raw "$plist") == "$feed" ]]
   [[ $(plutil -extract SUPublicEDKey raw "$plist") == "$pub" ]]
   [[ $(plutil -extract CFBundleIdentifier raw "$plist") == com.kezaer.pacemark ]]
   [[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" ]]
-  [[ -z ${build:-} || $(plutil -extract CFBundleVersion raw "$plist") == "$build" ]]
+  require_bundle_stamp "$app" "$build"
   if plutil -extract PacemarkBuildDescription raw "$plist" >/dev/null 2>&1; then
     die "Signed bundle has a development label"
   fi
@@ -189,9 +208,7 @@ package() {
   fi
   if [[ -n $notes_file ]]; then cmp "$notes_file" "$work/notes.md" || die "Notes changed during this release"; fi
   if [[ -d $out ]]; then
-    verify_pair "$out" metadata
-    [[ $(python3 -I Scripts/release-metadata.py build "$out/appcast.xml") == "$build" ]] \
-      || die "Cached appcast uses a different build"
+    verify_pair "$out" "$build"
     return
   fi
   Scripts/build-app.sh --deps-only
@@ -210,8 +227,10 @@ package() {
       rm -rf "$work/unsigned.tmp"
       ditto .xcode-derived/Build/Products/Release/Pacemark.app "$work/unsigned.tmp/Pacemark.app"
       rm -rf "$work/unsigned.tmp/Pacemark.app/Contents/PlugIns/PacemarkAppTests.xctest"
+      plutil -insert PacemarkSourceRevision -string "$revision" "$work/unsigned.tmp/Pacemark.app/Contents/Info.plist"
       mv "$work/unsigned.tmp" "$unsigned"
     fi
+    require_bundle_stamp "$unsigned/Pacemark.app" "$build"
     rm -rf "$app"
     ditto "$unsigned/Pacemark.app" "$app"
     [[ -z $(find "$app" -name '*.appex') ]] || die "Unexpected extension"
@@ -231,9 +250,9 @@ package() {
       nested+=("$framework/Versions/B/$child")
     done
     for child in "${nested[@]}" "$framework" "$app"; do
-      codesign --force --timestamp --options runtime --sign "$identity" "$child"
+      codesign_with_timestamp --force --options runtime --sign "$identity" "$child"
     done
-    audit_app "$app"
+    audit_app "$app" "$build"
     codesign --verify --deep --strict "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$work/app.tmp.zip"
     mv "$work/app.tmp.zip" "$work/app.zip"
@@ -245,7 +264,7 @@ package() {
     cp LICENSE NOTICE "$stage/"
     ln -snf /Applications "$stage/Applications"
     hdiutil create -ov -volname Pacemark -srcfolder "$stage" -fs APFS -format UDZO "$work/new.dmg"
-    codesign --force --timestamp --sign "$identity" "$work/new.dmg"
+    codesign_with_timestamp --force --sign "$identity" "$work/new.dmg"
     mv "$work/new.dmg" "$dmg"
   fi
   notarize "$dmg" "$work/dmg.json"
@@ -253,9 +272,9 @@ package() {
   xcrun stapler validate "$dmg"
   rm -f "$payload/appcast.xml"
   "$tools/generate_appcast" --account pacemark --maximum-deltas 0 --download-url-prefix "$prefix" "$payload"
-  python3 -I Scripts/release-metadata.py notes "$payload/appcast.xml" "$work/notes.md"
+  python3 -I Scripts/release-metadata.py notes "$payload/appcast.xml" "$work/notes.md" "$revision"
   (cd "$payload" && shasum -a 256 "$name" > "$name.sha256")
-  verify_pair "$payload"
+  verify_pair "$payload" "$build"
   mkdir -p "$(dirname "$out")"
   local ready
   ready=$(mktemp -d "dist/.ready.XXXXXX")
@@ -264,8 +283,8 @@ package() {
 }
 
 verify_pair() {
-  local dir=$1 mode=${2:-full} signature mount actual_build
-  signature=$(validate "$dir")
+  local dir=$1 build=$2 signature mount
+  signature=$(validate "$dir" "$build")
   # SubjectPublicKeyInfo for Ed25519 has a fixed 12-byte DER header.
   python3 - "$pub" "$signature" "$work" <<'PY'
 import base64, pathlib, sys
@@ -276,7 +295,7 @@ p = pathlib.Path(directory)
 PY
   "${OPENSSL:-openssl}" pkeyutl -verify -pubin -keyform DER -inkey "$work/public.der" \
     -rawin -in "$dir/$name" -sigfile "$work/signature.bin"
-  if [[ $mode == metadata || ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]]; then return; fi
+  if [[ ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]]; then return; fi
   xcrun stapler validate "$dir/$name"
   spctl -a -t open --context context:primary-signature -vv "$dir/$name" 2>&1 | tee "$work/dmg.assessment"
   grep -Fx 'source=Notarized Developer ID' "$work/dmg.assessment"
@@ -285,7 +304,7 @@ PY
     trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true; rmdir "$mount"' EXIT
     hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dir/$name"
     local app="$mount/Pacemark.app" legal
-    audit_app "$app"
+    audit_app "$app" "$build"
     codesign --verify --deep --strict "$app"
     spctl -a -t exec -vv "$app" 2>&1 | tee "$work/app.assessment"
     grep -Fx 'source=Notarized Developer ID' "$work/app.assessment"
@@ -295,9 +314,6 @@ PY
       cmp "$legal" "$mount/$legal"
       cmp "$legal" "$app/Contents/Resources/$legal"
     done
-    actual_build=$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")
-    [[ $(python3 -I Scripts/release-metadata.py build "$dir/appcast.xml") == "$actual_build" ]] \
-      || die "Appcast build differs from signed app"
   )
 }
 
@@ -308,19 +324,18 @@ fetch_public() {
     retry_read curl -fsSL --connect-timeout 10 --max-time 45 "$prefix$asset" -o "$dir/$asset.tmp"
     mv "$dir/$asset.tmp" "$dir/$asset"
   done
-  verify_pair "$dir"
+  verify_pair "$dir" "$requested_build"
 }
 
 publish() {
-  local remote asset manifest build state size details local_size
+  local remote asset manifest state size details local_size problems build=$requested_build
   manifest=$(release_manifest) || die "Couldn't check the GitHub release for $tag"
   if [[ -n $manifest ]] && jq -e '.draft == false' <<<"$manifest" >/dev/null; then
+    fetch_public "$work/public"
     echo "$tag is already published"
     return
   fi
-  verify_pair "$out" metadata
-  build=$(python3 -I Scripts/release-metadata.py build "$out/appcast.xml")
-  [[ -z $requested_build || $requested_build == "$build" ]] || die "Appcast build changed"
+  verify_pair "$out" "$build"
   python3 -I Scripts/qa/live-smoke.py --verify ".build/live-smoke/$head/report.json" "$head" "$version" "$build"
   check_build "$out"
   if [[ -z $manifest ]]; then
@@ -349,6 +364,16 @@ publish() {
     retry_read gh release download "$tag" -R "$repo" -p "$asset" -D "$remote" --clobber
     cmp "$out/$asset" "$remote/$asset" || die "Draft has a different $asset"
   done
+  manifest=$(release_manifest) || die "Couldn't recheck the GitHub draft for $tag"
+  [[ -n $manifest ]] && jq -e '.draft == true' <<<"$manifest" >/dev/null || die "GitHub draft disappeared or changed before publishing $tag"
+  problems=$(jq -r --arg dmg "$name" '
+    [$dmg, ($dmg + ".sha256"), "appcast.xml"] as $expected
+    | .assets as $assets
+    | ($assets[] | .name as $name | select($expected | index($name) | not) | "Unexpected draft asset: \(.name)"),
+      ($expected[] as $name | [$assets[] | select(.name == $name)]
+        | select(length != 1 or .[0].state != "uploaded") | "Expected one uploaded draft asset: \($name)")
+  ' <<<"$manifest")
+  [[ -z $problems ]] || die "$problems"
   gh release edit "$tag" -R "$repo" --draft=false
   rm -rf "$remote"
 }
@@ -364,10 +389,6 @@ check_build() {
 promote() {
   local remote="$work/public"
   fetch_public "$remote"
-  if [[ -n $requested_build ]]; then
-    [[ $(python3 -I Scripts/release-metadata.py build "$remote/appcast.xml") == "$requested_build" ]] \
-      || die "Published appcast uses a different build"
-  fi
   if [[ ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} == 1 ]]; then
     local asset_sha asset_size
     asset_sha="sha256:$(shasum -a 256 "$remote/$name" | cut -d' ' -f1)"

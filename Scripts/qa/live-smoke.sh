@@ -97,12 +97,14 @@ else
     source_bundle=$2
     expected_build=$3
     echo "Waiting for the packaging build of $sha"
-    deadline=$((SECONDS + 300))
-    while [[ ! -d "$source_bundle" ]]; do
-        (( SECONDS < deadline )) || { echo "Packaging did not produce the smoke bundle" >&2; exit 1; }
-        sleep 1
-    done
-    [[ $(plutil -extract CFBundleVersion raw "$source_bundle/Contents/Info.plist") == "$expected_build" ]]
+    # release-cut owns the packaging deadline and cancels this worker on failure.
+    while [[ ! -d "$source_bundle" ]]; do sleep 1; done
+    plist="$source_bundle/Contents/Info.plist"
+    if [[ $(plutil -extract CFBundleVersion raw "$plist") != "$expected_build" ||
+          $(plutil -extract PacemarkSourceRevision raw "$plist" 2>/dev/null) != "$sha" ]]; then
+        echo "Live smoke bundle does not match commit $sha and build $expected_build: $source_bundle" >&2
+        exit 1
+    fi
 fi
 
 # Rename the complete bundle on the same volume. A crash during ditto can't leave

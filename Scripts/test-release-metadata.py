@@ -1,5 +1,6 @@
 """Check Sparkle version ordering, notes, and promotion on both platforms."""
 from contextlib import redirect_stderr
+import base64
 import hashlib
 import io
 import json
@@ -17,6 +18,7 @@ import xml.etree.ElementTree as ET
 SCRIPT = Path(__file__).with_name("release-metadata.py")
 RETRY = SCRIPT.with_name("release-retry.py")
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+PACEMARK = "{https://github.com/kezaer/pacemark}"
 
 
 def feed(path, *builds):
@@ -28,6 +30,27 @@ def feed(path, *builds):
         ET.SubElement(item, NS + "shortVersionString").text = f"2.0.{build}"
         ET.SubElement(item, "enclosure", {NS + "edSignature": "fixture"})
     ET.ElementTree(root).write(path)
+
+
+def release_assets(directory, version, build, revision):
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"Pacemark-{version}.dmg"
+    payload = b"signed bundle fixture"
+    (directory / name).write_bytes(payload)
+    (directory / f"{name}.sha256").write_text(f"{hashlib.sha256(payload).hexdigest()}  {name}\n")
+    appcast = directory / "appcast.xml"
+    feed(appcast, build)
+    tree = ET.parse(appcast)
+    item = tree.find("./channel/item")
+    item.find(NS + "shortVersionString").text = version
+    ET.SubElement(item, NS + "minimumSystemVersion").text = "15.0"
+    ET.SubElement(item, PACEMARK + "sourceRevision").text = revision
+    enclosure = item.find("enclosure")
+    enclosure.set("url", f"https://github.com/kezaer/pacemark/releases/download/v{version}/{name}")
+    enclosure.set("length", str(len(payload)))
+    enclosure.set(NS + "edSignature", base64.b64encode(bytes(64)).decode())
+    tree.write(appcast)
+    return name
 
 
 class MetadataTests(unittest.TestCase):
@@ -256,16 +279,43 @@ echo complete
         self.assertEqual(budgets, [300, 198])
         self.assertEqual(elapsed, 300)
 
-    def test_publish_attempts_a_failed_release_create_once(self):
+    def prepare_publish(self):
         scripts = self.root / "Scripts"
         scripts.mkdir()
         for name in ("release.sh", "release-common.sh", RETRY.name):
             shutil.copy(SCRIPT.with_name(name), scripts / name)
-        out = self.root / "dist/v1.0.0"
-        out.mkdir(parents=True)
-        name = "Pacemark-1.0.0.dmg"
-        (out / name).write_bytes(b"fixture")
-        (out / f"{name}.sha256").write_text(f"{hashlib.sha256(b'fixture').hexdigest()}  {name}\n")
+        out = self.root / "dist/v1.0.0/fixture-head"
+        release_assets(out, "1.0.0", 2, "fixture-head")
+        disk = self.root / "disk"
+        resources = disk / "Pacemark.app/Contents/Resources"
+        resources.mkdir(parents=True)
+        (disk / "Applications").symlink_to("/Applications")
+        for legal in ("LICENSE", "NOTICE"):
+            (self.root / legal).write_text(f"Fixture {legal}\n")
+            shutil.copyfile(self.root / legal, disk / legal)
+            shutil.copyfile(self.root / legal, resources / legal)
+        self.shim("hdiutil", '''
+case "$1" in
+    attach) cp -R "$FIXTURE/disk/." "$5" ;;
+    detach) rm -rf -- "$2/Applications" "$2/Pacemark.app" "$2/LICENSE" "$2/NOTICE" ;;
+    *) exit 97 ;;
+esac
+''')
+        self.shim("plutil", '''
+case "$2" in
+    SUFeedURL) echo https://kezaer.github.io/pacemark/appcast.xml ;;
+    SUPublicEDKey) echo CgeUbW5ihDn1NxWqJ1TW4lGPhb7lg5uuyEquG+bD8AA= ;;
+    CFBundleIdentifier) echo com.kezaer.pacemark ;;
+    CFBundleShortVersionString) echo 1.0.0 ;;
+    CFBundleVersion) echo 2 ;;
+    PacemarkSourceRevision) echo fixture-head ;;
+    LSMinimumSystemVersion) echo 15.0 ;;
+    *) exit 1 ;;
+esac
+''')
+        self.shim("spctl", 'echo "source=Notarized Developer ID"\n')
+        for tool in ("xcrun", "codesign"):
+            self.shim(tool, "exit 0\n")
         work = self.root / ".xcode-derived/release/v1.0.0/fixture-head"
         work.mkdir(parents=True)
         (work / "notes.md").write_text("Fixture notes\n")
@@ -288,11 +338,22 @@ echo 'curl: (22) The requested URL returned error: 404' >&2
 exit 22
 ''')
         self.shim("python3", '''
-case "$2" in
-    Scripts/release-retry.py) exec "$FIXTURE_PYTHON" "$@" ;;
-    Scripts/release-metadata.py) echo 2 ;;
-esac
+[[ ${2:-} != Scripts/qa/live-smoke.py ]] || exit 0
+exec "$FIXTURE_PYTHON" "$@"
 ''')
+        return out
+
+    def publish_fixture(self):
+        return subprocess.run(["/bin/bash", str(self.root / "Scripts/release.sh"), "publish", "v1.0.0"],
+                              cwd=self.root, capture_output=True, text=True, env={
+                                  **self.shim_environment(), "FIXTURE_PYTHON": sys.executable,
+                                  "PACEMARK_RELEASE_LOCKED": str(self.root),
+                                  "PACEMARK_PROMOTE_VERIFIED_LOCALLY": "0",
+                                  "OPENSSL": str(self.root / "bin/openssl"),
+                              })
+
+    def test_publish_attempts_a_failed_release_create_once(self):
+        self.prepare_publish()
         self.shim("gh", '''
 printf '%s\n' "$*" >> "$FIXTURE/gh.calls"
 case "$1 $2" in
@@ -301,13 +362,7 @@ case "$1 $2" in
     *) exit 97 ;;
 esac
 ''')
-        result = subprocess.run(["/bin/bash", str(scripts / "release.sh"), "publish", "v1.0.0"],
-                                cwd=self.root, capture_output=True, text=True, env={
-                                    **self.shim_environment(), "FIXTURE_PYTHON": sys.executable,
-                                    "PACEMARK_RELEASE_LOCKED": str(self.root),
-                                    "PACEMARK_PROMOTE_VERIFIED_LOCALLY": "0",
-                                    "OPENSSL": str(self.root / "bin/openssl"),
-                                })
+        result = self.publish_fixture()
         self.assertEqual(result.returncode, 35, result.stderr)
         calls = (self.root / "gh.calls").read_text().splitlines()
         self.assertEqual(len(calls), 2)
@@ -315,16 +370,165 @@ esac
         self.assertTrue(calls[1].startswith("release create "))
         self.assertEqual((self.root / "curl.calls").read_text(), "call\n")
 
+    def test_publish_rechecks_the_entire_draft_before_making_it_public(self):
+        out = self.prepare_publish()
+        manifest = {"tag_name": "v1.0.0", "draft": True, "assets": [
+            {"name": file.name, "state": "uploaded", "size": file.stat().st_size} for file in out.iterdir()
+        ]}
+        (self.root / "draft.json").write_text(json.dumps([[manifest]]))
+        self.shim("gh", '''
+case "$1 $2" in
+    'api repos/kezaer/pacemark/releases?per_page=100')
+        if [[ -f "$FIXTURE/read-once" ]]; then cat "$FIXTURE/final.json"
+        else touch "$FIXTURE/read-once"; cat "$FIXTURE/draft.json"; fi ;;
+    'release download') cp "$FIXTURE/dist/v1.0.0/fixture-head/$7" "$9/$7" ;;
+    'release edit') touch "$FIXTURE/published" ;;
+    *) exit 97 ;;
+esac
+''')
+        for extra in (True, False):
+            with self.subTest(extra=extra):
+                assets = manifest["assets"] + ([{"name": "old-installer.zip", "state": "uploaded"}] if extra else [])
+                (self.root / "final.json").write_text(json.dumps([[{**manifest, "assets": assets}]]))
+                (self.root / "read-once").unlink(missing_ok=True)
+                result = self.publish_fixture()
+                self.assertEqual(result.returncode, int(extra), result.stdout + result.stderr)
+                self.assertEqual((self.root / "published").exists(), not extra)
+                if extra:
+                    self.assertIn("Unexpected draft asset: old-installer.zip", result.stderr)
+
     def test_inline_notes_are_escaped_and_preserve_enclosure_metadata(self):
         notes, new = self.root / "notes.md", self.root / "new.xml"
         notes.write_text("## Changes\n- Fix <script>alert(1)</script>\n- Save A & B\n")
         feed(new, 23)
-        self.metadata("notes", new, notes)
+        revision = "a" * 40
+        self.metadata("notes", new, notes, revision)
         item = ET.parse(new).find("./channel/item")
+        self.assertEqual(item.findtext(PACEMARK + "sourceRevision"), revision)
         self.assertEqual(item.find("enclosure").get(NS + "edSignature"), "fixture")
         self.assertEqual(item.findtext("description"), "\n".join((
             "<h2>Changes</h2>", "<ul>", "<li>Fix &lt;script&gt;alert(1)&lt;/script&gt;</li>",
             "<li>Save A &amp; B</li>", "</ul>")))
+
+
+class PackagingTests(unittest.TestCase):
+    def test_recut_ignores_valid_packages_for_the_previous_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / "source"
+            scripts = repo / "Scripts"
+            scripts.mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+            for name in ("release.sh", "release-common.sh", RETRY.name):
+                shutil.copyfile(SCRIPT.with_name(name), scripts / name)
+            builder = scripts / "build-app.sh"
+            builder.write_text("#!/bin/bash\necho 'fixture reached package build'\nexit 73\n")
+            builder.chmod(0o755)
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("add", "Scripts")
+            git("-c", "commit.gpgsign=false", "commit", "-qm", "First cut")
+            first = git("rev-parse", "HEAD")
+            git("tag", "--annotate", "--no-sign", "v1.5.15", "-m", "Pacemark 1.5.15", "-m", "Build: 25")
+            git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Recut")
+            revision = git("rev-parse", "HEAD")
+            git("tag", "--force", "--annotate", "--no-sign", "v1.5.15", "-m", "Pacemark 1.5.15", "-m", "Build: 25")
+            git("update-ref", "refs/remotes/origin/main", revision)
+            remote = root / "remote.git"
+            git("clone", "-q", "--bare", str(repo), str(remote))
+            origin = "https://github.com/kezaer/pacemark.git"
+            git("remote", "add", "origin", origin)
+            git_proxy = root / "git"
+            git_proxy.write_text("""#!/bin/bash
+if [[ $1 == ls-remote && $2 == --refs && $3 == origin ]]; then
+  exec "$FIXTURE_GIT" ls-remote --refs "$FIXTURE_REMOTE" "${@:4}"
+fi
+exec "$FIXTURE_GIT" "$@"
+""")
+            git_proxy.chmod(0o755)
+
+            stale = repo / "dist/v1.5.15"
+            name = release_assets(stale, "1.5.15", 25, first)
+            appcast = stale / "appcast.xml"
+            tree = ET.parse(appcast)
+            item = tree.find("./channel/item")
+            revision_field = item.find(PACEMARK + "sourceRevision")
+            previous = stale / first
+            previous.mkdir()
+            for file in (stale / name, stale / f"{name}.sha256", appcast):
+                shutil.copyfile(file, previous / file.name)
+
+            openssl = root / "openssl"
+            openssl.write_text("#!/bin/bash\nif [[ $1 == version ]]; then echo 'OpenSSL 3.0.0'; fi\n")
+            openssl.chmod(0o755)
+            env = {**os.environ, "OPENSSL": str(openssl), "GIT_ALLOW_PROTOCOL": "file",
+                   "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_GIT": shutil.which("git"),
+                   "FIXTURE_REMOTE": str(remote)}
+
+            def package():
+                return subprocess.run(
+                    ["bash", str(scripts / "release.sh"), "package", "v1.5.15", "--build", "25"],
+                    cwd=repo, env=env, capture_output=True, text=True, timeout=15,
+                )
+
+            result = package()
+            self.assertEqual(result.returncode, 73, result.stdout + result.stderr)
+            self.assertIn("fixture reached package build", result.stdout)
+
+            shutil.copytree(previous, stale / revision)
+            result = package()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Appcast source revision differs from the release commit", result.stderr)
+            item.find(NS + "version").text = "24"
+            revision_field.text = revision
+            tree.write(stale / revision / "appcast.xml")
+            result = package()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Appcast build differs from the expected release build", result.stderr)
+
+    def test_codesign_retries_only_timestamp_service_failures(self):
+        command = r"""
+source "$1"
+calls=$2
+delays=$3
+message=$4
+failures=$5
+codesign() {
+  local attempts
+  attempts=$(wc -l < "$calls")
+  printf '%s\n' "$*" >> "$calls"
+  if (( attempts < failures )); then
+    printf '%s\n' "$message" >&2
+    return 42
+  fi
+}
+sleep() { printf '%s\n' "$1" >> "$delays"; }
+codesign_with_timestamp --force --sign Fixture Downloader.xpc
+"""
+        unavailable = "codesign: The timestamp service is not available."
+        for message, failures, expected_status, expected_delays in (
+            (unavailable, 2, 0, ["1", "2"]),
+            (unavailable, 99, 42, ["1", "2", "3"]),
+            ("codesign: no identity found", 1, 42, []),
+        ):
+            with self.subTest(message=message, failures=failures), tempfile.TemporaryDirectory() as directory:
+                calls, delays = (Path(directory) / name for name in ("calls", "delays"))
+                calls.touch()
+                delays.touch()
+                result = subprocess.run(
+                    ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
+                     str(calls), str(delays), message, str(failures)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(delays.read_text().splitlines(), expected_delays)
+                self.assertEqual(calls.read_text().splitlines(), [
+                    "--timestamp --force --sign Fixture Downloader.xpc",
+                ] * (1 + len(expected_delays)))
 
 
 if __name__ == "__main__":
