@@ -139,6 +139,10 @@ Agent access starts off. Turning it on starts a read-only MCP listener on `127.0
 
 Claude's `main` uses the all-models weekly quota, and its Fable quota appears in `fable`. Other Claude model quotas and Codex model counters are omitted. JSON reports pace as a number rounded to at most two decimal places.
 
+Both reports include a top-level `pacemark` object with the running app's `version` and `build` strings. Either field reads `"unknown"` when its bundle metadata is missing.
+
+An unreadable account or Antigravity pool includes `unreadable` (`signed_out` or `unavailable`) and a `detail` object with a diagnostic `code` and a `message` that explains the cause and recovery. Details use typed results and authored text. When known, `last_attempt_at` records the account's latest probe start in whole-second UTC. It preserves the original time if the clock moves backward. Resetting the account clears the timestamp.
+
 The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-18`. An initialize request supplies the protocol version, client capabilities and client name and version. Pacemark offers its newest version when the requested version is unsupported. The endpoint accepts one JSON-RPC message per request and requires a string or integer ID on requests that expect a response. An unknown tool returns an invalid-params error. A failure reported by a tool appears in the tool result.
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.

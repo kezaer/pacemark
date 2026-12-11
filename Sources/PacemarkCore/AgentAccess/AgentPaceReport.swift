@@ -41,19 +41,24 @@ public struct AgentPaceAccountInput: Sendable {
     let homeURL: URL?
     let snapshot: UsageSnapshot
     let health: AccountHealth
+    let capability: ProviderCapabilityState?
+    let lastAttemptAt: Date?
     var latestObservation: Date {
         snapshot.capturedAt ?? snapshot.windows.compactMap(\.observedAt).max() ?? .distantPast
     }
 
     public init(
         account: ProviderAccount, userLabel: String, ordinal: Int, homeURL: URL?, userHome: URL,
-        snapshot: UsageSnapshot, health: AccountHealth? = nil
+        snapshot: UsageSnapshot, health: AccountHealth? = nil,
+        capability: ProviderCapabilityState? = nil, lastAttemptAt: Date? = nil
     ) {
         self.account = AgentAccountLabel.resolve(userLabel, for: account, ordinal: ordinal)
         self.home = homeURL.map { AgentAccountHome.exportedPath($0, userHome: userHome) } ?? "unavailable"
         self.homeURL = homeURL
         self.snapshot = snapshot
         self.health = health ?? snapshot.accountHealth
+        self.capability = capability
+        self.lastAttemptAt = lastAttemptAt
     }
 }
 
@@ -81,15 +86,26 @@ public enum AgentPaceReport {
         }
     }
 
-    public static func encodeAccounts(_ entries: [AgentPaceEntry]) throws -> Data {
+    public static func encodeAccounts(
+        _ entries: [AgentPaceEntry], bundleInfo: [String: Any] = Bundle.main.infoDictionary ?? [:]
+    ) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(Report(accounts: entries))
+        return try encoder.encode(Report(accounts: entries, pacemark: .init(
+            version: bundleInfo["CFBundleShortVersionString"] as? String ?? "unknown",
+            build: bundleInfo["CFBundleVersion"] as? String ?? "unknown"
+        )))
     }
 
     private struct Report: Encodable {
+        struct Version: Encodable {
+            let version: String
+            let build: String
+        }
+
         let accounts: [AgentPaceEntry]
+        let pacemark: Version
     }
 
     private static func entries(
@@ -149,7 +165,8 @@ public enum AgentPaceReport {
         pool: AgentPool? = nil, t3Instances: [String]
     ) -> AgentPaceEntry {
         AgentPaceEntry(provider: provider.raw, account: account.account, home: account.home,
-                       observedAt: nil, main: nil, fiveHour: nil, fable: nil, pool: pool, unreadable: reason,
+                       observedAt: nil, main: nil, fiveHour: nil, fable: nil, pool: pool,
+                       unreadable: (reason, AgentPaceDetail(account: account, pool: pool)),
                        t3Instances: t3Instances)
     }
 

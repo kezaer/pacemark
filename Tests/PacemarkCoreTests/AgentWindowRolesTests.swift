@@ -163,6 +163,9 @@ struct AgentWindowRolesTests {
         let geminiOnly = AntigravityProvider.windows(for: usage.buckets.filter { $0.pool == .gemini })
         let missing = try #require(report(.antigravity, windows: geminiOnly).first { $0.pool == .claudeGPT })
         #expect(missing.unreadable == .unavailable)
+        #expect(missing.detail?.code == "pool_missing")
+        #expect(missing.detail?.message.contains("Claude and GPT") == true)
+        #expect(bothActive.allSatisfy { $0.detail == nil })
         #expect(missing.observedAt == nil)
         #expect(missing.main == nil)
 

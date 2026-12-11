@@ -250,7 +250,7 @@ struct AgentT3InstancesTests {
 
         // An empty list can't reach the wire even if a caller passes one.
         let direct = AgentPaceEntry(provider: "codex", account: "x", home: "~/x", observedAt: nil, main: nil,
-                                    fiveHour: nil, fable: nil, pool: nil, unreadable: .unavailable, t3Instances: [])
+                                    fiveHour: nil, fable: nil, pool: nil, unreadable: nil, t3Instances: [])
         #expect(direct.t3Instances == nil)
         let encoded = String(decoding: try AgentPaceReport.encodeAccounts([direct]), as: UTF8.self)
         #expect(!encoded.contains("t3_instances"))

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import PacemarkCore
 
@@ -22,6 +23,7 @@ struct AgentPaceReportTests {
         let object = try #require(json.first)
         #expect(object["observed_at"] as? String == "2027-01-15T06:59:59Z")
         #expect(object["five_hour"] as? [String: String] == ["exhausted_until": "2027-01-15T09:00:00Z"])
+        // AgentPaceModels omits absent fields, including detail on readable entries.
         #expect(Set(object.keys) == ["provider", "account", "home", "observed_at", "main", "five_hour"])
         #expect((object["main"] as? [String: Any])?["period"] as? String == "weekly")
         let encoded = String(decoding: try AgentPaceReport.encodeAccounts(entries), as: UTF8.self)
@@ -54,10 +56,10 @@ struct AgentPaceReportTests {
         #expect(json[1]["main"] == nil)
     }
 
-    @Test func unreadableEntriesHaveOnlyIdentityAndTypedReason() throws {
+    @Test func unreadableEntriesIncludeDetailAlongsideTheExistingReason() throws {
         let snapshots: [UsageSnapshot] = [
             .stale(for: .codex, reason: .providerSetup(.codexAuthAbsent)),
-            .stale(for: .claude, reason: .decode("failure@example.test")),
+            .stale(for: .claude, reason: .decode("Invalid status report")),
             .pending(for: .antigravity),
             .init(providerID: .opencode, windows: [
                 .init(kind: .weekly, utilization: 4, resetSchedule: .unresolved(.absent),
@@ -67,17 +69,160 @@ struct AgentPaceReportTests {
         let input = AgentPaceInput(accounts: snapshots.map { self.input($0) }, now: now)
         let entries = AgentPaceReport.entries(input, provider: nil)
         let json = try objects(entries)
-        #expect(json.allSatisfy { Set($0.keys) == ["provider", "account", "home", "unreadable"] })
+        #expect(json.allSatisfy { Set($0.keys) == ["provider", "account", "home", "unreadable", "detail"] })
         #expect(json.compactMap { $0["unreadable"] as? String } == ["signed_out", "unavailable", "unavailable", "unavailable"])
+        #expect(entries.compactMap { $0.detail?.code } == ["codex_auth_absent", "decode_failed", "no_reading_yet", "no_usable_reading"])
+    }
+
+    @Test(arguments: [
+        (.grokCLIMissing, .unavailable, "grok_cli_missing", "curl -fsSL https://x.ai/cli/install.sh | bash"),
+        (.grokUpdateRequired, .unavailable, "grok_update_required", "grok update"),
+        (.grokAuthAbsent, .signedOut, "grok_auth_absent", "grok login"),
+        (.grokPermissionDenied, .unavailable, "grok_permission_denied", "check access"),
+        (.grokUnsafePermissions, .unavailable, "grok_unsafe_permissions", "restore private access"),
+        (.grokMalformedAuth, .unavailable, "grok_malformed_auth", "grok login"),
+        (.grokCredentialIO, .unavailable, "grok_credential_io", "Check Now"),
+        (.grokRejectedAuth, .signedOut, "grok_rejected_auth", "grok login"),
+        (.grokTransientCapture, .unavailable, "transient_capture", "Check Now"),
+    ] as [(ProviderSetupOutcome, AgentUnreadableReason, String, String)])
+    func grokSetupDetailsKeepTheExistingReason(
+        _ setup: ProviderSetupOutcome, _ unreadable: AgentUnreadableReason, _ code: String, _ recovery: String
+    ) throws {
+        let snapshot = UsageSnapshot.stale(for: .grok, reason: .providerSetup(setup))
+        let entry = try #require(AgentPaceReport.entries(.init(accounts: [input(snapshot)], now: now), provider: .grok).first)
+        let detail: AgentPaceDetail = try #require(entry.detail)
+        #expect(entry.unreadable == unreadable)
+        #expect(detail.code == code)
+        #expect(detail.message.contains(recovery))
+        #expect(detail.lastAttemptAt == nil)
+        if setup == .grokCLIMissing {
+            #expect(detail.message.contains("Grok Bot desktop app"))
+        }
+    }
+
+    @Test func antigravitySetupAndGenericSignOutGetSeparateCodes() {
+        let snapshots: [UsageSnapshot] = [
+            .stale(for: .antigravity, reason: .providerSetup(.antigravityUnsupportedClient)),
+            .stale(for: .codex, reason: .notLoggedIn("Sign in required")),
+            .stale(for: .claude, reason: .providerSetup(.claudeTrustRequired)),
+        ]
+        let accounts = snapshots.map { input($0) }
+        let entries = AgentPaceReport.entries(.init(accounts: accounts, now: now), provider: nil)
+        #expect(entries.map(\.unreadable) == [.unavailable, .signedOut, .unavailable])
+        #expect(entries.compactMap { $0.detail?.code } == ["antigravity_unsupported_client", "signed_out", "claude_trust_required"])
+        #expect(entries.first?.detail?.message.contains("could not verify that the status command finished without a model turn") == true)
+        #expect(entries.first?.detail?.message.contains("Update the selected Antigravity CLI") == true)
+        #expect(entries.first?.detail?.message.contains("If it is already current, report") == true)
     }
 
     @MainActor
-    @Test func onlyTransientContinuityExportsRetainedQuota() throws {
+    @Test func lastAttemptUsesTheProbeStartAcrossCadenceCorrectionsAndClearsOnReset() async {
+        let clock = Mutex(now)
         let key = ProviderAccount.builtIn(for: .codex).key
+        let provider = StubProvider(
+            id: .codex, displayName: "Codex",
+            snapshot: .stale(for: .codex, reason: .transient("Fixture timeout"))
+        )
+        let store = UsageStore(
+            providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+            accountStorage: DemoAccountStorage(), now: { clock.withLock { $0 } }
+        )
+        func lastAttempt() -> Date? {
+            AgentPaceReport.entries(store.agentPaceInput(now: clock.withLock { $0 }), provider: .codex)
+                .first?.detail?.lastAttemptAt
+        }
+        await store.refreshAccount(key)
+        #expect(lastAttempt() == now)
+
+        // Recomputing the wake after a clock correction clamps the cadence record.
+        let earlier = now.addingTimeInterval(-3600)
+        clock.withLock { $0 = earlier }
+        _ = store.scheduler.wakeDelay()
+        #expect(lastAttempt() == now)
+
+        store.invalidateUsageForAccountReset(key)
+        #expect(lastAttempt() == nil)
+        await store.refreshAccount(key)
+        #expect(lastAttempt() == earlier)
+    }
+
+    @MainActor
+    @Test func reportOmitsLastSuccessAtAfterASuccessfulProbe() async throws {
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let live = UsageSnapshot.live(.codex, windows: [
+            .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(86_400))
+        ], at: now)
+        let provider = MutableStubProvider(id: .codex, displayName: "Codex", snapshot: live)
+        let store = UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+                               accountStorage: DemoAccountStorage(), now: { now })
+        await store.refreshAccount(key)
+        let readable = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
+        #expect(readable.first?.main?.usedPercent == 25)
+
+        provider.set(.stale(for: .codex, reason: .providerSetup(.codexAuthAbsent)))
+        await store.refreshAccount(key)
+        let unreadable = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
+        #expect(unreadable.first?.unreadable == .signedOut)
+        let detail = try #require(objects(unreadable).first?["detail"] as? [String: Any])
+        #expect(detail["last_attempt_at"] as? String == "2027-01-15T08:00:00Z")
+        for entries in [readable, unreadable] {
+            let json = try AgentPaceReport.encodeAccounts(entries)
+            #expect(!String(decoding: json, as: UTF8.self).contains(#""last_success_at""#))
+        }
+    }
+
+    @Test func providerErrorPayloadsNeverReachDetailMessages() throws {
+        let body = "person@example.test sk-proj-fixture-token fixture-account-id"
+        let failures: [FailureReason] = [.transient(body), .needsReauth(body), .scopeDenied(body), .decode(body), .notLoggedIn(body)]
+        for failure in failures {
+            let snapshot = UsageSnapshot.stale(for: .claude, reason: failure)
+            let accounts = [input(snapshot)]
+            let entries = AgentPaceReport.entries(.init(accounts: accounts, now: now), provider: nil)
+            let message = try #require(entries.first?.detail?.message)
+            #expect(!message.contains("@"))
+            #expect(!message.contains("sk-"))
+            #expect(!message.contains("fixture-account-id"))
+        }
+    }
+
+    @MainActor
+    @Test func claudeCapabilityFailureExplainsAnUnreadablePendingAccount() async {
+        let provider = CapabilityStubProvider(
+            id: .claude, accountID: .primary, displayName: "Claude",
+            result: .init(snapshot: .pending(for: .claude), capability: .confirmedAbsent)
+        )
+        let store = UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+                               accountStorage: DemoAccountStorage(), now: { now })
+        await store.refreshAll()
+        let entry = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .claude).first
+        #expect(store.snapshot(for: .claude).freshness == .pending)
+        #expect(entry?.unreadable == .unavailable)
+        #expect(entry?.detail?.code == "claude_cli_missing")
+        #expect(entry?.detail?.lastAttemptAt == now)
+    }
+
+    @Test func grokReportIncludesExactDetailAndVersionJSON() throws {
+        let captured = now.addingTimeInterval(-3600)
+        let snapshot = UsageSnapshot(providerID: .grok, windows: [], planLabel: nil, capturedAt: captured,
+                                     freshness: .stale(.providerSetup(.grokUpdateRequired)))
+        let account = input(snapshot, lastAttemptAt: now)
+        let entries = AgentPaceReport.entries(.init(accounts: [account], now: now), provider: .grok)
+        let json = try AgentPaceReport.encodeAccounts(entries, bundleInfo: [
+            "CFBundleShortVersionString": "1.5.16", "CFBundleVersion": "161",
+        ])
+        let expected = #"{"accounts":[{"account":"default","detail":{"code":"grok_update_required","last_attempt_at":"2027-01-15T08:00:00Z","message":"Pacemark tried `x.ai/billing` over ACP and checked `grok help usage`, finding that this CLI build supports neither billing nor `grok usage --json`. This is a local CLI compatibility issue, so run `grok update` for a build with `grok usage`, or run `grok update --channel unified` if the legacy CLI stays on its old channel."},"home":"~/.fixture","provider":"grok","unreadable":"unavailable"}],"pacemark":{"build":"161","version":"1.5.16"}}"#
+        #expect(String(decoding: json, as: UTF8.self) == expected)
+    }
+
+    @MainActor
+    @Test func onlyTransientContinuityExportsRetainedQuota() async throws {
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let captured = now.addingTimeInterval(-600)
         let reading = UsageSnapshot(providerID: .codex, windows: [
             .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(86_400))
-        ], planLabel: nil, capturedAt: now, freshness: .live)
-        let provider = StubProvider(id: .codex, displayName: "Codex", snapshot: reading)
+        ], planLabel: nil, capturedAt: captured, freshness: .live)
+        let signOut = UsageSnapshot.stale(for: .codex, reason: .providerSetup(.codexAuthAbsent))
+        let provider = StubProvider(id: .codex, displayName: "Codex", snapshot: signOut)
         let store = UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
                                accountStorage: DemoAccountStorage(), now: { now })
         func merge(_ snapshot: UsageSnapshot) {
@@ -87,14 +232,16 @@ struct AgentPaceReportTests {
         merge(.stale(for: .codex, reason: .transient("Fixture timeout")))
         let retained = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
         #expect(retained.first?.main?.usedPercent == 25)
-        #expect(retained.first?.observedAt == now)
+        #expect(retained.first?.observedAt == captured)
 
-        merge(.stale(for: .codex, reason: .providerSetup(.codexAuthAbsent)))
+        // Exercise the real attempt timestamp through UsageStore+AgentPace.
+        await store.refreshAccount(key)
         #expect(store.snapshot(for: key).windows.first?.utilization == 25)
         let signedOut = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
         let encoded = try #require(objects(signedOut).first)
-        #expect(Set(encoded.keys) == ["provider", "account", "home", "unreadable"])
+        #expect(Set(encoded.keys) == ["provider", "account", "home", "unreadable", "detail"])
         #expect(encoded["unreadable"] as? String == "signed_out")
+        #expect(signedOut.first?.detail?.lastAttemptAt == now)
     }
 
     @Test func theOldestEmittedObservationWinsAndAnOmittedWindowDoesNotCount() {
@@ -351,12 +498,27 @@ struct AgentPaceReportTests {
             let object = try #require(JSONSerialization.jsonObject(with: schema) as? [String: Any])
             #expect(object["type"] as? String == "object")
         }
-        #expect(String(decoding: try AgentPaceReport.encodeAccounts([]), as: UTF8.self) == #"{"accounts":[]}"#)
+        let schema = try #require(JSONSerialization.jsonObject(with: AgentPaceTool.outputSchemaJSON) as? [String: Any])
+        #expect(schema["required"] as? [String] == ["accounts", "pacemark"])
+        let fields = try #require(schema["properties"] as? [String: Any])
+        let accounts = try #require(fields["accounts"] as? [String: Any])
+        let item = try #require(accounts["items"] as? [String: Any])
+        #expect(item["dependentRequired"] as? [String: [String]] == ["unreadable": ["detail"], "detail": ["unreadable"]])
+        let properties = try #require(item["properties"] as? [String: Any])
+        let detail = try #require(properties["detail"] as? [String: Any])
+        #expect(detail["required"] as? [String] == ["code", "message"])
+        let detailFields = try #require(detail["properties"] as? [String: Any])
+        #expect(Set(detailFields.keys) == ["code", "message", "last_attempt_at"])
+        let empty = try AgentPaceReport.encodeAccounts([], bundleInfo: [:])
+        #expect(String(decoding: empty, as: UTF8.self) == #"{"accounts":[],"pacemark":{"build":"unknown","version":"unknown"}}"#)
     }
 
-    private func input(_ snapshot: UsageSnapshot, label: String = "", home: URL? = nil) -> AgentPaceAccountInput {
+    private func input(
+        _ snapshot: UsageSnapshot, label: String = "", home: URL? = nil, lastAttemptAt: Date? = nil
+    ) -> AgentPaceAccountInput {
         .init(account: .builtIn(for: snapshot.providerID), userLabel: label, ordinal: 2,
-              homeURL: home ?? userHome.appendingPathComponent(".fixture"), userHome: userHome, snapshot: snapshot)
+              homeURL: home ?? userHome.appendingPathComponent(".fixture"), userHome: userHome,
+              snapshot: snapshot, lastAttemptAt: lastAttemptAt)
     }
 
     private func objects(_ entries: [AgentPaceEntry]) throws -> [[String: Any]] {

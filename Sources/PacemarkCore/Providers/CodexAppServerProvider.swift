@@ -310,7 +310,7 @@ struct CodexHomeReading: Sendable, Equatable {
 }
 
 enum CodexAppServerFailure: Sendable, Equatable {
-    case cliMissing, homeMissing, signedOut, nonSubscriptionLogin, unsupportedServer
+    case cliMissing, homeMissing, signedOut, nonSubscriptionLogin, unsupportedServer, unrecognizedResponse
     case transient(Cause)
 
     enum Cause: String, Codable, Sendable, Equatable { case spawnFailed, deadline, unexpectedExit, overflow, serverError }
@@ -324,6 +324,7 @@ enum CodexAppServerFailure: Sendable, Equatable {
             else { .codexAuthAbsent }
         case .nonSubscriptionLogin: .codexAPIKeyHome
         case .unsupportedServer: .codexAppServerUnsupported
+        case .unrecognizedResponse: .codexAppServerResponseUnrecognized
         case .transient: .codexAppServerUnavailable
         }
     }
@@ -386,7 +387,7 @@ enum CodexAppServerClassifier {
         }
         guard let before, let after = decode(AccountResult.self, from: replies[.accountAfter]),
               let limits = decode(LimitsResult.self, from: replies[.rateLimits])
-        else { return .failed(.unsupportedServer) }
+        else { return .failed(.unrecognizedResponse) }
 
         let identities = bracket(before: before, after: after, limitsAccountID: limits.accountId)
         var buckets = [limits.rateLimits.bucket(label: nil)]
@@ -576,7 +577,7 @@ struct CodexResetOperation: Sendable {
         case .failed(.homeMissing): return .failure(.stopped(.couldNotStart))
         case .failed(.nonSubscriptionLogin): return .failure(.stopped(.subscriptionRequired))
         case .failed(.cliMissing): return .failure(.stopped(.installCodex))
-        case .failed(.unsupportedServer): return .failure(.stopped(.updateCodex))
+        case .failed(.unsupportedServer), .failed(.unrecognizedResponse): return .failure(.stopped(.updateCodex))
         case .failed(.transient(.spawnFailed)), .failed(.transient(.unexpectedExit)):
             return .failure(.stopped(.couldNotStart))
         case .failed(.transient(.overflow)), .failed(.transient(.serverError)): return .failure(.stopped(.unexpectedReply))

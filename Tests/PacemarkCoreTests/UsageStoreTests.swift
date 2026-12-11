@@ -783,6 +783,10 @@ struct UsageStoreTests {
         let store = UsageStore(providers: [provider], preferences: freshPreferences())
         await store.refreshAll()
         #expect(store.snapshot(for: .claude).freshness == .stale(.providerSetup(.claudeTrustRequired)))
+        func entry() -> AgentPaceEntry? {
+            AgentPaceReport.entries(store.agentPaceInput(now: reset), provider: .claude).first
+        }
+        #expect(entry()?.detail?.code == "claude_trust_required")
 
         provider.setResult(UsageProviderFetchResult(
             snapshot: .stale(for: .claude, reason: .transient("Claude capability unavailable")),
@@ -792,6 +796,12 @@ struct UsageStoreTests {
 
         #expect(store.snapshot(for: .claude).freshness == .stale(.providerSetup(.claudeTrustRequired)))
         #expect(store.providerCapabilities[.claude]?.state == .inconclusive(.shellTimeout))
+        let report = entry()
+        #expect(report?.unreadable == .unavailable)
+        #expect(report?.detail?.code == "claude_cli_discovery_failed")
+        #expect(report?.detail?.message.contains("login shell timed out") == true)
+        #expect(report?.detail?.message.contains("earlier attempt stopped at workspace approval") == true)
+        #expect(report?.detail?.message.contains("approve the workspace") == false)
     }
 
     @Test func providerCapabilityFailureDoesNotSettleAccountSetupSession() async {

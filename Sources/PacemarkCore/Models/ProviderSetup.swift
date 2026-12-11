@@ -158,6 +158,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
     case codexSignedOutInT3
     case codexSignedOutInFolder
     case codexAppServerUnsupported
+    case codexAppServerResponseUnrecognized
     case codexAPIKeyHome
     case codexHomeMissing
     case codexAppServerUnavailable
@@ -242,7 +243,8 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
         case .claudeTransientCapture: "Couldn’t read Claude usage, retrying"
         case .codexCLIMissing: ProviderSignInCopy.cliMissing(for: .codex)
         case .codexSignedOutInT3, .codexSignedOutInFolder: "Sign in to Codex for this folder"
-        case .codexAppServerUnsupported: "Update the Codex CLI for this account to read usage"
+        case .codexAppServerUnsupported, .codexAppServerResponseUnrecognized:
+            "Update the Codex CLI for this account to read usage"
         case .codexAPIKeyHome: "Sign in with a ChatGPT subscription to see Codex usage"
         case .codexHomeMissing: "Pacemark can’t find this Codex folder"
         case .codexAppServerUnavailable: "Couldn’t read Codex usage, retrying"
@@ -405,7 +407,7 @@ public enum ProviderSetupOutcome: String, Codable, Sendable, Equatable, Hashable
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,
                   secondaryLabel: "Check Now", secondaryAction: .checkNow,
                   automaticPolicy: .boundedChecksAfterHandoff)
-        case .codexAppServerUnsupported, .codexHomeMissing, .codexAppServerUnavailable:
+        case .codexAppServerUnsupported, .codexAppServerResponseUnrecognized, .codexHomeMissing, .codexAppServerUnavailable:
             .init(status: message, primaryLabel: "Check Now", primaryAction: .checkNow)
         case .codexAuthAbsent:
             .init(status: message, primaryLabel: ProviderSignInCopy.button, primaryAction: .connectCodex,

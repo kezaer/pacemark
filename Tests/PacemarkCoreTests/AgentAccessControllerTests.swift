@@ -512,6 +512,10 @@ struct AgentAccessControllerTests {
             {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_pace","arguments":{"provider":"codex"}}}
             """#)
         let structured = try #require(result["structuredContent"] as? [String: Any])
+        #expect(structured["pacemark"] as? [String: String] == [
+            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+            "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+        ])
         let accounts = try #require(structured["accounts"] as? [[String: Any]])
         #expect(accounts.count == 1)
         let account = try #require(accounts.first)

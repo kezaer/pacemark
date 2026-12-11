@@ -85,6 +85,9 @@ final class AccountProbeScheduler {
     weak var host: (any AccountProbeSchedulerHost)?
 
     private var records: [AccountKey: LaneSchedule.AccountRecord] = [:]
+    // Agent diagnostics use the wall-clock start, independent of cadence corrections.
+    private var probeStarts: [AccountKey: Date] = [:]
+    private var probeCapabilities: [AccountKey: ProviderCapabilityState] = [:]
     private var laneOf: [AccountKey: ProviderPollingLane] = [:]
     /// Registration order (registry display order, primary first): the tie-break among
     /// equally overdue accounts, so a launch pass fills rows in the order the user sees.
@@ -150,6 +153,8 @@ final class AccountProbeScheduler {
 
     func unregister(_ key: AccountKey) {
         records.removeValue(forKey: key)
+        probeStarts.removeValue(forKey: key)
+        probeCapabilities.removeValue(forKey: key)
         order.removeAll { $0 == key }
         if let lane = laneOf.removeValue(forKey: key) {
             lanes[lane]?.priority.removeAll { $0 == key }
@@ -179,6 +184,8 @@ final class AccountProbeScheduler {
     /// A reset keeps the lane's measured log and the slot's normal spacing, but ends
     /// the previous login's retry streak and pending automatic recovery.
     func resetAccount(_ key: AccountKey) {
+        probeStarts.removeValue(forKey: key)
+        probeCapabilities.removeValue(forKey: key)
         guard var record = records[key] else { return }
         record.consecutiveFailures = 0
         record.lastFailureEnd = nil
@@ -394,6 +401,9 @@ final class AccountProbeScheduler {
 
     // MARK: Cadence readouts (KTD4, KTD12)
 
+    func lastAttemptAt(for key: AccountKey) -> Date? { probeStarts[key] }
+    func lastProbeCapability(for key: AccountKey) -> ProviderCapabilityState? { probeCapabilities[key] }
+
     private func effectiveInterval(
         in lane: ProviderPollingLane, records: [LaneSchedule.AccountRecord], chosen: TimeInterval
     ) -> TimeInterval {
@@ -555,6 +565,7 @@ final class AccountProbeScheduler {
             }
             provider = source
             start = host.schedulerNow
+            probeStarts[key] = start
             budgetStart = host.schedulerBudgetNow
             startAwake = host.schedulerAwakeTime
             if let stored = records[key] {
@@ -624,6 +635,7 @@ final class AccountProbeScheduler {
             requeueAfterIdentityRefusal(key)
         }
         let accepted = liveHost.schedulerMerge(key: key, result: result, attachmentGeneration: attachment)
+        if accepted { probeCapabilities[key] = result.capability }
         // After the merge, so a pill calms on the number it just fetched.
         liveHost.schedulerProbeDidEnd(key)
         // A result the store refused (reset, handoff boundary, detached row) says nothing
