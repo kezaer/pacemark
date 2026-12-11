@@ -172,12 +172,49 @@ struct CodexAppServerProviderTests {
         capture.replies[.rateLimits] = Data(#"{"error":{"code":-32601}}"#.utf8)
         #expect(CodexAppServerClassifier.classify(capture) == .failed(.unsupportedServer))
         capture.replies[.rateLimits] = reply("{}")
-        #expect(CodexAppServerClassifier.classify(capture) == .failed(.unsupportedServer))
+        #expect(CodexAppServerClassifier.classify(capture) == .failed(.unrecognizedResponse))
         capture.replies.removeValue(forKey: .rateLimits)
         capture.timedOut = true
         #expect(CodexAppServerClassifier.classify(capture) == .failed(.transient(.deadline)))
         capture.overflowed = true
         #expect(CodexAppServerClassifier.classify(capture) == .failed(.transient(.overflow)))
+    }
+
+    @Test func usageReportDistinguishesCodexResponseShapeFromUnsupportedRPC() async throws {
+        let home = try fixtureDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        var capture = transcript(plan: "pro")
+        capture.replies[.rateLimits] = reply(#"{"usage":{"windows":[]}}"#)
+        let conversation = CodexConversationFixture(capture)
+        let provider = CodexAppServerProvider(
+            accountID: .primary, home: .local(home),
+            resolveExecutable: { _ in "/fixture/bin/codex" }, conversation: conversation, now: { .distantPast }
+        )
+        func report(_ result: UsageProviderFetchResult) throws -> AgentPaceEntry {
+            let account = AgentPaceAccountInput(
+                account: .builtIn(for: .codex), userLabel: "", ordinal: 1,
+                homeURL: home, userHome: home.deletingLastPathComponent(), snapshot: result.snapshot
+            )
+            return try #require(AgentPaceReport.entries(.init(accounts: [account], now: .distantPast), provider: .codex).first)
+        }
+
+        let changed = await provider.fetchResult()
+        #expect(changed.cliVersion == "v0.171.0")
+        #expect(changed.snapshot.freshness == .stale(.providerSetup(.codexAppServerResponseUnrecognized)))
+        #expect(ProviderSetupOutcome.codexAppServerResponseUnrecognized.message == ProviderSetupOutcome.codexAppServerUnsupported.message)
+        let malformed = try report(changed)
+        #expect(malformed.unreadable == .unavailable)
+        #expect(malformed.detail?.code == "codex_app_server_response_unrecognized")
+        #expect(malformed.detail?.message.contains("Pacemark's decoder could not interpret the response") == true)
+        #expect(malformed.detail?.message.contains("report this as a Pacemark bug and include the Codex CLI version") == true)
+
+        capture.replies[.rateLimits] = Data(#"{"error":{"code":-32601}}"#.utf8)
+        await conversation.replace(with: capture)
+        let rejected = await provider.fetchResult()
+        #expect(rejected.snapshot.freshness == .stale(.providerSetup(.codexAppServerUnsupported)))
+        let unsupported = try report(rejected)
+        #expect(unsupported.unreadable == .unavailable)
+        #expect(unsupported.detail?.code == "codex_app_server_unsupported")
     }
 
     enum RateLimitsRead: CaseIterable {

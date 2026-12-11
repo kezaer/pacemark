@@ -167,6 +167,7 @@ public final class UsageStore {
     let accountRegistry: AccountRegistry?
     let accountStorage: any AccountStorageManaging
     let continuityCache: (any UsageContinuityCaching)?
+    @ObservationIgnored var lastUsageObservations: [AccountKey: UsageObservation]
     /// Default-login plan KTD4: which account each row is bound to, and the accounts that
     /// left. Nil in demos, harnesses and most tests, which leaves every row as it was.
     let defaultLoginRecordStore: (any DefaultLoginRecordStoring)?
@@ -348,6 +349,10 @@ public final class UsageStore {
         // Uniquing, never trapping: a duplicated persisted account entry must degrade
         // to one row, not a launch crash loop (code-review finding).
         let cachedSnapshots = continuityCache?.load() ?? [:]
+        let cachedObservations = continuityCache?.loadLastObservations() ?? [:]
+        self.lastUsageObservations = cachedObservations.filter { key, _ in
+            providers.contains { $0.accountKey == key }
+        }
         let restorationDate = now()
         self.snapshots = Dictionary(
             providers.map { provider in
@@ -1143,6 +1148,9 @@ public final class UsageStore {
             with: prior,
             at: now()
         )
+        if fresh.freshness == .live {
+            lastUsageObservations[key] = UsageObservation(fresh, prior: lastUsageObservations[key])
+        }
         if key.providerID == .antigravity {
             if fresh.freshness == .live {
                 lastAntigravitySignOutTarget = nil
@@ -1264,11 +1272,7 @@ public final class UsageStore {
         } else {
             saves = !snapshot.windows.isEmpty
         }
-        if saves {
-            continuityCache?.save(snapshot, for: key)
-        } else {
-            continuityCache?.remove(for: key)
-        }
+        continuityCache?.save(saves ? snapshot : nil, observation: lastUsageObservations[key], for: key)
         defaultLoginDidUpdateContinuity(for: key, removed: !saves)
     }
 

@@ -373,6 +373,7 @@ extension UsageStore {
         notificationCoordinator?.purge(for: key)
         purgeHistory(for: key)
         snapshots[key] = .pending(for: key.providerID)
+        lastUsageObservations[key] = nil
         continuityCache?.remove(for: key)
         defaultLoginDidClear(key)
         // U10: the reset clears the row's binding, so a merged built-in shows again here.
@@ -670,6 +671,7 @@ extension UsageStore {
         providers.removeAll { $0.accountKey == key }
         scheduler.unregister(key)
         snapshots.removeValue(forKey: key)
+        lastUsageObservations.removeValue(forKey: key)
         observedCLIVersions.removeValue(forKey: key)
     }
 
@@ -866,6 +868,7 @@ extension UsageStore {
             removeProvider(for: account.key)
         }
         let cached = continuityCache?.load() ?? [:]
+        let cachedObservations = continuityCache?.loadLastObservations() ?? [:]
         for account in desired {
             if let existing = previous[account.key] {
                 if existing.origin != account.origin { swapProvider(account, using: providerFactory) }
@@ -876,6 +879,7 @@ extension UsageStore {
                 snapshots[account.key] = Self.restoredSnapshot(
                     cached[account.key], for: providerID, after: now()
                 )
+                lastUsageObservations[account.key] = cachedObservations[account.key]
                 setupCoordinator?.markReinstated(account.key)
             }
             if account.borrowedHome != nil {

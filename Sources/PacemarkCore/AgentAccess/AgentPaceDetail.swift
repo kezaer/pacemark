@@ -18,17 +18,7 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
         message = diagnosis.message
         lastAttemptAt = account.lastAttemptAt
 
-        let snapshot = account.snapshot
-        if let pool {
-            let windowPool: AntigravityRowLabels.Pool = pool == .gemini ? .gemini : .other
-            let poolWindows = snapshot.windows.filter { AntigravityRowLabels.parse($0.kind)?.pool == windowPool }
-            // A capture for Gemini gives no timestamp for the Claude & GPT pool, or vice versa.
-            lastSuccessAt = poolWindows.compactMap { $0.observedAt ?? $0.freshness.observedAt }.max()
-        } else {
-            lastSuccessAt = snapshot.capturedAt ?? snapshot.windows.compactMap {
-                $0.observedAt ?? $0.freshness.observedAt
-            }.max()
-        }
+        lastSuccessAt = account.lastObservation.date(for: pool)
     }
 
     // Diagnostics use authored text and fixed command names. Never interpolate FailureReason's payload.
@@ -42,21 +32,23 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
                     "Pacemark's cached Antigravity /usage report has no usable \(name) window. "
                     + "Use Check Now and report it to Pacemark if the pool is still missing, since this could be an upstream omission or a parsing issue.")
         }
-        if let failure = account.health.readingFailure {
+        let failure = account.health.readingFailure
+        if snapshot.providerID == .claude {
+            switch account.capability {
+            case .inconclusive(let issue):
+                return claudeDiscoveryFailure(issue, previousFailure: failure)
+            case .confirmedAbsent:
+                let missing = diagnose(.claudeCLIMissing, provider: snapshot.providerID)
+                return (missing.code, missing.message + claudeApprovalContext(after: failure))
+            default:
+                break
+            }
+        }
+        if let failure {
             return diagnose(failure, provider: snapshot.providerID)
         }
         switch snapshot.freshness {
         case .pending:
-            switch account.capability {
-            case .confirmedAbsent:
-                return diagnose(.claudeCLIMissing, provider: snapshot.providerID)
-            case .inconclusive:
-                return ("claude_cli_discovery_failed",
-                        "Pacemark could not finish locating the Claude Code CLI. "
-                        + "Check that `claude --version` works in your login shell, then use Check Now and report recurring discovery failures to Pacemark.")
-            case .unknown, .discovering, .available, nil:
-                break
-            }
             return ("no_reading_yet", "Pacemark has no cached reading yet. Use Check Now in Pacemark and wait for the first refresh.")
         case .live:
             if snapshot.planStatus == .noActivePlan {
@@ -70,6 +62,28 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
         case .stale(let failure):
             return diagnose(failure, provider: snapshot.providerID)
         }
+    }
+
+    private static func claudeDiscoveryFailure(
+        _ issue: CLIExecutableDiscoveryIssue, previousFailure: FailureReason?
+    ) -> Diagnosis {
+        let cause = switch issue {
+        case .shellTimeout: "The login shell timed out while Pacemark tried to locate the Claude Code CLI."
+        case .shellSpawnFailure: "Pacemark could not start the login shell to locate the Claude Code CLI."
+        case .invalidShellOutput: "Pacemark could not read the Claude Code CLI location from the login shell's response."
+        case .inaccessibleCandidate: "Pacemark found a Claude Code CLI candidate it could not access."
+        case .invalidatedHint: "Pacemark could not use its previously discovered Claude Code CLI location."
+        case .launchRace: "Pacemark located the Claude Code CLI but could not launch it at that location."
+        case .npmPrefixUnresolved: "Pacemark could not resolve the npm installation directory while looking for the Claude Code CLI."
+        }
+        return ("claude_cli_discovery_failed", cause
+                + " Check that `claude --version` works in your login shell, then use Check Now and report recurring discovery failures to Pacemark."
+                + claudeApprovalContext(after: previousFailure))
+    }
+
+    private static func claudeApprovalContext(after failure: FailureReason?) -> String {
+        guard failure?.providerSetupOutcome == .claudeTrustRequired else { return "" }
+        return " An earlier attempt stopped at workspace approval. The latest attempt could not reach that step."
     }
 
     private static func diagnose(_ failure: FailureReason, provider: ProviderID) -> Diagnosis {
@@ -143,8 +157,11 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
             return ("codex_signed_out_in_folder", "The Codex app-server found no subscription login in the tracked folder. "
                     + "This is a local setup issue, so choose Sign In for that folder in Pacemark.")
         case .codexAppServerUnsupported:
-            return ("codex_app_server_unsupported", "The Codex CLI did not support the app-server usage request. "
-                    + "This is a local CLI compatibility issue, so update the Codex CLI for this account and use Check Now.")
+            return ("codex_app_server_unsupported", "The Codex app-server rejected the usage request as an unsupported method or parameters. "
+                    + "Update the Codex CLI for this account and use Check Now. If Codex is already current, report this as a Pacemark bug and include the Codex CLI version.")
+        case .codexAppServerResponseUnrecognized:
+            return ("codex_app_server_response_unrecognized", "The Codex app-server replied, but Pacemark's decoder could not interpret the response. "
+                    + "If Codex is already current, report this as a Pacemark bug and include the Codex CLI version. Otherwise update the CLI for this account and use Check Now.")
         case .codexAPIKeyHome:
             return ("codex_api_key_home", "The Codex app-server reported an API-key login, which has no subscription quota. "
                     + "This is a local account setup issue, so sign in with a ChatGPT subscription in the tracked Codex home.")
@@ -264,8 +281,8 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
             return ("antigravity_update_required", "Pacemark checked the Antigravity CLI version and requires `agy` 1.5.9 or later for /usage. "
                     + "This is a local CLI compatibility issue, so update the selected CLI and use Check Now.")
         case .antigravityUnsupportedClient:
-            return ("antigravity_unsupported_client", "Pacemark stopped probing after Antigravity answered a status command with a model turn or token use. "
-                    + "This is a CLI compatibility issue, so update the selected `agy` and Pacemark, then report it to Pacemark if the warning persists.")
+            return ("antigravity_unsupported_client", "Pacemark paused Antigravity probes because it could not verify that the status command finished without a model turn. "
+                    + "Update the selected Antigravity CLI (`agy`) and use Check Now. If it is already current, report the warning to Pacemark.")
         case .antigravitySignedOut:
             return ("antigravity_signed_out", "The Antigravity CLI prompted for sign-in instead of returning usage. "
                     + "This is a local sign-in issue, so choose Sign In for the selected Antigravity source in Pacemark.")

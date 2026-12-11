@@ -139,6 +139,10 @@ Agent access starts off. Turning it on starts a read-only MCP listener on `127.0
 
 Claude's `main` uses the all-models weekly quota, and its Fable quota appears in `fable`. Other Claude model quotas and Codex model counters are omitted. JSON reports pace as a number rounded to at most two decimal places.
 
+Both reports include a top-level `pacemark` object with the running app's `version` and `build` strings. Either field reads `"unknown"` when its bundle metadata is missing.
+
+An unreadable account or Antigravity pool includes `unreadable` (`signed_out` or `unavailable`) and a `detail` object with a diagnostic `code` and a `message` that explains the cause and recovery. Details use typed results and authored text. When known, `last_attempt_at` records the actual probe start and `last_success_at` records the last accepted observation. Both timestamps use whole-second UTC. The last successful observation survives window expiry and failed refreshes, and a pool-specific entry uses only that pool's observation. Resetting an account clears its timestamps. An observed login change discards the previous login's observation.
+
 The loopback MCP endpoint supports protocol versions `2025-11-25` and `2025-06-18`. An initialize request supplies the protocol version, client capabilities and client name and version. Pacemark offers its newest version when the requested version is unsupported. The endpoint accepts one JSON-RPC message per request and requires a string or integer ID on requests that expect a response. An unknown tool returns an invalid-params error. A failure reported by a tool appears in the tool result.
 
 The listener stays open through recoverable waits. A startup failure goes to the caller of `start(port:)`. A terminal failure after startup closes the listener and notifies its owner.
@@ -518,12 +522,13 @@ The inventory covers Pacemark-owned preferences, files and Keychain items. Provi
 | `StoredRecord.previousCycle` | CycleEnd? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredRecord.tier` | StoredTierState? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredResetEvidence.kind` | Kind | No record | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
-| `StoredSnapshot.antigravitySource` | String? | None | app-derived | System source or hashed T3 instance of the accepted Antigravity reading. |
+| `StoredSnapshot.antigravitySource`, `UsageObservation.antigravitySource` | String? | None | app-derived | System source or hashed T3 instance of the accepted Antigravity reading. |
 | `StoredSnapshot.bankedCreditDetails` | BankedCreditDetails? | None | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
 | `StoredSnapshot.bankedResets` | Int? | None | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
 | `StoredSnapshot.identityDigest` | String? | None | app-derived | Stored account, provider or history identifier or format metadata. |
 | `StoredSnapshot.identityDigestVersion` | Int? | None | app-derived | Stored account, provider or history identifier or format metadata. |
 | `StoredSnapshot.identityStrength` | AccountIdentity.Strength? | None | app-derived | Stored account, provider or history identifier or format metadata. |
+| `StoredSnapshot.observation` | UsageObservation? | None | provider | Last accepted observation times retained for agent diagnostics after cached windows expire. |
 | `StoredSnapshot.windows` | [StoredWindow] | No record | provider | Retained usage, plan, email, credits or reset evidence and its original observation time. |
 | `StoredTierState.Stint.openedGates` | [String] | No record | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
 | `StoredTierState.above` | PaceTolerance.Limits? | None | app-derived | Pace coach evidence, decision or accepted delivery. Lossy values use the wrapped value's wire form. |
@@ -537,6 +542,8 @@ The inventory covers Pacemark-owned preferences, files and Keychain items. Provi
 | `T3CodexHome.status` | Status? | None | app-derived | Account discovery, slot identity, numbering, setup or recovery bookkeeping. |
 | `UsageHistoryState.generation` | UInt64 | No record | app-derived | Binary history records provider usage and compressed cycle evidence. Starts with an empty series. |
 | `UsageHistoryState.series` | [HistorySeriesKey: HistorySeries] | No record | app-derived | Binary history records provider usage and compressed cycle evidence. Starts with an empty series. |
+| `UsageObservation.account`, `UsageObservation.claudeGPT`, `UsageObservation.gemini` | Date? | None | provider | Last accepted observation time for the account or Antigravity pool. |
+| `UsageObservation.identity` | AccountIdentity? | None | app-derived | Identity digest of the login that produced the last observation. |
 | `UseItUpLedgerEntry.firedKeys` | [String] | No record | app-derived | Accepted observations, notification baseline, cycle bookkeeping or parked reminder state. |
 | `UseItUpLedgerEntry.windowID` | String | No record | app-derived | Accepted observations, notification baseline, cycle bookkeeping or parked reminder state. |
 | `WarmUpFailure.exitedNonZero._0` | Int32 | No record | app-derived | Warm-up attempt reservation, outcome or cycle guard. |

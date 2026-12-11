@@ -8,6 +8,51 @@ public protocol UsageContinuityCaching: Sendable {
     func load() -> [AccountKey: UsageSnapshot]
     func save(_ snapshot: UsageSnapshot, for key: AccountKey)
     func remove(for key: AccountKey)
+    func loadLastObservations() -> [AccountKey: UsageObservation]
+    func save(_ snapshot: UsageSnapshot?, observation: UsageObservation?, for key: AccountKey)
+}
+
+public extension UsageContinuityCaching {
+    func loadLastObservations() -> [AccountKey: UsageObservation] { load().mapValues { UsageObservation($0) } }
+
+    func save(_ snapshot: UsageSnapshot?, observation: UsageObservation?, for key: AccountKey) {
+        if let snapshot { save(snapshot, for: key) } else { remove(for: key) }
+    }
+}
+
+/// The latest accepted observation can outlive the cached usage windows.
+public struct UsageObservation: Codable, Equatable, Sendable {
+    let account: Date?
+    let gemini: Date?
+    let claudeGPT: Date?
+    let identity: AccountIdentity?
+    let antigravitySource: String?
+
+    init(_ snapshot: UsageSnapshot, prior: Self? = nil) {
+        let identity = snapshot.identity?.identity
+        let source = snapshot.antigravitySource?.recordValue
+        let sameIdentity = identity == nil || prior?.identity == nil || identity == prior?.identity
+        let sameSource = source == nil || prior?.antigravitySource == nil || source == prior?.antigravitySource
+        let prior = sameIdentity && sameSource ? prior : nil
+        let dates = snapshot.windows.compactMap { window -> (Date, AntigravityRowLabels.Pool?)? in
+            let capture = window.freshness == .live ? snapshot.capturedAt : nil
+            guard let date = window.observedAt ?? window.freshness.observedAt ?? capture else { return nil }
+            return (date, AntigravityRowLabels.parse(window.kind)?.pool)
+        }
+        account = snapshot.capturedAt ?? dates.map(\.0).max() ?? prior?.account
+        gemini = dates.filter { $0.1 == .gemini }.map(\.0).max() ?? prior?.gemini
+        claudeGPT = dates.filter { $0.1 == .other }.map(\.0).max() ?? prior?.claudeGPT
+        self.identity = identity ?? prior?.identity
+        antigravitySource = source ?? prior?.antigravitySource
+    }
+
+    func date(for pool: AgentPool?) -> Date? {
+        switch pool {
+        case .gemini: gemini
+        case .claudeGPT: claudeGPT
+        case nil: account
+        }
+    }
 }
 
 /// UserDefaults-backed continuity across app launches. `UsageStore` still owns freshness
@@ -24,18 +69,8 @@ public struct UsageContinuityCache: UsageContinuityCaching, @unchecked Sendable 
     }
 
     public func load() -> [AccountKey: UsageSnapshot] {
-        let stored: [StoredSnapshot]
-        switch recordState() {
-        case .records(let records):
-            stored = records
-        case .legacy(let records):
-            stored = records.map(StoredSnapshot.init)
-            write(stored)
-        case .missing, .blocked:
-            stored = []
-        }
         return Dictionary(
-            stored.compactMap { record in
+            readableRecords().compactMap { record in
                 guard let snapshot = record.snapshot else { return nil }
                 return (record.key, snapshot)
             },
@@ -44,11 +79,24 @@ public struct UsageContinuityCache: UsageContinuityCaching, @unchecked Sendable 
     }
 
     public func save(_ snapshot: UsageSnapshot, for key: AccountKey) {
-        guard snapshot.providerID == key.providerID else { return }
+        save(snapshot, observation: nil, for: key)
+    }
+
+    public func loadLastObservations() -> [AccountKey: UsageObservation] {
+        Dictionary(readableRecords().compactMap { record in
+            guard let observation = record.observation ?? record.snapshot.map({ UsageObservation($0) }),
+                  observation.account != nil else { return nil }
+            return (record.key, observation)
+        }, uniquingKeysWith: { _, latest in latest })
+    }
+
+    public func save(_ snapshot: UsageSnapshot?, observation: UsageObservation?, for key: AccountKey) {
+        if let snapshot, snapshot.providerID != key.providerID { return }
         guard var stored = writableRecords() else { return }
         stored.removeAll { $0.key == key }
-        if !snapshot.windows.isEmpty {
-            stored.append(StoredSnapshot(key: key, snapshot: snapshot))
+        if snapshot?.windows.isEmpty == false || observation?.account != nil {
+            stored.append(StoredSnapshot(key: key, snapshot: snapshot ?? .pending(for: key.providerID),
+                                         observation: observation))
         }
         write(Array(stored.suffix(Self.maximumRecords)))
     }
@@ -56,6 +104,17 @@ public struct UsageContinuityCache: UsageContinuityCaching, @unchecked Sendable 
     public func remove(for key: AccountKey) {
         guard let stored = writableRecords() else { return }
         write(stored.filter { $0.key != key })
+    }
+
+    private func readableRecords() -> [StoredSnapshot] {
+        switch recordState() {
+        case .records(let records): return records
+        case .legacy(let records):
+            let migrated = records.map(StoredSnapshot.init)
+            write(migrated)
+            return migrated
+        case .missing, .blocked: return []
+        }
     }
 
     private func writableRecords() -> [StoredSnapshot]? {
@@ -128,6 +187,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
     let bankedCreditDetails: BankedCreditDetails?
     let bankedResets: Int?
     let capturedAt: Date?
+    let observation: UsageObservation?
     /// Whose reading this is (default-login plan, KTD6): the digest of the account that
     /// produced it, never the upstream id. Optional, same schema: a record written by an
     /// earlier build has none, and an earlier build drops it when it rewrites the record,
@@ -142,7 +202,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
     let planStatus: String?
     let antigravitySource: String?
 
-    init(key: AccountKey, snapshot: UsageSnapshot) {
+    init(key: AccountKey, snapshot: UsageSnapshot, observation: UsageObservation? = nil) {
         self.key = key
         self.windows = snapshot.windows.map(StoredWindow.init)
         self.planLabel = snapshot.planLabel
@@ -150,6 +210,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
         self.bankedCreditDetails = snapshot.bankedCreditDetails
         self.bankedResets = snapshot.bankedResets
         self.capturedAt = snapshot.capturedAt
+        self.observation = observation
         let identity = snapshot.identity?.identity
         self.identityDigest = identity?.digest
         self.identityDigestVersion = identity?.digestVersion
@@ -178,6 +239,7 @@ struct StoredSnapshot: Codable, Equatable, Sendable {
         self.bankedCreditDetails = nil
         self.bankedResets = nil
         self.capturedAt = legacy.capturedAt
+        self.observation = nil
         self.identityDigest = nil
         self.identityDigestVersion = nil
         self.identityStrength = nil

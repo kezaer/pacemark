@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import PacemarkCore
 
@@ -110,6 +111,105 @@ struct AgentPaceReportTests {
         let entries = AgentPaceReport.entries(.init(accounts: accounts, now: now), provider: nil)
         #expect(entries.map(\.unreadable) == [.unavailable, .signedOut, .unavailable])
         #expect(entries.compactMap { $0.detail?.code } == ["antigravity_unsupported_client", "signed_out", "claude_trust_required"])
+        #expect(entries.first?.detail?.message.contains("could not verify that the status command finished without a model turn") == true)
+        #expect(entries.first?.detail?.message.contains("Update the selected Antigravity CLI") == true)
+        #expect(entries.first?.detail?.message.contains("If it is already current, report") == true)
+    }
+
+    @MainActor
+    @Test func lastAttemptUsesTheProbeStartAcrossCadenceCorrectionsAndClearsOnReset() async {
+        let clock = Mutex(now)
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let provider = StubProvider(
+            id: .codex, displayName: "Codex",
+            snapshot: .stale(for: .codex, reason: .transient("Fixture timeout"))
+        )
+        let store = UsageStore(
+            providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+            accountStorage: DemoAccountStorage(), now: { clock.withLock { $0 } }
+        )
+        func lastAttempt() -> Date? {
+            AgentPaceReport.entries(store.agentPaceInput(now: clock.withLock { $0 }), provider: .codex)
+                .first?.detail?.lastAttemptAt
+        }
+        await store.refreshAccount(key)
+        #expect(lastAttempt() == now)
+
+        // Recomputing the wake after a clock correction clamps the cadence record.
+        let earlier = now.addingTimeInterval(-3600)
+        clock.withLock { $0 = earlier }
+        _ = store.scheduler.wakeDelay()
+        #expect(lastAttempt() == now)
+
+        store.invalidateUsageForAccountReset(key)
+        #expect(lastAttempt() == nil)
+        await store.refreshAccount(key)
+        #expect(lastAttempt() == earlier)
+    }
+
+    @MainActor
+    @Test func lastSuccessSurvivesExpiryContinuingFailureAndRelaunch() async throws {
+        let key = ProviderAccount.builtIn(for: .codex).key
+        let captured = now.addingTimeInterval(-3600)
+        let cache = UsageContinuityCache(defaults: DemoMemoryDefaults())
+        let live = UsageSnapshot.live(.codex, windows: [
+            .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(-1))
+        ], at: captured)
+        let failure = UsageSnapshot.stale(for: .codex, reason: .transient("Fixture timeout"))
+        let provider = MutableStubProvider(id: .codex, displayName: "Codex", snapshot: live)
+        func makeStore() -> UsageStore {
+            UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
+                       accountStorage: DemoAccountStorage(), continuityCache: cache, now: { now })
+        }
+        func detail(_ store: UsageStore) throws -> AgentPaceDetail {
+            let entry = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex).first)
+            #expect(entry.unreadable == .unavailable)
+            return try #require(entry.detail)
+        }
+
+        let store = makeStore()
+        await store.refreshAccount(key)
+        provider.set(failure)
+        await store.refreshAccount(key)
+        #expect(store.snapshot(for: key).windows.isEmpty)
+        #expect(try detail(store).lastSuccessAt == captured)
+        await store.refreshAccount(key)
+        #expect(try detail(store).lastSuccessAt == captured)
+
+        let relaunched = makeStore()
+        await relaunched.refreshAccount(key)
+        #expect(try detail(relaunched).lastSuccessAt == captured)
+        #expect(try detail(relaunched).lastAttemptAt == now)
+
+        relaunched.invalidateUsageForAccountReset(key)
+        #expect(try detail(relaunched).lastSuccessAt == nil)
+        #expect(try detail(makeStore()).lastSuccessAt == nil)
+    }
+
+    @MainActor
+    @Test func antigravityPoolObservationSurvivesPartialReadsButDoesNotCrossSources() async throws {
+        let preferences = Preferences(defaults: DemoMemoryDefaults())
+        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
+        let captured = now.addingTimeInterval(-3600)
+        let gemini = UsageWindow(kind: .other("Gemini weekly"), utilization: 25, resetsAt: .distantFuture)
+        let claudeGPT = UsageWindow(kind: .other("Other weekly"), utilization: 50, resetsAt: .distantFuture)
+        let both = UsageSnapshot(providerID: .antigravity, windows: [gemini, claudeGPT], planLabel: nil,
+                                 capturedAt: captured, freshness: .live, antigravitySource: .system)
+        let provider = MutableStubProvider(id: .antigravity, displayName: "Antigravity", snapshot: both)
+        let store = UsageStore(providers: [provider], preferences: preferences,
+                               accountStorage: DemoAccountStorage(), now: { now })
+        let key = ProviderAccount.builtIn(for: .antigravity).key
+        func readGemini(source: AntigravitySignInTarget) async throws -> AgentPaceDetail {
+            provider.set(UsageSnapshot(providerID: .antigravity, windows: [gemini], planLabel: nil,
+                                       capturedAt: now, freshness: .live, antigravitySource: source))
+            await store.refreshAccount(key)
+            let entries = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity)
+            return try #require(entries.first { $0.pool == .claudeGPT }?.detail)
+        }
+
+        await store.refreshAccount(key)
+        #expect(try await readGemini(source: .system).lastSuccessAt == captured)
+        #expect(try await readGemini(source: .t3Managed).lastSuccessAt == nil)
     }
 
     @Test func providerErrorPayloadsNeverReachDetailMessages() throws {

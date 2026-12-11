@@ -25,8 +25,11 @@ extension UsageStore: AgentPaceSource {
                 return AgentPaceAccountInput(
                     account: account, userLabel: accountNameForEditing(account), ordinal: ordinal,
                     homeURL: homesByAccount[row.key], userHome: userHome,
-                    snapshot: snapshot, capability: providerCapabilities[row.key.providerID]?.state,
-                    lastAttemptAt: scheduler.lastAttemptAt(for: row.key)
+                    snapshot: snapshot,
+                    capability: isReplayingDemoCapture ? providerCapabilities[row.key.providerID]?.state
+                        : scheduler.lastProbeCapability(for: row.key),
+                    lastAttemptAt: scheduler.lastAttemptAt(for: row.key),
+                    lastObservation: isReplayingDemoCapture ? nil : lastUsageObservations[row.key]
                 )
             }
         }
