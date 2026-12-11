@@ -124,7 +124,8 @@ notarize() {
   id=$(jq -er .id "$ticket")
   if [[ ! -s $ticket.result ]] || ! jq -e '.status == "Accepted"' "$ticket.result" >/dev/null; then
     echo "Waiting for Apple notarization of $(basename "$input") ($id)"
-    retry_read xcrun notarytool wait "$id" "${args[@]}" --timeout 5m --output-format json > "$ticket.result.tmp"
+    retry_read --deadline 300 xcrun notarytool wait "$id" "${args[@]}" --timeout 5m \
+      --output-format json > "$ticket.result.tmp"
     mv "$ticket.result.tmp" "$ticket.result"
   fi
   status=$(jq -er .status "$ticket.result")

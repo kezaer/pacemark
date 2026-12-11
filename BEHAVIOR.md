@@ -177,7 +177,7 @@ Each virtual-window QA run owns its display. Poses relaunch the fixture on the c
 
 The release smoke verifies launch and native menu bar visibility. It verifies the popover opens and closes when Enclosure Bar offers a click by bundle ID and records a skip when that command is unavailable.
 
-Release tooling retries failed network reads and reuses known published builds during preflight. See the [release guide](docs/RELEASING.md).
+Release tooling retries reads after transient network failures and verifies cached appcasts against the current asset digests before using them to allocate a build. See the [release guide](docs/RELEASING.md).
 
 See [DemoFixtureTests](Tests/PacemarkCoreTests/DemoFixtureTests.swift), [DemoCaptureTests](Tests/PacemarkCoreTests/DemoCaptureTests.swift), [RealShapeFixtureTests](Tests/PacemarkCoreTests/RealShapeFixtureTests.swift) and [DemoLaunchTokenTests](Tests/PacemarkAppTests/DemoLaunchTokenTests.swift). [P1, P3–P4](PRODUCT.md#the-user-is-the-only-author), [P15–P16](PRODUCT.md#freshness-and-trust).
 

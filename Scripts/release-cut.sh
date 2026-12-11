@@ -173,7 +173,7 @@ print("\n".join(lines) or "- No merged pull requests since the previous release.
 
 preflight() {
   local sha build remote local_tag response bar previous published main plan
-  retry_read bash -c 'exec gh auth status >/dev/null 2>&1' || die "Check GitHub connectivity and gh auth login"
+  retry_read --quiet gh auth status >/dev/null || die "Check GitHub connectivity and gh auth login"
   remote=$(retry_read git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
   local_tag=$(git show-ref --verify --hash "refs/tags/$tag" 2>/dev/null || true)
   if $candidate || [[ ! -d $work/plan ]]; then
@@ -227,7 +227,7 @@ preflight() {
       retry_read git fetch --quiet --tags origin
       release_inventory > "$run/releases.json"
       response=$(python3 -I Scripts/release-metadata.py highest-build "$repo" "$run/releases.json" "$tag" \
-        "$run/live.xml" "$root/.build/release-cut/appcast-builds")
+        "$run/live.xml" "$root/.build/release-cut/appcasts")
       if (( response >= build )); then build=$((response + 1)); fi
       if [[ -n $local_tag ]]; then
         [[ $(cat "$work/plan/build") == "$build" ]] \

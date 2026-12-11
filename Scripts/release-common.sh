@@ -22,8 +22,7 @@ release_manifest() {
 
 download_feed() {
   local destination=$1
-  curl --no-progress-meter -SL --connect-timeout 8 --max-time 20 \
-    --retry 5 --retry-all-errors --retry-delay 2 -H 'Cache-Control: no-cache' \
+  retry_read --allow-http-404 curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control: no-cache' \
     -o "$destination" -w '%{http_code}' "$feed?release=$RANDOM$RANDOM"
 }
 
