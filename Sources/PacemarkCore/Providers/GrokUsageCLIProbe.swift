@@ -14,157 +14,237 @@ struct GrokUsageCLIProbe {
     private static let format = GrokUsageSourceResult.failure(.providerSetup(.grokUsageFormatChanged))
 
     static func capture(using cli: GrokCLIUsageSource) async -> GrokUsageSourceResult {
-        await CLIProcessThread.run {
+        let state = GrokUsageProbeState.shared
+        guard !Task.isCancelled else { return transient }
+        return await CLIProcessThread.run {
+            guard state.begin() else { return transient }
+            defer { state.end() }
             guard let executable = cli.configuration.grokPath,
                   let workspace, prepareWorkspace(workspace) else { return setup }
 
             var environment = cli.commandEnvironment()
             environment["PWD"] = workspace.path
+            guard !state.isStopping else { return transient }
             let localCLI = GrokCLIUsageSource(configuration: GrokACPUsageSource(
                 grokPath: executable, workingDirectory: workspace.path,
                 environmentOverrides: cli.configuration.environmentOverrides, timeout: cli.configuration.timeout
             ))
-            // Check the installed client before passing any interactive flags or cleanup
-            // commands. A different executable named "agent" must never start this probe.
+            // Do not pass interactive flags or commands to an unrelated "agent".
             guard let help = localCLI.run(executable, ["--help"], environment: environment),
                   help.exitCode == 0 else { return transient }
-            let helpLines = String(decoding: help.data, as: UTF8.self).split(whereSeparator: \.isNewline)
-            let firstWords = Set(helpLines.compactMap { $0.split(whereSeparator: \.isWhitespace).first })
-            let flags = Set(helpLines.flatMap { $0.split(whereSeparator: \.isWhitespace) })
-            guard flags.contains("--session-id"), flags.contains("--no-memory"),
-                  firstWords.contains("sessions") else { return .methodUnavailable }
+            guard supportsSessions(help.data, requireProbeFlags: true) else { return .methodUnavailable }
 
+            let id = UUID()
+            let session = GrokUsageProbeState.Session(executable: executable, grokHome: environment["GROK_HOME"])
+            guard let record = state.register(id, session: session) else { return transient }
             return run(
+                id: id,
                 launch: { arguments in
-                    guard case .success(let terminal) = PTYChildProcess.spawn(
-                        path: executable, arguments: [executable] + arguments,
-                        environment: environment, workingDirectory: workspace.path
-                    ) else { return nil }
+                    guard !state.isStopping,
+                          case .success(let terminal) = PTYChildProcess.spawn(
+                            path: executable, arguments: [executable] + arguments,
+                            environment: environment, workingDirectory: workspace.path,
+                            shouldStop: { state.isStopping }
+                          ) else { return nil }
                     return terminal
                 },
                 mayTrust: { isEmptyPrivateDirectory(workspace) },
                 delete: { arguments in
-                    guard let cleanup = StdioChildProcess.spawn(
-                        path: executable, arguments: [executable] + arguments,
-                        environment: environment, workingDirectory: workspace.path,
-                        stdin: .nullDevice, stdout: .discard
-                    ) else { return false }
-                    defer { cleanup.terminate() }
-                    return cleanup.exitCode(within: 5) == 0
+                    let deleted = deleteSession(id, command: arguments, cli: localCLI, environment: environment)
+                    state.finish(id, handle: record, deleted: deleted)
+                    return deleted
                 }
             )
         }
     }
 
+    static func recoverPendingSessions() async {
+        await CLIProcessThread.run {
+            let state = GrokUsageProbeState.shared
+            state.recover { id, session in
+                guard let workspace, prepareWorkspace(workspace) else { return false }
+                let cli = GrokCLIUsageSource(configuration: GrokACPUsageSource(
+                    grokPath: session.executable, workingDirectory: workspace.path,
+                    environmentOverrides: session.grokHome.map { ["GROK_HOME": $0] } ?? [:], timeout: 2
+                ))
+                var environment = cli.commandEnvironment()
+                environment["PWD"] = workspace.path
+                guard !state.isStopping,
+                      let help = cli.run(session.executable, ["--help"], environment: environment),
+                      help.exitCode == 0, supportsSessions(help.data, requireProbeFlags: false) else { return false }
+                return deleteSession(
+                    id, command: ["sessions", "delete", id.uuidString], cli: cli, environment: environment
+                )
+            }
+        }
+    }
+
+    private static func supportsSessions(_ data: Data, requireProbeFlags: Bool) -> Bool {
+        let lines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+        let words = lines.map { $0.split(whereSeparator: \.isWhitespace) }
+        guard words.contains(where: { $0.first == "sessions" }) else { return false }
+        let flags = Set(words.joined())
+        return !requireProbeFlags || (flags.contains("--session-id") && flags.contains("--no-memory"))
+    }
+
+    private static func deleteSession(
+        _ id: UUID, command: [String], cli: GrokCLIUsageSource, environment: [String: String]
+    ) -> Bool {
+        guard let executable = cli.configuration.grokPath,
+              let result = cli.run(executable, command, environment: environment, within: 1, watchError: true)
+        else { return false }
+        return result.exitCode == 0 || (!result.diagnosticTruncated
+            && [result.data, result.diagnostic].contains { sessionIsMissing($0, id: id) })
+    }
+
+    static func sessionIsMissing(_ data: Data, id: UUID) -> Bool {
+        let message = ANSI.strip(String(decoding: data, as: UTF8.self)).lowercased()
+            .filter { !"\"'`".contains($0) }
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let body = message.hasPrefix("error: ") ? String(message.dropFirst(7)) : message
+        let uuid = id.uuidString.lowercased()
+        return ["session not found", "session \(uuid) not found", "session not found: \(uuid)",
+                "session does not exist", "session \(uuid) does not exist", "session does not exist: \(uuid)",
+                "no session found with id: \(uuid)"].contains(body)
+    }
+
     static func run(
+        id: UUID = UUID(),
         launch: ([String]) -> (any PTYSession)?,
         mayTrust: () -> Bool,
         delete: ([String]) -> Bool
     ) -> GrokUsageSourceResult {
-        let id = UUID().uuidString
         defer {
-            if !delete(["sessions", "delete", id]) {
+            if !delete(["sessions", "delete", id.uuidString]) {
                 logger.warning("Couldn’t remove the Grok usage probe session")
             }
         }
-        guard let terminal = launch(["--session-id", id, "--no-memory"]) else { return transient }
+        guard let terminal = launch(["--session-id", id.uuidString, "--no-memory"]) else { return transient }
         defer { terminal.terminate() }
 
         let startup = ContinuousClock.now + .seconds(8)
-        var screen = captureScreen(terminal, until: startup) { isTrustPrompt($0) || isReady($0) || isBlocking($0) }
-        if isTrustPrompt(screen), !isBlocking(screen) {
-            guard mayTrust(), terminal.send("y") else { return setup }
-            screen = captureScreen(terminal, until: startup) { isReady($0) || isBlocking($0) }
+        var screen = GrokTerminalScreen()
+        guard let first = captureScreen(terminal, screen: &screen, until: startup, ready: {
+            isTrustPrompt($0) || isReady($0)
+        }) else { return screen.text == "" ? transient : setup }
+
+        if isTrustPrompt(first) {
+            guard mayTrust(), terminal.send("y"),
+                  captureScreen(terminal, screen: &screen, until: startup, ready: isReady) != nil else { return setup }
         }
-        guard isReady(screen) else { return screen.isEmpty ? transient : setup }
 
         guard terminal.send("/usage") else { return transient }
-        let completion = captureScreen(terminal, until: .now + .seconds(2)) {
-            hasCompletion("usage", in: $0) || isBlocking($0)
-        }
-        guard !isBlocking(completion) else { return setup }
-        // The text in the composer alone proves only that the PTY echoed our bytes.
-        // Send Enter only after the CLI has offered the built-in command.
-        guard hasCompletion("usage", in: completion) else { return format }
+        guard captureScreen(terminal, screen: &screen, until: .now + .seconds(2), ready: {
+            hasCompletion("usage", in: $0)
+        }) != nil else { return format }
         guard terminal.send("\r") else { return transient }
 
-        let panel = captureScreen(terminal, until: .now + .seconds(6)) {
-            isBlocking($0) || GrokUsagePanelParser.parse($0, observedAt: Date())?.window.resetSchedule.deadline != nil
-        }
-        guard !isBlocking(panel) else { return setup }
-        guard GrokUsagePanelParser.isOpen(panel) else { return format }
+        guard let panel = captureScreen(terminal, screen: &screen, until: .now + .seconds(6), ready: {
+            isPanel($0) && GrokUsagePanelParser.parse($0, observedAt: Date()) != nil
+        })
+        else { return format }
         let reading = GrokUsagePanelParser.parse(panel, observedAt: Date())
 
-        if terminal.send("\u{1B}") {
-            let closed = captureScreen(terminal, until: .now + .seconds(1.5)) { isReady($0) || isBlocking($0) }
-            if isReady(closed), terminal.send("/exit") {
-                let exit = captureScreen(terminal, until: .now + .seconds(1)) {
-                    hasCompletion("exit", in: $0) || isBlocking($0)
-                }
-                if !isBlocking(exit), hasCompletion("exit", in: exit), terminal.send("\r") {
-                    terminal.waitForExit(until: .now + .seconds(0.5))
-                }
-            }
+        if terminal.send("\u{1B}"),
+           captureScreen(terminal, screen: &screen, until: .now + .seconds(1.5), ready: isReady) != nil,
+           terminal.send("/exit"),
+           captureScreen(terminal, screen: &screen, until: .now + .seconds(1), ready: {
+               hasCompletion("exit", in: $0)
+           }) != nil,
+           terminal.send("\r") {
+            terminal.waitForExit(until: .now + .seconds(0.5))
         }
         return reading.map(GrokUsageSourceResult.panel) ?? format
     }
 
     private static func captureScreen(
-        _ terminal: any PTYSession, until deadline: ContinuousClock.Instant,
+        _ terminal: any PTYSession, screen: inout GrokTerminalScreen, until deadline: ContinuousClock.Instant,
         ready: (String) -> Bool
-    ) -> String {
-        var buffer = Data()
-        var text = ""
-        let clearScreen = Data("\u{1B}[2J".utf8)
-        let maximumBytes = 262_144
+    ) -> String? {
+        var bytes = 0
+        var sawOutput = false
         while ContinuousClock.now < deadline {
+            let rendered = sawOutput ? screen.text : nil
+            let confirmed = rendered.flatMap { ready($0) ? $0 : nil }
             let settledDeadline = ContinuousClock.now + .seconds(0.45)
-            let readDeadline = ready(text) ? min(deadline, settledDeadline) : deadline
+            let readDeadline = confirmed == nil ? deadline : min(deadline, settledDeadline)
             switch terminal.read(until: readDeadline) {
             case .quiet:
-                return text
+                return settledDeadline <= deadline ? confirmed : nil
             case .closed:
-                return text
+                return nil
             case .bytes(let chunk):
-                guard chunk.count <= maximumBytes - buffer.count else { return "" }
-                buffer.append(chunk)
-                if let cleared = buffer.range(of: clearScreen, options: .backwards) {
-                    buffer.removeSubrange(..<cleared.upperBound)
-                }
-                text = ANSI.strip(String(decoding: buffer, as: UTF8.self))
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                bytes += chunk.count
+                guard bytes <= 262_144 else { return nil }
+                sawOutput = true
+                screen.append(chunk)
             }
         }
-        return text
+        return nil
     }
 
     static func isReady(_ text: String) -> Bool {
-        let shortcutHint = /(?:Ctrl\+[x.]\s*[:·]?\s*shortcuts|shortcuts\s*[:·]?\s*Ctrl\+[x.])/.ignoresCase()
-        return !isBlocking(text) && !isTrustPrompt(text) && !GrokUsagePanelParser.isOpen(text)
-            && text.contains(/│\s*❯\s*│/)
-            && text.contains(shortcutHint)
+        composer(in: text, input: "")
     }
 
     static func isTrustPrompt(_ text: String) -> Bool {
-        text.contains(/Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?/)
-            && text.contains(/(?:Yes,\s+proceed\s+y\b|\by\s+Yes,\s+proceed)/)
-            && text.contains(/(?:No,\s+quit\s+n\b|\bn\s+No,\s+quit)/)
-    }
-
-    private static func isBlocking(_ text: String) -> Bool {
-        text.contains(/(?i:(?:sign|log)\s+in\s+(?:to\s+(?:continue|grok)|required)|not\s+logged\s+in|press\s+any\s+key\s+to\s+log\s+in|update\s+(?:required|now\?)|welcome\s+to\s+grok.{0,40}choose|resume\s+session\s*[│|]\s*quit|paste\s+or\s+type\s+your\s+api\s+key)/)
+        let rows = rows(in: text).filter { !isChrome($0) }
+        guard rows.count == 3 else { return false }
+        return rows[0].wholeMatch(of: /Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+directory\?/) != nil
+            && rows[1].wholeMatch(of: /(?:Yes,\s+proceed\s+y|y\s+Yes,\s+proceed)/) != nil
+            && rows[2].wholeMatch(of: /(?:No,\s+quit\s+n|n\s+No,\s+quit)/) != nil
     }
 
     private static func hasCompletion(_ command: String, in text: String) -> Bool {
-        // The command description distinguishes a palette row from the typed input.
-        switch command {
-        case "usage":
-            text.contains(/\/usage(?:\s+\[show\|manage\])?\s+(?:[-–]\s*)?(?i:(?:view|show|check|display)\s+(?:your\s+)?(?:credit\s+|plan\s+|current\s+|billing\s+)?usage|(?:manage|view)\s+billing)\b/)
-        case "exit":
-            text.contains(/\/(?:exit|quit)\s+(?:[-–]\s*)?(?i:(?:exit|quit|close)\s+(?:the\s+)?(?:app|application|session|grok))\b/)
-        default:
-            false
+        let usage = /(?:❯\s*)?\/usage(?:\s+\[show\|manage\])?\s+(?:[-–]\s*)?(?i:(?:view|show|check|display)\s+(?:your\s+)?(?:credit\s+|plan\s+|current\s+|billing\s+)?usage|(?:manage|view)\s+billing)/
+        let exit = /(?:❯\s*)?\/(?:exit|quit)\s+(?:[-–]\s*)?(?i:(?:exit|quit|close)\s+(?:the\s+)?(?:app|application|session|grok))/
+        return composer(in: text, input: "/" + command) {
+            command == "usage" ? $0.wholeMatch(of: usage) != nil : $0.wholeMatch(of: exit) != nil
         }
+    }
+
+    private static func composer(
+        in text: String, input: String, completion: ((String) -> Bool)? = nil
+    ) -> Bool {
+        let boxedComposer = text.split(whereSeparator: \.isNewline).contains { row in
+            row.wholeMatch(of: /\s*│\s*❯[^│]*│\s*/) != nil
+        }
+        guard boxedComposer else { return false }
+        let rows = rows(in: text).filter { !isChrome($0) }
+        let isInput: (String) -> Bool = { row in
+            row.first == "❯" && row.dropFirst().trimmingCharacters(in: .whitespaces) == input
+        }
+        let shortcuts = /(?i:(?:Shift\+Tab\s*:\s*mode\s*[│|]\s*)?(?:Ctrl\+[x.]\s*[:·]?\s*shortcuts|shortcuts\s*[:·]?\s*Ctrl\+[x.]))/
+        let hints = rows.filter { $0.wholeMatch(of: shortcuts) != nil }
+        guard hints.count == 1, rows.filter(isInput).count == 1 else { return false }
+        return if let completion {
+            rows.count == 3 && rows.filter(completion).count == 1
+        } else {
+            rows.count == 2
+        }
+    }
+
+    private static func isPanel(_ text: String) -> Bool {
+        guard GrokUsagePanelParser.isOpen(text) else { return false }
+        return rows(in: text).allSatisfy { row in
+            isChrome(row) || GrokUsagePanelParser.isPanelRow(row)
+        }
+    }
+
+    private static func rows(in text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).compactMap { row in
+            let stripped = row.trimmingCharacters(in: .whitespaces)
+            let content = stripped.trimmingCharacters(in: CharacterSet(charactersIn: "│"))
+                .trimmingCharacters(in: .whitespaces)
+            return content.isEmpty ? nil : content
+        }
+    }
+
+    private static func isChrome(_ row: String) -> Bool {
+        row.wholeMatch(of: /[─│┌┐└┘├┤┬┴┼╭╮╰╯═╔╗╚╝║ ]+/) != nil
+            || row.wholeMatch(of: /Grok Build [0-9]+(?:\.[0-9]+){1,3}/) != nil
+            || row.wholeMatch(of: /╰─+\s*Grok [0-9]+(?:\.[0-9]+)*\s*─+╯/) != nil
     }
 
     private static func prepareWorkspace(_ workspace: URL) -> Bool {

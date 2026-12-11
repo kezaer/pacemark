@@ -17,6 +17,19 @@ struct GrokHTTPUsageTests {
         #expect(request.headers["x-userid"] == "fixture-user")
     }
 
+    @Test func billingRequiresTheOfficialIDToMatchWhenAvailable() async throws {
+        let home = try fixtureHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let http = CapturingBilling(status: 200)
+        let reader = GrokAuthFileReader(home: home)
+        let mismatch = GrokHTTPUsageSource(authReader: reader, officialUserID: "different-user", http: http)
+        #expect(await mismatch.fetchUsage() == .failure(.providerSetup(.grokBillingAccountMismatch)))
+        #expect(await http.request == nil)
+        let match = GrokHTTPUsageSource(authReader: reader, officialUserID: "fixture-user", http: http)
+        #expect(await match.fetchUsage() == .payload(Data(), transport: .http))
+        #expect(await http.request != nil)
+    }
+
     @Test func noRequestUsesAReadableByOthersOrSymlinkedCredential() async throws {
         let home = try fixtureHome()
         defer { try? FileManager.default.removeItem(at: home) }

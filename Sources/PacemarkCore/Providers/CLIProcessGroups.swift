@@ -29,6 +29,7 @@ public final class CLIProcessGroups: Sendable {
     /// Signal every owned group before allowing AppKit to exit. The transport reaps
     /// its own leader and closes its descriptors when its blocked I/O wakes up.
     public func stopForTermination() {
+        if self === Self.shared { GrokUsageProbeState.shared.stopAndWait() }
         state.withLock { state in
             state.acceptingLaunches = false
             for pid in state.leaders { kill(-pid, SIGKILL) }

@@ -11,13 +11,15 @@ struct PTYChildProcess: PTYSession {
 
     let master: Int32
     private let pid: pid_t
+    private let shouldStop: @Sendable () -> Bool
 
     static func spawn(
-        path: String, arguments: [String], environment: [String: String], workingDirectory: String
+        path: String, arguments: [String], environment: [String: String], workingDirectory: String,
+        shouldStop: @escaping @Sendable () -> Bool = { false }
     ) -> Launch {
         var master: Int32 = -1
         var slave: Int32 = -1
-        var size = winsize(ws_row: 45, ws_col: 140, ws_xpixel: 0, ws_ypixel: 0)
+        var size = winsize(ws_row: GrokTerminalScreen.rows, ws_col: GrokTerminalScreen.columns, ws_xpixel: 0, ws_ypixel: 0)
         guard openpty(&master, &slave, nil, nil, &size) == 0 else { return .failedToLaunch(EIO) }
         defer { close(slave) }
 
@@ -56,7 +58,7 @@ struct PTYChildProcess: PTYSession {
         }, pid: &pid)
         guard status == 0 else { close(master); return .failedToLaunch(status) }
 
-        let terminal = PTYChildProcess(master: master, pid: pid)
+        let terminal = PTYChildProcess(master: master, pid: pid, shouldStop: shouldStop)
         guard fcntl(master, F_SETFL, O_NONBLOCK) != -1 else {
             terminal.terminate()
             return .failedToConfigure
@@ -67,9 +69,10 @@ struct PTYChildProcess: PTYSession {
     func read(until deadline: ContinuousClock.Instant) -> PTYRead {
         var descriptor = pollfd(fd: master, events: Int16(POLLIN), revents: 0)
         while ContinuousClock.now < deadline {
+            if shouldStop() { return .closed }
             let remaining = ContinuousClock.now.duration(to: deadline).components
             let milliseconds = remaining.seconds * 1_000 + remaining.attoseconds / 1_000_000_000_000_000
-            let ready = poll(&descriptor, 1, Int32(max(1, milliseconds)))
+            let ready = poll(&descriptor, 1, Int32(min(100, max(1, milliseconds))))
             if ready == 0 || (ready < 0 && errno == EINTR) { continue }
             guard ready > 0 else { return .closed }
 
@@ -83,7 +86,8 @@ struct PTYChildProcess: PTYSession {
     }
 
     func send(_ text: String) -> Bool {
-        text.withCString { bytes in
+        guard !shouldStop() else { return false }
+        return text.withCString { bytes in
             let length = strlen(bytes)
             return write(master, bytes, length) == length
         }

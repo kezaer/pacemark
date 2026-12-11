@@ -7,7 +7,7 @@ public enum GrokUsageTransport: String, Sendable, Equatable {
 }
 
 public enum GrokUsageSourceResult: Sendable, Equatable {
-    case payload(Data, transport: GrokUsageTransport)
+    case payload(Data, transport: GrokUsageTransport, observedAt: Date? = nil)
     case panel(GrokUsagePanelReading)
     case methodUnavailable
     case interactiveUsageRequired
@@ -229,10 +229,12 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
             path, ["usage", "--json"], environment: environment, within: usageTimeout, watchError: true
         ) else { return failed }
         if usage.exitCode == 0 { return .payload(usage.data, transport: .cli) }
-        let diagnostic = ANSI.strip(String(decoding: usage.diagnostic, as: UTF8.self)).lowercased()
-        if diagnostic.contains("can't show your plan's usage here")
-            || diagnostic.contains("run /usage inside grok") {
-            return .interactiveUsageRequired
+        if usage.exitCode == 1 && !usage.diagnosticTruncated {
+            let refusal = ANSI.strip(String(decoding: usage.diagnostic, as: UTF8.self))
+                .replacingOccurrences(of: "`", with: "")
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            let message = "grok usage can't show your plan's usage here yet. Run /usage inside grok instead."
+            if refusal == message || refusal == "Error: " + message { return .interactiveUsageRequired }
         }
         return failed
     }
@@ -277,7 +279,7 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
     func run(
         _ path: String, _ arguments: [String], environment: [String: String],
         within timeout: TimeInterval? = nil, watchError: Bool = false
-    ) -> (data: Data, exitCode: Int32, diagnostic: Data)? {
+    ) -> (data: Data, exitCode: Int32, diagnostic: Data, diagnosticTruncated: Bool)? {
         guard let process = StdioChildProcess.spawn(
             path: path, arguments: [path] + arguments, environment: environment,
             workingDirectory: configuration.workingDirectory, stdin: .nullDevice,
@@ -285,11 +287,14 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
         ) else { return nil }
         defer { process.terminate() }
         var diagnostic = Data()
+        var diagnosticTruncated = false
         let output = process.collectOutput(within: timeout ?? configuration.timeout) { chunk in
-            diagnostic.append(contentsOf: chunk.prefix(16_384 - diagnostic.count))
+            let remaining = 16_384 - diagnostic.count
+            diagnosticTruncated = diagnosticTruncated || chunk.count > remaining
+            diagnostic.append(contentsOf: chunk.prefix(remaining))
         }
         guard !output.timedOut, let exitCode = process.exitCode(within: 0) else { return nil }
-        return (output.data, exitCode, diagnostic)
+        return (output.data, exitCode, diagnostic, diagnosticTruncated)
     }
 }
 

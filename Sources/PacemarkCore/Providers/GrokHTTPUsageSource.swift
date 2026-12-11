@@ -67,13 +67,19 @@ struct GrokHTTPUsageSource: GrokUsageSource {
     private static let endpoint = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!
     private let authReader: any GrokAuthReading
     private let http: any UsageFetching
+    private let officialUserID: String?
 
-    init(authReader: any GrokAuthReading, http: any UsageFetching = RedirectBlockingHTTPClient()) {
+    init(
+        authReader: any GrokAuthReading, officialUserID: String? = nil,
+        http: any UsageFetching = RedirectBlockingHTTPClient()
+    ) {
         self.authReader = authReader
         self.http = http
+        self.officialUserID = officialUserID
     }
 
     func fetchUsage() async -> GrokUsageSourceResult {
+        guard !Task.isCancelled else { return .methodUnavailable }
         let read = await CLIProcessThread.run { () -> Result<GrokCredential, GrokAuthReadError> in
             do throws(GrokAuthReadError) { return .success(try authReader.readGrokCredential()) }
             catch { return .failure(error) }
@@ -84,6 +90,13 @@ struct GrokHTTPUsageSource: GrokUsageSource {
         case .failure(let error): return .failure(.providerSetup(error.setup))
         }
 
+        // Stable clients without whoami have no official ID to compare. The
+        // request still uses the credential from the selected CLI home only.
+        if let officialUserID, credential.userID != officialUserID {
+            return .failure(.providerSetup(.grokBillingAccountMismatch))
+        }
+
+        guard !Task.isCancelled else { return .methodUnavailable }
         let headers = [
             "Authorization": "Bearer \(credential.bearer)",
             "X-XAI-Token-Auth": "xai-grok-cli",

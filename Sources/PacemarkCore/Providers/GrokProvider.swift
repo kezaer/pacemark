@@ -74,8 +74,8 @@ public struct GrokProvider: UsageProvider {
         let official = await source.fetchUsage()
         let capture: GrokUsageSourceResult
         if let legacyUsage, let structuredCLI,
-           official == .interactiveUsageRequired || (id == .grok && official == .methodUnavailable) {
-            capture = await legacyUsage.fetch(using: structuredCLI, status: before)
+           official == .interactiveUsageRequired || official == .methodUnavailable {
+            capture = await legacyUsage.fetch(using: structuredCLI, status: before, provider: id)
         } else {
             capture = official
         }
@@ -106,8 +106,8 @@ public struct GrokProvider: UsageProvider {
 
     private func usageSnapshot(for capture: GrokUsageSourceResult) -> UsageSnapshot {
         switch capture {
-        case .payload(let data, .cli): return decodeCLIUsage(data)
-        case .payload(let data, _): return decode(data)
+        case .payload(let data, .cli, _): return decodeCLIUsage(data)
+        case .payload(let data, _, let observedAt): return decode(data, observedAt: observedAt)
         case .panel(let reading):
             return UsageSnapshot(providerID: id, windows: [reading.window], planLabel: reading.plan,
                                  capturedAt: reading.observedAt, freshness: .live)
@@ -138,7 +138,7 @@ public struct GrokProvider: UsageProvider {
         )
     }
 
-    private func decode(_ body: Data) -> UsageSnapshot {
+    private func decode(_ body: Data, observedAt: Date?) -> UsageSnapshot {
         guard let normalized = Self.normalizedPayload(body),
               let dto = try? JSONDecoder().decode(GrokBillingResponseDTO.self, from: normalized),
               let config = dto.config,
@@ -149,7 +149,7 @@ public struct GrokProvider: UsageProvider {
             providerID: id,
             windows: [window],
             planLabel: dto.subscriptionTier,
-            capturedAt: now(),
+            capturedAt: observedAt ?? now(),
             freshness: .live
         )
     }

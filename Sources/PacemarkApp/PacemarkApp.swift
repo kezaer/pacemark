@@ -379,9 +379,11 @@ enum Entry {
                 print("account home: built-in")
             }
 
+            let fallback = AppComposition.grokLegacyUsage
+            await fallback?.recoverProbeSessions()
             let provider = GrokProvider(
                 cli: GrokACPUsageSource(environmentOverrides: overrides),
-                legacyUsage: AppComposition.grokLegacyUsage
+                legacyUsage: fallback
             )
             let snapshot = await provider.fetchSnapshot()
             switch snapshot.freshness {
@@ -1132,6 +1134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(settingsClosing(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
         FirstLaunchImport.showIfImported()
+        if let fallback = AppComposition.grokLegacyUsage {
+            Task { await fallback.recoverProbeSessions() }
+        }
         Self.startUsageStore?()
     }
 

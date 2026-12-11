@@ -275,7 +275,8 @@ struct GrokProviderTests {
             #expect(cliRan)
             await trace.record("panel")
             return panelSucceeds ? .panel(reading) : .failure(.providerSetup(.grokUsageFormatChanged))
-        }, readBilling: { home in
+        }, readBilling: { home, officialUserID in
+            #expect(officialUserID == String(ScriptedGrok.fixtureUserID))
             #expect(home.path == fixture.root.resolvingSymlinksInPath().path)
             await trace.record("billing")
             return .payload(body, transport: .http)
@@ -296,21 +297,48 @@ struct GrokProviderTests {
         }
     }
 
+    @Test func aFailedPanelSharesOneHTTPGetAcrossBothAliases() async throws {
+        let fixture = try ScriptedGrok(usageRefusal: true)
+        defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
+        let trace = GrokReadTrace()
+        let http = CountingGrokBilling(body: try self.fixture())
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { true }, capturePanel: { _ in
+            await trace.record("panel")
+            return .failure(.providerSetup(.grokUsageFormatChanged))
+        }, readBilling: { _, officialUserID in
+            await GrokHTTPUsageSource(authReader: GrokAuthFixture(), officialUserID: officialUserID, http: http).fetchUsage()
+        })
+        let grok = GrokProvider(cli: fixture.status.configuration, legacyUsage: fallback)
+        let agent = GrokBuildAgentProvider(resolveAgent: { fixture.status }, legacy: CursorProvider(source: MissingLegacyAgent()),
+                                           legacyUsage: fallback)
+        let first = await grok.fetchSnapshot()
+        let second = await agent.fetchSnapshot()
+        #expect(first.freshness == .live)
+        #expect(second.freshness == .live)
+        #expect(first.capturedAt == second.capturedAt)
+        #expect(await trace.calls == ["panel"])
+        #expect(await http.gets == 1)
+    }
+
     @Test func aHandoffInvalidatesTheCachedPanelWithoutLiftingTheHomeCooldown() async throws {
         let fixture = try ScriptedGrok()
         defer { fixture.remove() }
         let trace = GrokReadTrace()
         let clock = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+        let wall = OSAllocatedUnfairLock(initialState: now)
+        let state = GrokUsageProbeState(directory: fixture.root.resolvingSymlinksInPath().appendingPathComponent("probe"))
         let reading = GrokUsagePanelReading(window: UsageWindow(
             kind: .weekly, utilization: 18, resetSchedule: .unresolved(.absent)
         ), plan: "SuperGrok", observedAt: now)
         let fallback = GrokLegacyUsageFallback(
-            allowsPanel: { true }, uptime: { clock.withLock { $0 } },
+            allowsPanel: { true }, uptime: { clock.withLock { $0 } }, now: { wall.withLock { $0 } },
+            state: state,
             capturePanel: { _ in
                 await trace.record("panel")
                 return .panel(reading)
             },
-            readBilling: { _ in
+            readBilling: { _, _ in
                 await trace.record("billing")
                 return .failure(.providerSetup(.grokCredentialIO))
             }
@@ -320,10 +348,105 @@ struct GrokProviderTests {
         #expect(await fallback.fetch(using: cli, status: accountStatus) == .panel(reading))
         fallback.invalidatePanel(for: cli.configuration.environmentOverrides)
         clock.withLock { $0 += .seconds(1799) }
-        #expect(await fallback.fetch(using: cli, status: accountStatus) == .failure(.providerSetup(.grokCredentialIO)))
+        wall.withLock { $0 = $0.addingTimeInterval(1799) }
+        #expect(await fallback.fetch(using: cli, status: accountStatus) == .failure(.providerSetup(.grokTransientCapture)))
         clock.withLock { $0 += .seconds(1) }
+        wall.withLock { $0 = $0.addingTimeInterval(1) }
         #expect(await fallback.fetch(using: cli, status: accountStatus) == .panel(reading))
-        #expect(await trace.calls == ["panel", "billing", "panel"])
+        #expect(await trace.calls == ["panel", "panel"])
+    }
+
+    @Test func aChangedOfficialIDDiscardsTheOtherAliasBillingResult() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        let trace = GrokReadTrace()
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { false }, capturePanel: { _ in
+            Issue.record("The panel is disabled")
+            return .methodUnavailable
+        }, readBilling: { _, id in
+            await trace.record(id ?? "unknown")
+            return .failure(.providerSetup(.grokBillingAccountMismatch))
+        })
+        let cli = fixture.status
+        let first = GrokAccountStatus.signedIn(email: nil, userID: "fixture-one")
+        let second = GrokAccountStatus.signedIn(email: nil, userID: "fixture-two")
+        _ = await fallback.fetch(using: cli, status: first, provider: .grok)
+        _ = await fallback.fetch(using: cli, status: second, provider: .cursor)
+        #expect(await trace.calls == ["fixture-one", "fixture-two"])
+    }
+
+    @Test func aFailedAttemptFromBeforeRelaunchDoesNotAuthorizeBillingForAnUnknownLogin() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        let directory = fixture.root.resolvingSymlinksInPath().appendingPathComponent("probe")
+        let trace = GrokReadTrace()
+        let observedAt = now
+        let makeFallback: () -> GrokLegacyUsageFallback = {
+            GrokLegacyUsageFallback(allowsPanel: { true }, now: { observedAt },
+                                    state: GrokUsageProbeState(directory: directory), capturePanel: { _ in
+                await trace.record("panel")
+                return .failure(.providerSetup(.grokUsageFormatChanged))
+            }, readBilling: { _, _ in
+                await trace.record("billing")
+                return .failure(.providerSetup(.grokCredentialIO))
+            })
+        }
+        _ = await makeFallback().fetch(using: fixture.status, status: .unavailable)
+        let retry = await makeFallback().fetch(using: fixture.status, status: .unavailable)
+        #expect(retry == .failure(.providerSetup(.grokTransientCapture)))
+        #expect(await trace.calls == ["panel", "billing"])
+    }
+
+    @Test(arguments: [2, 0, 7])
+    func onlyAbsentUsageOrAHelpWithoutJSONEntersFallback(helpExit: Int) async throws {
+        let fixture = try ScriptedGrok(supportsUsage: false, usageHelpExit: helpExit)
+        defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
+        let trace = GrokReadTrace()
+        let body = try self.fixture()
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { true }, capturePanel: { _ in
+            await trace.record("panel")
+            return .failure(.providerSetup(.grokUsageFormatChanged))
+        }, readBilling: { _, _ in
+            await trace.record("billing")
+            return .payload(body, transport: .http)
+        })
+        let grok = GrokProvider(cli: fixture.status.configuration, legacyUsage: fallback)
+        let agent = GrokBuildAgentProvider(resolveAgent: { fixture.status }, legacy: CursorProvider(source: MissingLegacyAgent()),
+                                           legacyUsage: fallback)
+        let expected: Freshness = helpExit == 7 ? .stale(.providerSetup(.grokTransientCapture)) : .live
+        #expect(await grok.fetchSnapshot().freshness == expected)
+        #expect(await agent.fetchSnapshot().freshness == expected)
+        #expect(await trace.calls == (helpExit == 7 ? [] : ["panel", "billing"]))
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path))
+    }
+
+    @Test func onlyTheCompleteNormalizedExitOneRefusalEntersFallback() async throws {
+        let fixture = try ScriptedGrok()
+        defer { fixture.remove() }
+        try fixture.setUsage(to: nil)
+        let trace = GrokReadTrace()
+        let fallback = GrokLegacyUsageFallback(allowsPanel: { true }, capturePanel: { _ in
+            await trace.record("panel")
+            return .failure(.providerSetup(.grokUsageFormatChanged))
+        }, readBilling: { _, _ in
+            await trace.record("billing")
+            return .failure(.providerSetup(.grokCredentialIO))
+        })
+        let provider = GrokProvider(cli: fixture.status.configuration, legacyUsage: fallback)
+        let refusal = "grok usage can't show your plan's usage here yet. Run /usage inside grok instead."
+        for (message, exit) in [
+            ("grok usage can't show your plan's usage here yet.", 1),
+            ("Run /usage inside grok instead.", 1),
+            (refusal, 2), (refusal + " Additional failure.", 1), ("Unrelated failure: " + refusal, 1)
+        ] {
+            try fixture.refuse(with: message, exit: exit)
+            #expect(await provider.fetchSnapshot().freshness == .stale(.providerSetup(.grokTransientCapture)))
+        }
+        #expect(await trace.calls.isEmpty)
+        try fixture.refuse(with: "Error: `grok usage` can't show your plan's usage here yet.\n Run `/usage` inside grok instead.", exit: 1)
+        #expect(await provider.fetchSnapshot().freshness == .stale(.providerSetup(.grokCredentialIO)))
+        #expect(await trace.calls == ["panel", "billing"])
     }
 
     @Test func otherUsageFailuresAndSuccessesDoNotAttemptEitherFallback() async throws {
@@ -333,7 +456,7 @@ struct GrokProviderTests {
         let fallback = GrokLegacyUsageFallback(allowsPanel: { true }, capturePanel: { _ in
             await trace.record("panel")
             return .methodUnavailable
-        }, readBilling: { _ in
+        }, readBilling: { _, _ in
             await trace.record("billing")
             return .methodUnavailable
         })
@@ -354,7 +477,7 @@ struct GrokProviderTests {
         let fallback = GrokLegacyUsageFallback(allowsPanel: { false }, capturePanel: { _ in
             await trace.record("panel")
             return .methodUnavailable
-        }, readBilling: { _ in
+        }, readBilling: { _, _ in
             await trace.record("billing")
             return .payload(body, transport: .http)
         })
@@ -569,7 +692,7 @@ private struct ScriptedGrok {
     let source: GrokFallbackUsageSource
     let status: GrokCLIUsageSource
 
-    init(supportsUsage: Bool = true, usageRefusal: Bool = false, usageDelay: TimeInterval? = nil,
+    init(supportsUsage: Bool = true, usageRefusal: Bool = false, usageHelpExit: Int = 2, usageDelay: TimeInterval? = nil,
          timeout: TimeInterval = 30,
          usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
@@ -586,11 +709,15 @@ private struct ScriptedGrok {
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32601}}'
             ;;
           "help usage")
-            [ "$SUPPORTS_USAGE" = yes ] || exit 2
+            [ "$SUPPORTS_USAGE" = yes ] || exit "$USAGE_HELP_EXIT"
             printf '%s\n' '  --json  Print plan usage as JSON'
             ;;
           "usage --json")
             touch usage-called
+            if [ -f usage-refusal ]; then
+                cat usage-refusal >&2
+                exit "$(cat usage-exit)"
+            fi
             if [ "${USAGE_REFUSAL:-}" = yes ]; then
                 printf '%s\n' "Error: grok usage can't show your plan's usage here yet. Run /usage inside grok instead." >&2
                 exit 1
@@ -615,6 +742,7 @@ private struct ScriptedGrok {
         """#.write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
         var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
+        environment["USAGE_HELP_EXIT"] = String(usageHelpExit)
         environment["USAGE_REFUSAL"] = usageRefusal ? "yes" : nil
         environment["USAGE_DELAY"] = usageDelay.map { String($0) }
         let configuration = GrokACPUsageSource(
@@ -636,6 +764,11 @@ private struct ScriptedGrok {
         try response.write(to: root.appendingPathComponent("whoami.json"), options: .atomic)
     }
 
+    func refuse(with diagnostic: String, exit: Int) throws {
+        try diagnostic.write(to: root.appendingPathComponent("usage-refusal"), atomically: true, encoding: .utf8)
+        try String(exit).write(to: root.appendingPathComponent("usage-exit"), atomically: true, encoding: .utf8)
+    }
+
     func setUsage(to percent: Double?, resetsAt: String = "2027-01-20T00:00:00Z") throws {
         try Data().write(to: root.appendingPathComponent("signed-in"))
         guard let percent else { return }
@@ -652,4 +785,23 @@ private struct ScriptedGrok {
 private actor GrokReadTrace {
     private(set) var calls: [String] = []
     func record(_ call: String) { calls.append(call) }
+}
+
+
+private struct GrokAuthFixture: GrokAuthReading {
+    func readGrokCredential() throws(GrokAuthReadError) -> GrokCredential {
+        GrokCredential(bearer: "fixture", userID: String(ScriptedGrok.fixtureUserID))
+    }
+}
+
+private actor CountingGrokBilling: UsageFetching {
+    let body: Data
+    private(set) var gets = 0
+
+    init(body: Data) { self.body = body }
+
+    func get(url: URL, headers: [String: String]) async -> Result<HTTPResult, FailureReason> {
+        gets += 1
+        return .success(HTTPResult(status: 200, body: body))
+    }
 }
