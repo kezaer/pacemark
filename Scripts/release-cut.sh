@@ -152,7 +152,7 @@ new_notes() {
   local range=$sha previous
   if [[ -f $run/live.xml ]]; then
     previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
-    git fetch --quiet --no-tags origin "refs/tags/$previous"
+    retry_read git fetch --quiet --no-tags origin "refs/tags/$previous"
     git merge-base --is-ancestor "FETCH_HEAD^{commit}" "$sha" \
       || die "$previous is outside the release history"
     range="FETCH_HEAD..$sha"
@@ -173,8 +173,8 @@ print("\n".join(lines) or "- No merged pull requests since the previous release.
 
 preflight() {
   local sha build remote local_tag response bar previous published main plan
-  gh auth status >/dev/null 2>&1 || die "Sign in to GitHub with gh auth login"
-  remote=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+  retry_read --quiet gh auth status >/dev/null || die "Check GitHub connectivity and gh auth login"
+  remote=$(retry_read git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
   local_tag=$(git show-ref --verify --hash "refs/tags/$tag" 2>/dev/null || true)
   if $candidate || [[ ! -d $work/plan ]]; then
     [[ -z $remote && -z $local_tag ]] || die "Tag $tag already exists"
@@ -185,7 +185,7 @@ preflight() {
     sha=$source_sha
     [[ -z $(git status --porcelain) ]] || die "Use a clean checkout for the candidate"
   else
-    git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
+    retry_read git fetch --quiet --no-tags origin +refs/heads/main:refs/remotes/origin/main
     main=$(git rev-parse origin/main)
     if [[ -d $work/plan && -z $remote && -z $local_tag && $(cat "$work/plan/sha") != "$main" ]]; then
       mv "$work/plan" "$run/untagged-plan"
@@ -196,9 +196,9 @@ preflight() {
     else
       sha=$main
     fi
-    gh api "repos/$repo/rulesets/29174943" > "$run/ruleset.json"
-    gh api "repos/$repo/commits/$sha/status" --paginate --slurp > "$run/statuses.json"
-    gh api "repos/$repo/commits/$sha/check-runs?per_page=100&filter=all" --paginate --slurp > "$run/checks.json"
+    retry_read gh api "repos/$repo/rulesets/29174943" > "$run/ruleset.json"
+    retry_read gh api "repos/$repo/commits/$sha/status" --paginate --slurp > "$run/statuses.json"
+    retry_read gh api "repos/$repo/commits/$sha/check-runs?per_page=100&filter=all" --paginate --slurp > "$run/checks.json"
     python3 -I -B Scripts/release-metadata.py checks "$run/ruleset.json" "$run/statuses.json" "$run/checks.json"
     if [[ -n $remote ]]; then
       [[ $(awk '/\^\{\}$/ {print $1}' <<<"$remote") == "$sha" ]] || die "Remote $tag differs from the saved release commit"
@@ -207,7 +207,7 @@ preflight() {
       [[ $(git cat-file -t "$local_tag") == tag && $(git rev-parse "refs/tags/$tag^{commit}") == "$sha" ]] \
         || die "Local $tag differs from the saved annotated tag"
     fi
-    gh api repos/kezaer/homebrew-tap --jq '.permissions.push' | grep -Fx true >/dev/null \
+    retry_read gh api repos/kezaer/homebrew-tap --jq '.permissions.push' | grep -Fx true >/dev/null \
       || die "GitHub account cannot push to the Homebrew tap"
     if $install || ! $published; then
       [[ -w /Applications ]] || die "The release requires writable /Applications"
@@ -224,9 +224,10 @@ preflight() {
     read_feed "$run/live.xml"
     build=$(next_build "$run/live.xml")
     if ! $candidate; then
-      git fetch --quiet --tags origin
-      gh api "repos/$repo/releases?per_page=100" --paginate --slurp > "$run/releases.json"
-      response=$(python3 -I Scripts/release-metadata.py highest-build "$repo" "$run/releases.json" "$tag")
+      retry_read git fetch --quiet --tags origin
+      release_inventory > "$run/releases.json"
+      response=$(python3 -I Scripts/release-metadata.py highest-build "$repo" "$run/releases.json" "$tag" \
+        "$run/live.xml" "$root/.build/release-cut/appcasts")
       if (( response >= build )); then build=$((response + 1)); fi
       if [[ -n $local_tag ]]; then
         [[ $(cat "$work/plan/build") == "$build" ]] \
@@ -235,7 +236,7 @@ preflight() {
       if [[ -f $run/live.xml ]]; then
         previous=$(python3 -I Scripts/release-metadata.py previous-tag "$run/live.xml")
         python3 -I Scripts/release-metadata.py newer-version "${previous#v}" "$version"
-        response=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
+        response=$(retry_read gh api "repos/$repo/releases/latest" --jq .tag_name)
         if [[ $response != "$previous" ]]; then
           $supersede || die "GitHub latest is $response while the feed is $previous. Finish promotion or use --supersede with a higher version."
           python3 -I Scripts/release-metadata.py newer-version "${previous#v}" "${response#v}"
@@ -277,12 +278,12 @@ preflight() {
 
 push_tag() {
   local remote
-  remote=$(git ls-remote --refs origin "refs/tags/$tag" | cut -f1)
+  remote=$(retry_read git ls-remote --refs origin "refs/tags/$tag" | cut -f1)
   if ! git show-ref --verify --quiet "refs/tags/$tag"; then
     if [[ -n $remote ]]; then
-      git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
+      retry_read git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
     else
-      [[ $(git ls-remote --heads origin refs/heads/main | cut -f1) == "$sha" ]] \
+      [[ $(retry_read git ls-remote --heads origin refs/heads/main | cut -f1) == "$sha" ]] \
         || die "Main advanced during preflight. Rerun to plan from the new tip."
       git tag --annotate --no-sign "$tag" "$sha" -m "Pacemark $version" -m "Build: $build"
     fi
@@ -296,19 +297,21 @@ push_tag() {
 }
 
 release_public() {
-  [[ $(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft 2>/dev/null) == false ]]
+  local manifest
+  manifest=$(release_manifest) || die "Couldn't check the GitHub release for $tag"
+  [[ -n $manifest ]] && jq -e '.draft == false' <<<"$manifest" >/dev/null
 }
 
 feed_matches() {
-  local code
-  code=$(download_feed "$run/deployed.xml") || return 1
-  [[ $code == 200 ]] && cmp -s "$checkout/dist/pages/appcast.xml" "$run/deployed.xml"
+  [[ $1 == 200 ]] && cmp -s "$checkout/dist/pages/appcast.xml" "$run/deployed.xml"
 }
 
 deploy_feed() {
-  local workflow_run dispatch status appcast_sha
-  if feed_matches; then echo "Appcast already serves $tag"; return; fi
-  workflow_run=$(gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
+  local workflow_run dispatch status appcast_sha code
+  code=$(download_feed "$run/deployed.xml")
+  [[ $code == 200 || $code == 404 ]] || die "Appcast returned HTTP $code"
+  if feed_matches "$code"; then echo "Appcast already serves $tag"; return; fi
+  workflow_run=$(retry_read gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
     --json databaseId,displayTitle,status,conclusion \
     --jq "map(select(.displayTitle == \"Promote $tag\" and (.status != \"completed\" or .conclusion == \"success\"))) | .[0].databaseId // empty")
   if [[ -z $workflow_run ]]; then
@@ -319,14 +322,14 @@ deploy_feed() {
     for attempt in {1..12}; do
       [[ -z $workflow_run ]] || break
       sleep 2
-      workflow_run=$(gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
+      workflow_run=$(retry_read gh run list -R "$repo" -w release.yml -b main -e workflow_dispatch -L 30 \
         --json databaseId,displayTitle --jq "map(select(.displayTitle == \"Promote $tag\")) | .[0].databaseId // empty")
     done
     [[ -n $workflow_run ]] || die "Pages workflow did not appear for $tag"
   fi
   echo "Pages https://github.com/$repo/actions/runs/$workflow_run"
   while :; do
-    status=$(gh run view "$workflow_run" -R "$repo" --json status,conclusion --jq '.status + " " + .conclusion')
+    status=$(retry_read gh run view "$workflow_run" -R "$repo" --json status,conclusion --jq '.status + " " + .conclusion')
     case "$status" in
       'completed success') break ;;
       'completed '*) die "Pages workflow $workflow_run finished with ${status#completed }" ;;
@@ -334,7 +337,10 @@ deploy_feed() {
     sleep 5
   done
   for attempt in {1..15}; do
-    if feed_matches; then echo "Appcast now serves $tag"; return; fi
+    if code=$(download_feed "$run/deployed.xml") && feed_matches "$code"; then
+      echo "Appcast now serves $tag"
+      return
+    fi
     sleep 3
   done
   die "Pages completed but the live appcast still differs"

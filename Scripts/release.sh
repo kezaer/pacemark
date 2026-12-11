@@ -57,7 +57,7 @@ if [[ $action == package ]] && $candidate; then
 elif [[ $action != preflight && ${PACEMARK_PROMOTE_VERIFIED_LOCALLY:-} != 1 ]]; then
   require_origin
   [[ $(git rev-parse "refs/tags/$tag^{commit}") == "$head" ]] || die "Check out the release tag"
-  remote_tag=$(git ls-remote --refs origin "refs/tags/$tag" | cut -f1)
+  remote_tag=$(retry_read git ls-remote --refs origin "refs/tags/$tag" | cut -f1)
   [[ $remote_tag == "$(git rev-parse "refs/tags/$tag")" ]] || die "Tag differs from origin"
   git merge-base --is-ancestor HEAD origin/main || die "Tag is outside the default branch"
 elif [[ $action != preflight ]]; then
@@ -86,7 +86,7 @@ preflight() {
     die "Developer ID signing key is unavailable"
   fi
   rm -rf "$proof"
-  xcrun notarytool history --keychain-profile pacemark-notary --output-format json >/dev/null
+  retry_read xcrun notarytool history --keychain-profile pacemark-notary --output-format json >/dev/null
   Scripts/build-app.sh --deps-only
   [[ $("$sparkle/bin/generate_keys" --account pacemark -p) == "$pub" ]] \
     || die "Sparkle key for account pacemark is missing or does not match the app"
@@ -124,13 +124,14 @@ notarize() {
   id=$(jq -er .id "$ticket")
   if [[ ! -s $ticket.result ]] || ! jq -e '.status == "Accepted"' "$ticket.result" >/dev/null; then
     echo "Waiting for Apple notarization of $(basename "$input") ($id)"
-    xcrun notarytool wait "$id" "${args[@]}" --timeout 5m --output-format json > "$ticket.result.tmp"
+    retry_read --deadline 300 xcrun notarytool wait "$id" "${args[@]}" --timeout 5m \
+      --output-format json > "$ticket.result.tmp"
     mv "$ticket.result.tmp" "$ticket.result"
   fi
   status=$(jq -er .status "$ticket.result")
   echo "$id $status"
   if [[ $status != Accepted ]]; then
-    xcrun notarytool log "$id" "${args[@]}" "$ticket.log"
+    retry_read xcrun notarytool log "$id" "${args[@]}" "$ticket.log"
     die "Apple returned $status. See $ticket.log"
   fi
 }
@@ -304,7 +305,7 @@ fetch_public() {
   local dir=$1 asset
   mkdir -p "$dir"
   for asset in "$name" "$name.sha256" appcast.xml; do
-    curl -fsSL --connect-timeout 10 --max-time 45 --retry 2 "$prefix$asset" -o "$dir/$asset.tmp"
+    retry_read curl -fsSL --connect-timeout 10 --max-time 45 "$prefix$asset" -o "$dir/$asset.tmp"
     mv "$dir/$asset.tmp" "$dir/$asset"
   done
   verify_pair "$dir"
@@ -312,8 +313,8 @@ fetch_public() {
 
 publish() {
   local remote asset manifest build state size details local_size
-  manifest=$(gh release view "$tag" -R "$repo" --json isDraft,assets) || manifest=''
-  if [[ -n $manifest ]] && jq -e '.isDraft == false' <<<"$manifest" >/dev/null; then
+  manifest=$(release_manifest) || die "Couldn't check the GitHub release for $tag"
+  if [[ -n $manifest ]] && jq -e '.draft == false' <<<"$manifest" >/dev/null; then
     echo "$tag is already published"
     return
   fi
@@ -345,7 +346,7 @@ publish() {
     if [[ -z $details ]]; then
       gh release upload "$tag" -R "$repo" "$out/$asset"
     fi
-    gh release download "$tag" -R "$repo" -p "$asset" -D "$remote"
+    retry_read gh release download "$tag" -R "$repo" -p "$asset" -D "$remote" --clobber
     cmp "$out/$asset" "$remote/$asset" || die "Draft has a different $asset"
   done
   gh release edit "$tag" -R "$repo" --draft=false
@@ -371,7 +372,7 @@ promote() {
     local asset_sha asset_size
     asset_sha="sha256:$(shasum -a 256 "$remote/$name" | cut -d' ' -f1)"
     asset_size=$(wc -c < "$remote/$name")
-    gh api "repos/$repo/releases/tags/$tag" | jq -e \
+    retry_read gh api "repos/$repo/releases/tags/$tag" | jq -e \
       --arg name "$name" --arg digest "$asset_sha" --argjson size "$((asset_size))" '
       .draft == false and any(.assets[]; .name == $name and .state == "uploaded"
         and .digest == $digest and .size == $size)

@@ -9,9 +9,20 @@ export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"
 
 die() { echo "release: $*" >&2; exit 1; }
 
+retry_read() { python3 -I Scripts/release-retry.py "$@"; }
+
+release_inventory() {
+  retry_read gh api "repos/$repo/releases?per_page=100" --paginate --slurp
+}
+
+release_manifest() {
+  release_inventory | jq -c --arg tag "$tag" \
+    'map(.[] | select(.tag_name == $tag)) | sort_by(.draft) | .[0] // empty'
+}
+
 download_feed() {
   local destination=$1
-  curl -sSL --connect-timeout 8 --max-time 20 --retry 1 -H 'Cache-Control: no-cache' \
+  retry_read --allow-http-404 curl -fsSL --connect-timeout 8 --max-time 20 -H 'Cache-Control: no-cache' \
     -o "$destination" -w '%{http_code}' "$feed?release=$RANDOM$RANDOM"
 }
 

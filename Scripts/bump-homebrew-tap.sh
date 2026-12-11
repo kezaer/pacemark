@@ -7,14 +7,15 @@ tag=${1:-}
 tap=${2:?Usage: bump-homebrew-tap.sh vX.Y.Z path-to-tap [--verified PUBLIC_ASSETS]}
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Invalid tap release tag"
 case "$tap" in /*) ;; *) tap="$caller/$tap" ;; esac
-git_tap() { git -C "$tap" -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
+tap_credentials=(-c credential.helper= -c 'credential.helper=!gh auth git-credential')
+git_tap() { git -C "$tap" "${tap_credentials[@]}" "$@"; }
 
 head=$(git rev-parse HEAD)
 if [[ $# == 4 && $3 == --verified ]]; then
   public=$4
   [[ $public == "$PWD/.xcode-derived/release/$tag/$head/public" ]] || die "Unexpected verified assets path"
   if [[ ! -d $tap ]]; then
-    git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+    retry_read git "${tap_credentials[@]}" \
       clone --quiet --branch main --single-branch https://github.com/kezaer/homebrew-tap.git "$tap"
   fi
 elif [[ $# == 2 ]]; then
@@ -61,7 +62,8 @@ if [[ -n $dirty ]]; then
   git_tap commit -m "Update Pacemark to $version" -- "$cask"
 fi
 for attempt in 1 2 3; do
-  if ! git_tap pull --rebase --quiet origin main; then
+  retry_read git -C "$tap" "${tap_credentials[@]}" fetch --quiet origin main
+  if ! git_tap rebase --quiet FETCH_HEAD; then
     git_tap rebase --abort 2>/dev/null || true
     die "Tap rebase failed, check $tap"
   fi

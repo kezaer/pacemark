@@ -22,6 +22,8 @@ The command prints stage durations and the log path. Keep the invocation worktre
 
 A signed public DMG, Pages feed and Homebrew cask can advance independently when a downstream step fails. The command returns failure until the requested stages all complete.
 
+Read-only network calls retry transport errors, HTTP 429 and HTTP 5xx with a short delay. Notarization waits have one five-minute deadline across attempts. Preflight takes the highest build from annotated tags, the live feed and uploaded release appcasts, including drafts. It checks at most four appcasts concurrently and reuses XML under `.build/release-cut/appcasts` only when its SHA-256 matches the current release inventory. An unreadable or malformed uploaded appcast stops preflight. After an ambiguous notarization submission failure, check Apple’s submission history before rerunning. The local resume record requires the submission ID.
+
 ## Rehearse without publishing
 
 From a clean checkout, choose an unused numeric version and run:

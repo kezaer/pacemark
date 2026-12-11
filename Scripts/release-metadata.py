@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read and compare Sparkle feeds and write inline release notes."""
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 import html
 import json
 from pathlib import Path
@@ -8,10 +9,12 @@ import re
 import runpy
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 import xml.etree.ElementTree as ET
 
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 ET.register_namespace("sparkle", SPARKLE[1:-1])
+retry_read = runpy.run_path(str(Path(__file__).with_name("release-retry.py")))["retry_read"]
 
 
 def releases(root):
@@ -54,7 +57,7 @@ def check_required(ruleset, statuses, checks):
         raise ValueError("required checks are not green: " + ", ".join(problems))
 
 
-def highest_build(repo, inventory, unpushed_tag):
+def highest_build(repo, inventory, unpushed_tag, live_feed, cache):
     tags = subprocess.check_output([
         "git", "for-each-ref", "--format=%(refname:short)%09%(objecttype)%09%(contents:trailers:key=Build,valueonly)",
         "refs/tags/v*",
@@ -66,29 +69,62 @@ def highest_build(repo, inventory, unpushed_tag):
         if kind == "tag" and re.fullmatch(r"v\d+\.\d+\.\d+", name) and re.fullmatch(r"[1-9]\d*", build):
             annotated[name] = int(build)
 
+    live_feed = Path(live_feed)
+    live_entries = list(releases(ET.parse(live_feed))) if live_feed.is_file() else []
+    deployed = {"v" + item.findtext(SPARKLE + "shortVersionString", "") for _, item in live_entries}
+    live_build = max((build for build, _ in live_entries), default=0)
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+
     def release_build(release):
         tag = release["tag_name"]
         stamped = annotated.get(tag, 0)
         appcast = next((asset for asset in release["assets"]
                         if asset["name"] == "appcast.xml" and asset["state"] == "uploaded"), None)
         if appcast is None:
-            if stamped:
+            if stamped or (not release["draft"] and tag in deployed):
                 return stamped
             raise ValueError(f"GitHub release {tag} has no build in its tag or an uploaded appcast")
-        data = subprocess.check_output([
-            "gh", "api", "-H", "Accept: application/octet-stream",
-            f"repos/{repo}/releases/assets/{appcast['id']}",
-        ], timeout=25)
+        asset_id = appcast["id"]
+        if type(asset_id) is not int or asset_id < 1:
+            raise ValueError(f"GitHub release {tag} has an invalid appcast asset ID")
+        label = f"GitHub release {tag} appcast asset {asset_id}"
+        digest = re.fullmatch(r"sha256:([a-fA-F0-9]{64})", appcast.get("digest") or "")
+        checksum = digest[1].lower() if digest else None
+        cache_entry = cache / f"{checksum}.xml" if checksum else None
+        data = None
+        if cache_entry is not None:
+            try:
+                cached = cache_entry.read_bytes()
+            except OSError:
+                pass
+            else:
+                if sha256(cached).hexdigest() == checksum:
+                    data = cached
+        fetched = data is None
+        if fetched:
+            try:
+                data = retry_read(
+                    "gh", "api", "-H", "Accept: application/octet-stream",
+                    f"repos/{repo}/releases/assets/{asset_id}", timeout=25,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                raise ValueError(f"{label} could not be downloaded: {error}") from error
+            if checksum and sha256(data).hexdigest() != checksum:
+                raise ValueError(f"{label} does not match its inventory SHA-256")
         try:
-            return max(stamped, max(build for build, _ in releases(ET.fromstring(data))))
-        except (ET.ParseError, ValueError):
-            if not stamped:
-                raise
-            return stamped
+            build = max(build for build, _ in releases(ET.fromstring(data)))
+        except (ET.ParseError, ValueError) as error:
+            raise ValueError(f"{label} has an invalid appcast: {error}") from error
+        if fetched and cache_entry is not None:
+            with NamedTemporaryFile(dir=cache, delete=False) as temporary:
+                temporary.write(data)
+            Path(temporary.name).replace(cache_entry)
+        return max(stamped, build)
 
     reserved = max((build for tag, build in annotated.items() if tag != unpushed_tag), default=0)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        return max(reserved, max(pool.map(release_build, paged(inventory)), default=0))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return max(reserved, live_build, max(pool.map(release_build, paged(inventory)), default=0))
 
 
 def notes_html(notes):

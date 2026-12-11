@@ -1,7 +1,12 @@
 """Check Sparkle version ordering, notes, and promotion on both platforms."""
+from contextlib import redirect_stderr
+import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,6 +15,7 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 SCRIPT = Path(__file__).with_name("release-metadata.py")
+RETRY = SCRIPT.with_name("release-retry.py")
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
@@ -82,6 +88,7 @@ class MetadataTests(unittest.TestCase):
         appcast = self.root / "legacy.xml"
         feed(appcast, 52, 48)
         highest = runpy.run_path(str(SCRIPT))["highest_build"]
+        live, cache = self.root / "live.xml", self.root / "cache"
 
         def git_and_gh(argv, **kwargs):
             if argv[0] == "git":
@@ -90,17 +97,223 @@ class MetadataTests(unittest.TestCase):
             return appcast.read_bytes()
 
         with patch.object(subprocess, "check_output", side_effect=git_and_gh):
-            self.assertEqual(highest("fixture/repo", inventory, "v1.0.3"), 54)
-            self.assertEqual(highest("fixture/repo", inventory, "v1.0.2"), 55)
+            self.assertEqual(highest("fixture/repo", inventory, "v1.0.3", live, cache), 54)
+            self.assertEqual(highest("fixture/repo", inventory, "v1.0.2", live, cache), 55)
             contents[0][0]["assets"] = contents[1][0]["assets"]
             inventory.write_text(json.dumps(contents))
             feed(appcast, 57)
-            self.assertEqual(highest("fixture/repo", inventory, "v1.0.3"), 57)
+            self.assertEqual(highest("fixture/repo", inventory, "v1.0.3", live, cache), 57)
             contents[0][0]["assets"] = []
             contents[0][0]["tag_name"] = "v1.0.9"
             inventory.write_text(json.dumps(contents))
             with self.assertRaisesRegex(ValueError, "v1.0.9 has no build"):
-                highest("fixture/repo", inventory, "v1.0.3")
+                highest("fixture/repo", inventory, "v1.0.3", live, cache)
+
+    def test_replaced_published_appcast_uses_current_digest_and_verifies_cached_xml(self):
+        inventory, live, appcast, cache = (self.root / name for name in ("releases.json", "live.xml", "asset.xml", "cache"))
+        feed(live, 8, 40)
+        asset = {"name": "appcast.xml", "state": "uploaded", "id": 42}
+        entry = {"tag_name": "v2.0.40", "draft": False, "immutable": False, "assets": [asset]}
+        highest = runpy.run_path(str(SCRIPT))["highest_build"]
+        calls = []
+
+        def update_inventory(*builds):
+            feed(appcast, *builds)
+            digest = hashlib.sha256(appcast.read_bytes()).hexdigest()
+            asset["digest"] = f"sha256:{digest}"
+            inventory.write_text(json.dumps([[entry]]))
+            return cache / f"{digest}.xml"
+
+        def git_and_gh(argv, **kwargs):
+            if argv[0] == "git":
+                return "v2.0.40\ttag\t40\n"
+            calls.append(argv[-1].rsplit("/", 1)[-1])
+            if len(calls) <= 2:
+                raise subprocess.CalledProcessError(1, argv, stderr=b"unexpected EOF")
+            return appcast.read_bytes()
+
+        with (patch.object(subprocess, "check_output", side_effect=git_and_gh),
+              patch("time.sleep"), redirect_stderr(io.StringIO())):
+            update_inventory(39)
+            self.assertEqual(highest("fixture/repo", inventory, "v2.0.100", live, cache), 40)
+            self.assertEqual(calls, ["42"] * 3)
+
+            cached = update_inventory(60, 55)
+            self.assertEqual(highest("fixture/repo", inventory, "v2.0.100", live, cache), 60)
+            self.assertEqual(cached.read_bytes(), appcast.read_bytes())
+            self.assertEqual(highest("fixture/repo", inventory, "v2.0.100", live, cache), 60)
+            self.assertEqual(calls, ["42"] * 4)
+
+            feed(cached, 12)
+            self.assertEqual(highest("fixture/repo", inventory, "v2.0.100", live, cache), 60)
+            self.assertEqual(cached.read_bytes(), appcast.read_bytes())
+            self.assertEqual(calls, ["42"] * 5)
+
+            cached.unlink()
+            feed(appcast, 61)
+            with self.assertRaisesRegex(ValueError, "v2.0.40 appcast asset 42.*SHA-256"):
+                highest("fixture/repo", inventory, "v2.0.100", live, cache)
+            self.assertFalse(cached.exists())
+            self.assertEqual(calls, ["42"] * 6)
+
+            asset.pop("digest")
+            inventory.write_text(json.dumps([[entry]]))
+            self.assertEqual(highest("fixture/repo", inventory, "v2.0.100", live, cache), 61)
+            feed(appcast, 62)
+            self.assertEqual(highest("fixture/repo", inventory, "v2.0.100", live, cache), 62)
+            self.assertEqual(calls, ["42"] * 8)
+
+    def test_malformed_or_unreadable_draft_appcast_fails_even_with_annotated_build(self):
+        inventory = self.root / "releases.json"
+        inventory.write_text(json.dumps([[{"tag_name": "v1.0.1", "draft": True, "assets": [
+            {"name": "appcast.xml", "state": "uploaded", "id": 42},
+        ]}]]))
+        highest = runpy.run_path(str(SCRIPT))["highest_build"]
+        for data in (b"<rss><channel>", b"<rss><channel /></rss>", OSError("offline")):
+            with (self.subTest(data=data),
+                  patch.object(subprocess, "check_output", side_effect=["v1.0.1\ttag\t40\n", data]),
+                  self.assertRaisesRegex(ValueError, "v1.0.1 appcast asset 42")):
+                highest("fixture/repo", inventory, "v2.0.100", self.root / "live.xml", self.root / "cache")
+
+    def shim(self, name, script):
+        path = self.root / "bin" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("#!/bin/bash\n" + script)
+        path.chmod(0o755)
+
+    def shim_environment(self):
+        return {**os.environ, "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FIXTURE": str(self.root)}
+
+    def test_reads_retry_and_discard_partial_stdout(self):
+        for command in ("gh", "curl"):
+            self.shim(command, '''
+counter="$FIXTURE/${0##*/}.calls"
+printf 'call\n' >> "$counter"
+if (( $(wc -l < "$counter") < 3 )); then
+    echo partial
+    echo 'unexpected EOF' >&2
+    exit 35
+fi
+echo complete
+''')
+        retry_read = runpy.run_path(str(RETRY))["retry_read"]
+        for argv in (("gh", "api", "fixture"), ("curl", "https://example.invalid")):
+            with patch.dict(os.environ, self.shim_environment()), patch("time.sleep") as backoff:
+                with redirect_stderr(io.StringIO()) as log:
+                    self.assertEqual(retry_read(*argv), b"complete\n")
+                self.assertEqual(backoff.call_count, 2)
+                self.assertEqual(log.getvalue().count("retrying"), 2)
+                self.assertEqual((self.root / f"{argv[0]}.calls").read_text().splitlines(), ["call"] * 3)
+
+    def test_retries_http_429_and_5xx_but_stops_on_permanent_and_auth_failures(self):
+        retry_read = runpy.run_path(str(RETRY))["retry_read"]
+        cases = (("gh", 1, b"gh: rate limited (HTTP 429)", True),
+                 ("gh", 1, b"gh: upstream failed (HTTP 502)", True),
+                 ("curl", 22, b"curl: (22) The requested URL returned error: 503", True),
+                 ("curl", 22, b"curl: (22) The requested URL returned error: 429", True),
+                 ("git", 128, b"error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly", True),
+                 ("gh", 1, b"gh: Bad credentials (HTTP 401)", False),
+                 ("gh", 1, b"gh: Forbidden (HTTP 403)", False),
+                 ("gh", 1, b"gh: Not Found (HTTP 404)", False),
+                 ("curl", 22, b"curl: (22) The requested URL returned error: 408", False),
+                 ("curl", 22, b"curl: (22) The requested URL returned error: 404", False),
+                 ("curl", 56, b"curl: (56) CONNECT tunnel failed, response 407", False),
+                 ("git", 128, b"fatal: Authentication failed", False),
+                 ("gh", 1, b"gh: unknown flag", False))
+        for command, status, diagnostic, transient in cases:
+            error = subprocess.CalledProcessError(status, [command], stderr=diagnostic)
+            with (self.subTest(command=command, diagnostic=diagnostic),
+                  patch.object(subprocess, "check_output", side_effect=[error, b"complete"]) as calls,
+                  patch("time.sleep"), redirect_stderr(io.StringIO())):
+                if transient:
+                    self.assertEqual(retry_read(command), b"complete")
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        retry_read(command)
+                self.assertEqual(calls.call_count, 2 if transient else 1)
+
+    def test_notarization_wait_attempts_and_backoff_share_one_deadline(self):
+        retry_read = runpy.run_path(str(RETRY))["retry_read"]
+        elapsed = 0
+        budgets = []
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def wait(argv, *, timeout, stderr):
+            budgets.append(timeout)
+            if len(budgets) == 1:
+                advance(100)
+                raise subprocess.CalledProcessError(1, argv, stderr=b"connection reset")
+            advance(timeout)
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        with (patch.object(subprocess, "check_output", side_effect=wait), patch("time.sleep", side_effect=advance),
+              patch("time.monotonic", side_effect=lambda: elapsed), redirect_stderr(io.StringIO()),
+              self.assertRaises(subprocess.TimeoutExpired)):
+            retry_read("xcrun", "notarytool", "wait", deadline=300)
+        self.assertEqual(budgets, [300, 198])
+        self.assertEqual(elapsed, 300)
+
+    def test_publish_attempts_a_failed_release_create_once(self):
+        scripts = self.root / "Scripts"
+        scripts.mkdir()
+        for name in ("release.sh", "release-common.sh", RETRY.name):
+            shutil.copy(SCRIPT.with_name(name), scripts / name)
+        out = self.root / "dist/v1.0.0"
+        out.mkdir(parents=True)
+        name = "Pacemark-1.0.0.dmg"
+        (out / name).write_bytes(b"fixture")
+        (out / f"{name}.sha256").write_text(f"{hashlib.sha256(b'fixture').hexdigest()}  {name}\n")
+        work = self.root / ".xcode-derived/release/v1.0.0/fixture-head"
+        work.mkdir(parents=True)
+        (work / "notes.md").write_text("Fixture notes\n")
+        self.shim("git", '''
+case "$1" in
+    rev-parse) echo fixture-head ;;
+    remote) echo https://github.com/kezaer/pacemark ;;
+    ls-remote) printf 'fixture-head\trefs/tags/v1.0.0\n' ;;
+    cat-file) echo tag ;;
+    for-each-ref) echo 2 ;;
+    diff|merge-base) ;;
+    *) exit 97 ;;
+esac
+''')
+        self.shim("openssl", 'if [[ $1 == version ]]; then echo "OpenSSL 3.0.0"; fi\n')
+        self.shim("curl", '''
+printf 'call\n' >> "$FIXTURE/curl.calls"
+printf 404
+echo 'curl: (22) The requested URL returned error: 404' >&2
+exit 22
+''')
+        self.shim("python3", '''
+case "$2" in
+    Scripts/release-retry.py) exec "$FIXTURE_PYTHON" "$@" ;;
+    Scripts/release-metadata.py) echo 2 ;;
+esac
+''')
+        self.shim("gh", '''
+printf '%s\n' "$*" >> "$FIXTURE/gh.calls"
+case "$1 $2" in
+    'api repos/kezaer/pacemark/releases?per_page=100') echo '[[]]' ;;
+    'release create') exit 35 ;;
+    *) exit 97 ;;
+esac
+''')
+        result = subprocess.run(["/bin/bash", str(scripts / "release.sh"), "publish", "v1.0.0"],
+                                cwd=self.root, capture_output=True, text=True, env={
+                                    **self.shim_environment(), "FIXTURE_PYTHON": sys.executable,
+                                    "PACEMARK_RELEASE_LOCKED": str(self.root),
+                                    "PACEMARK_PROMOTE_VERIFIED_LOCALLY": "0",
+                                    "OPENSSL": str(self.root / "bin/openssl"),
+                                })
+        self.assertEqual(result.returncode, 35, result.stderr)
+        calls = (self.root / "gh.calls").read_text().splitlines()
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0].startswith("api "))
+        self.assertTrue(calls[1].startswith("release create "))
+        self.assertEqual((self.root / "curl.calls").read_text(), "call\n")
 
     def test_inline_notes_are_escaped_and_preserve_enclosure_metadata(self):
         notes, new = self.root / "notes.md", self.root / "new.xml"
