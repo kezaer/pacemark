@@ -394,6 +394,8 @@ final class AccountProbeScheduler {
 
     // MARK: Cadence readouts (KTD4, KTD12)
 
+    func lastAttemptAt(for key: AccountKey) -> Date? { records[key]?.lastAttempt }
+
     private func effectiveInterval(
         in lane: ProviderPollingLane, records: [LaneSchedule.AccountRecord], chosen: TimeInterval
     ) -> TimeInterval {

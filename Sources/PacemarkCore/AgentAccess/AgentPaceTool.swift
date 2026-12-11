@@ -19,6 +19,7 @@ public enum AgentPaceTool {
     public static let description = """
         Read Pacemark’s cached quota pace when starting new work. Readings can be a few minutes old by design.
         Repeating the call in a poll loop never refreshes them. Pass provider to filter the accounts list.
+        The pacemark object gives the app version and build.
 
         Each entry has a provider ID, an account label and a home. The grok ID includes the Agent CLI.
         Home is the client’s config directory, with ~ for the user’s home. A path containing @ gets an opaque
@@ -50,8 +51,8 @@ public enum AgentPaceTool {
         T3_instances lists the T3 Code provider instance IDs signed in with this home, sorted. It is
         omitted when none match or T3 Code settings can't be read, and disabled instances never appear.
 
-        An account without a usable reading returns provider, account, home, unreadable and any
-        t3_instances. The reason is signed_out or unavailable.
+        Unreadable entries keep signed_out or unavailable and include detail with a code, message and known UTC
+        timestamps for the last success and refresh attempt. Quote detail and the Pacemark version when reporting a problem.
         """
 
     public static let inputSchemaJSON = Data("""
@@ -67,15 +68,25 @@ public enum AgentPaceTool {
     public static let outputSchemaJSON = Data("""
         {
           "type": "object",
-          "required": ["accounts"],
+          "required": ["accounts", "pacemark"],
           "additionalProperties": false,
           "properties": {
+            "pacemark": {
+              "type": "object",
+              "required": ["version", "build"],
+              "additionalProperties": false,
+              "properties": {
+                "version": { "type": "string" },
+                "build": { "type": "string" }
+              }
+            },
             "accounts": {
               "type": "array",
               "items": {
                 "type": "object",
                 "required": ["provider", "account", "home"],
                 "additionalProperties": false,
+                "dependentRequired": { "unreadable": ["detail"], "detail": ["unreadable"] },
                 "properties": {
                   "provider": { "enum": ["claude", "codex", "grok", "copilot", "opencode", "antigravity"] },
                   "account": { "type": "string" },
@@ -94,7 +105,18 @@ public enum AgentPaceTool {
                     }
                   },
                   "pool": { "enum": ["gemini", "claude_gpt"] },
-                  "unreadable": { "enum": ["signed_out", "unavailable"] }
+                  "unreadable": { "enum": ["signed_out", "unavailable"] },
+                  "detail": {
+                    "type": "object",
+                    "required": ["code", "message"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                      "message": { "type": "string" },
+                      "last_success_at": { "type": "string", "format": "date-time" },
+                      "last_attempt_at": { "type": "string", "format": "date-time" }
+                    }
+                  }
                 }
               }
             }

@@ -41,6 +41,29 @@ import Testing
         expectUnavailable(await fixture.run())
     }
 
+    @Test func printsUnreadableDiagnosticsAndAppVersion() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let server = makeServer { _ in
+            let report = #"{"accounts":[{"provider":"grok","account":"default","home":"~/.grok","unreadable":"unavailable","detail":{"code":"grok_update_required","message":"Update the Grok Build CLI.","last_attempt_at":"2027-01-15T08:00:00Z"}}],"pacemark":{"version":"1.5.16","build":"161"}}"#
+            return MCPToolResult(structuredContent: Data(report.utf8), text: "Text fallback")
+        }
+        defer { server.stop() }
+        try await fixture.publish(server)
+
+        let output = await fixture.run()
+        #expect(output.exitCode == 0)
+        let data = try #require(output.stdout)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["pacemark"] as? [String: String] == ["version": "1.5.16", "build": "161"])
+        let accounts = try #require(json["accounts"] as? [[String: Any]])
+        #expect(accounts.first?["unreadable"] as? String == "unavailable")
+        #expect(accounts.first?["detail"] as? [String: String] == [
+            "code": "grok_update_required", "message": "Update the Grok Build CLI.",
+            "last_attempt_at": "2027-01-15T08:00:00Z",
+        ])
+    }
+
     @Test func invalidRuntimeFileIsUnavailable() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }

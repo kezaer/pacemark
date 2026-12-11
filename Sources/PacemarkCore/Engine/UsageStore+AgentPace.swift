@@ -25,7 +25,8 @@ extension UsageStore: AgentPaceSource {
                 return AgentPaceAccountInput(
                     account: account, userLabel: accountNameForEditing(account), ordinal: ordinal,
                     homeURL: homesByAccount[row.key], userHome: userHome,
-                    snapshot: snapshot
+                    snapshot: snapshot, capability: providerCapabilities[row.key.providerID]?.state,
+                    lastAttemptAt: scheduler.lastAttemptAt(for: row.key)
                 )
             }
         }

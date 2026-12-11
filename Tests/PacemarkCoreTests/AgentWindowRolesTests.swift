@@ -163,8 +163,18 @@ struct AgentWindowRolesTests {
         let geminiOnly = AntigravityProvider.windows(for: usage.buckets.filter { $0.pool == .gemini })
         let missing = try #require(report(.antigravity, windows: geminiOnly).first { $0.pool == .claudeGPT })
         #expect(missing.unreadable == .unavailable)
+        #expect(missing.detail?.code == "pool_missing")
+        #expect(missing.detail?.message.contains("Claude and GPT") == true)
+        #expect(missing.detail?.lastSuccessAt == nil)
+        #expect(bothActive.allSatisfy { $0.detail == nil })
         #expect(missing.observedAt == nil)
         #expect(missing.main == nil)
+
+        let oldCapture = now.addingTimeInterval(-3600)
+        let expired = try #require(windows.first { AntigravityRowLabels.parse($0.kind)?.pool == .other })
+            .withFreshness(.unavailable(since: now), observedAt: oldCapture)
+        let retained = report(.antigravity, windows: geminiOnly + [expired]).first { $0.pool == .claudeGPT }
+        #expect(retained?.detail?.lastSuccessAt == oldCapture)
 
         let afterReset = try #require(DateParsing.iso8601("2026-11-24T01:00:00Z"))
         let unused = report(.antigravity, windows: windows, now: afterReset)
