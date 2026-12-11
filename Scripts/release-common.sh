@@ -57,6 +57,22 @@ require_origin() {
   esac
 }
 
+codesign_with_timestamp() {
+  local retries=0 status output
+  while :; do
+    status=0
+    output=$(codesign --timestamp "$@" 2>&1) || status=$?
+    if [[ -n $output ]]; then printf '%s\n' "$output" >&2; fi
+    if (( status == 0 )); then return 0; fi
+    if (( retries == 3 )) || [[ $output != *"timestamp service is not available"* ]]; then
+      return "$status"
+    fi
+    retries=$((retries + 1))
+    echo "Retrying Apple timestamp (retry $retries of 3, in ${retries}s)" >&2
+    sleep "$retries"
+  done
+}
+
 use_openssl() {
   if [[ -z ${OPENSSL:-} ]] && command -v brew >/dev/null; then
     OPENSSL="$(brew --prefix openssl@3)/bin/openssl"

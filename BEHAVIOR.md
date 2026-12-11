@@ -177,7 +177,7 @@ Each virtual-window QA run owns its display. Poses relaunch the fixture on the c
 
 The release smoke verifies launch and native menu bar visibility, then uses Enclosure Bar to click the status item and confirm that the popover opens and closes. The popover resolves its host window when AppKit attaches its view, including when attachment comes after the first SwiftUI update.
 
-Release tooling retries reads after transient network failures and verifies cached appcasts against the current asset digests before using them to allocate a build. See the [release guide](docs/RELEASING.md).
+Release tooling retries reads after transient network failures and verifies cached appcasts against the current asset digests before allocating a build. It checks the source revision and build stamped in the smoke bundle, signed package and installed app. The release command owns the deadline while the smoke waits for packaging. Publication requires the draft to contain exactly the expected uploaded assets. See the [release guide](docs/RELEASING.md).
 
 See [DemoFixtureTests](Tests/PacemarkCoreTests/DemoFixtureTests.swift), [DemoCaptureTests](Tests/PacemarkCoreTests/DemoCaptureTests.swift), [RealShapeFixtureTests](Tests/PacemarkCoreTests/RealShapeFixtureTests.swift) and [DemoLaunchTokenTests](Tests/PacemarkAppTests/DemoLaunchTokenTests.swift). [P1, P3–P4](PRODUCT.md#the-user-is-the-only-author), [P15–P16](PRODUCT.md#freshness-and-trust).
 

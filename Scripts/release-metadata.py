@@ -13,7 +13,9 @@ from tempfile import NamedTemporaryFile
 import xml.etree.ElementTree as ET
 
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+PACEMARK = "{https://github.com/kezaer/pacemark}"
 ET.register_namespace("sparkle", SPARKLE[1:-1])
+ET.register_namespace("pacemark", PACEMARK[1:-1])
 retry_read = runpy.run_path(str(Path(__file__).with_name("release-retry.py")))["retry_read"]
 
 
@@ -171,13 +173,14 @@ def main(command, *args):
         if old.read_bytes() != new.read_bytes() and latest(new)[0] <= latest(old)[0]:
             raise ValueError("promotion would replace an equal or higher build")
     elif command == "notes":
-        feed, notes = map(Path, args)
+        feed, notes, revision = args
         tree = ET.parse(feed)
         item, = tree.findall("./channel/item")
         description = item.find("description")
         if description is None:
             description = ET.SubElement(item, "description")
-        description.text = notes_html(notes.read_text())
+        description.text = notes_html(Path(notes).read_text())
+        ET.SubElement(item, PACEMARK + "sourceRevision").text = revision
         tree.write(feed, encoding="utf-8", xml_declaration=True)
     else:
         raise ValueError(f"unknown metadata command {command}")

@@ -218,7 +218,12 @@ preflight() {
       [[ -z $(git -C "$checkout" status --porcelain) ]] || die "Release checkout has local edits: $checkout"
       git -C "$checkout" switch --quiet --detach "$sha"
     fi
-    [[ -f $checkout/Scripts/release-metadata.py ]] || die "Green main predates build-time release versioning"
+    if [[ $(in_checkout Scripts/release.sh protocol 2>/dev/null) != commit-scoped-v1 ]]; then
+      if $published; then
+        die "Release commit $sha predates commit-scoped package verification. Preserve published $tag and use a higher version."
+      fi
+      die "Release commit $sha predates commit-scoped package verification. Delete the unpublished local/remote tag $tag, $work, and $checkout/dist/$tag, then rerun from current main."
+    fi
   fi
   if [[ ! -d $work/plan ]] || { ! $candidate && [[ -z $remote ]]; }; then
     read_feed "$run/live.xml"
@@ -349,7 +354,8 @@ deploy_feed() {
 verify_installed() {
   local app=$1 info="$1/Contents/Info.plist" assessment
   [[ -d $app && $(plutil -extract CFBundleShortVersionString raw "$info") == "$version" &&
-    $(plutil -extract CFBundleVersion raw "$info") == "$build" ]] || return 1
+    $(plutil -extract CFBundleVersion raw "$info") == "$build" &&
+    $(plutil -extract PacemarkSourceRevision raw "$info" 2>/dev/null) == "$sha" ]] || return 1
   codesign --verify --deep --strict \
     -R '=anchor apple generic and identifier "com.kezaer.pacemark" and certificate leaf[subject.OU] = "46DQYGR8QP"' "$app" || return 1
   xcrun stapler validate "$app" || return 1
@@ -392,12 +398,16 @@ if $candidate || ! release_public; then
     --build "$build" --notes "$work/plan/notes.md"
   packaging=$stage_pid
   smoke=''
+  smoke_bundle="$release_dir/unsigned/Pacemark.app"
   if [[ ! -f $report ]] || ! python3 -I Scripts/qa/live-smoke.py --verify "$report" "$sha" "$version" "$build"; then
-    start_stage smoke in_checkout Scripts/qa/live-smoke.sh --product "$release_dir/unsigned/Pacemark.app" "$build"
+    start_stage smoke in_checkout Scripts/qa/live-smoke.sh --product "$smoke_bundle" "$build"
     smoke=$stage_pid
   fi
   await_stage package "$packaging" 540
-  if [[ -n $smoke ]]; then await_stage smoke "$smoke" 90; fi
+  if [[ -n $smoke ]]; then
+    [[ -d $smoke_bundle ]] || die "Live smoke cannot run: packaging finished without producing $smoke_bundle"
+    await_stage smoke "$smoke" 90
+  fi
   if $candidate; then
     echo "Candidate packaged and smoke passed: $checkout/dist/candidates/$tag/$sha"
     exit 0
