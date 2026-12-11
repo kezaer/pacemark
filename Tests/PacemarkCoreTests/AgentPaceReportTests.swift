@@ -94,7 +94,6 @@ struct AgentPaceReportTests {
         #expect(entry.unreadable == unreadable)
         #expect(detail.code == code)
         #expect(detail.message.contains(recovery))
-        #expect(detail.lastSuccessAt == nil)
         #expect(detail.lastAttemptAt == nil)
         if setup == .grokCLIMissing {
             #expect(detail.message.contains("Grok Bot desktop app"))
@@ -148,291 +147,28 @@ struct AgentPaceReportTests {
     }
 
     @MainActor
-    @Test func lastSuccessSurvivesExpiryAndContinuingFailureUntilResetOrRelaunch() async throws {
+    @Test func reportOmitsLastSuccessAtAfterASuccessfulProbe() async throws {
         let key = ProviderAccount.builtIn(for: .codex).key
-        let captured = now.addingTimeInterval(-3600)
-        let cache = UsageContinuityCache(defaults: DemoMemoryDefaults())
         let live = UsageSnapshot.live(.codex, windows: [
-            .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(-1))
-        ], at: captured)
-        let failure = UsageSnapshot.stale(for: .codex, reason: .transient("Fixture timeout"))
+            .init(kind: .weekly, utilization: 25, resetsAt: now.addingTimeInterval(86_400))
+        ], at: now)
         let provider = MutableStubProvider(id: .codex, displayName: "Codex", snapshot: live)
-        func makeStore() -> UsageStore {
-            UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
-                       accountStorage: DemoAccountStorage(), continuityCache: cache, now: { now })
-        }
-        func detail(_ store: UsageStore) throws -> AgentPaceDetail {
-            let entry = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex).first)
-            #expect(entry.unreadable == .unavailable)
-            return try #require(entry.detail)
-        }
-
-        let store = makeStore()
-        await store.refreshAccount(key)
-        provider.set(failure)
-        await store.refreshAccount(key)
-        #expect(store.snapshot(for: key).windows.isEmpty)
-        #expect(try detail(store).lastSuccessAt == captured)
-        await store.refreshAccount(key)
-        #expect(try detail(store).lastSuccessAt == captured)
-
-        let relaunched = makeStore()
-        await relaunched.refreshAccount(key)
-        #expect(try detail(relaunched).lastSuccessAt == nil)
-        #expect(try detail(relaunched).lastAttemptAt == now)
-
-        store.invalidateUsageForAccountReset(key)
-        #expect(try detail(store).lastSuccessAt == nil)
-    }
-
-    @MainActor
-    @Test func legacyAntigravityObservationWithoutSourceDoesNotFollowAT3Reading() throws {
-        let key = ProviderAccount.builtIn(for: .antigravity).key
-        let captured = now.addingTimeInterval(-3600)
-        let defaults = DemoMemoryDefaults()
-        let cache = UsageContinuityCache(defaults: defaults)
-        let old = UsageSnapshot(providerID: .antigravity, windows: [
-            .init(kind: .other("Other weekly"), utilization: 50, resetsAt: .distantFuture),
-        ], planLabel: nil, capturedAt: captured, freshness: .live)
-        cache.save(old, for: key)
-        let storageKey = "usageContinuitySnapshots.v2"
-        let data = try #require(defaults.data(forKey: storageKey))
-        var envelope = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        var records = try #require(envelope["records"] as? [[String: Any]])
-        records[0]["observation"] = ["account": captured.timeIntervalSinceReferenceDate,
-                                     "claudeGPT": captured.timeIntervalSinceReferenceDate]
-        envelope["records"] = records
-        defaults.set(try JSONSerialization.data(withJSONObject: envelope), forKey: storageKey)
-
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
-        let source = AntigravitySignInTarget.t3Instance(T3Installation.instanceHash("fixture"))
-        let reading = UsageSnapshot(providerID: .antigravity, windows: [
-            .init(kind: .other("Gemini weekly"), utilization: 25, resetsAt: .distantFuture),
-        ], planLabel: nil, capturedAt: now, freshness: .live, antigravitySource: source)
-        let provider = StubProvider(id: .antigravity, displayName: "Antigravity", snapshot: reading)
-        let store = UsageStore(providers: [provider], preferences: preferences, accountStorage: DemoAccountStorage(),
-                               continuityCache: cache, now: { now })
-        #expect(store.snapshot(for: key).windows.count == 1)
-        #expect(store.schedulerMerge(key: key, result: .init(snapshot: reading), attachmentGeneration: 0))
-
-        let entries = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity)
-        let missing = try #require(entries.first { $0.pool == .claudeGPT })
-        #expect(missing.home.contains("antigravity"))
-        #expect(try #require(missing.detail).lastSuccessAt == nil)
-    }
-
-    @MainActor
-    @Test func firstFailedSystemAntigravityReadDoesNotReportExpiredT3Observation() async throws {
-        let key = ProviderAccount.builtIn(for: .antigravity).key
-        let captured = now.addingTimeInterval(-3600)
-        let source = AntigravitySignInTarget.t3Instance(T3Installation.instanceHash("fixture"))
-        let reading = UsageSnapshot(providerID: .antigravity, windows: [
-            .init(kind: .other("Gemini weekly"), utilization: 25, resetsAt: now.addingTimeInterval(-1)),
-        ], planLabel: nil, capturedAt: captured, freshness: .live, antigravitySource: source)
-        let signOut = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravitySignedOut))
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
-        let provider = StubProvider(id: .antigravity, displayName: "Antigravity", snapshot: signOut)
-        let store = UsageStore(providers: [provider], preferences: preferences,
+        let store = UsageStore(providers: [provider], preferences: .init(defaults: DemoMemoryDefaults()),
                                accountStorage: DemoAccountStorage(), now: { now })
-        #expect(store.schedulerMerge(key: key, result: .init(snapshot: reading), attachmentGeneration: 0))
-        let transient = UsageSnapshot.stale(for: .antigravity, reason: .transient("Fixture timeout"))
-        #expect(store.schedulerMerge(key: key, result: .init(snapshot: transient).withProbeTarget(.antigravity(source)),
-                                     attachmentGeneration: 0))
-        #expect(store.snapshot(for: key).windows.isEmpty)
-        let beforeSwitch = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity).first)
-        #expect(try #require(beforeSwitch.detail).lastSuccessAt == captured)
-
         await store.refreshAccount(key)
-        let switched = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity).first)
-        #expect(switched.home == "~/.gemini")
-        #expect(switched.unreadable == .signedOut)
-        #expect(try #require(switched.detail).lastSuccessAt == nil)
-    }
+        let readable = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
+        #expect(readable.first?.main?.usedPercent == 25)
 
-    @MainActor
-    @Test func firstFailedT3AntigravityReadDoesNotReportExpiredSystemObservation() async throws {
-        let account = ProviderAccount.builtIn(for: .antigravity)
-        let reading = UsageSnapshot(providerID: .antigravity, windows: [
-            .init(kind: .other("Gemini weekly"), utilization: 25, resetsAt: now.addingTimeInterval(-1)),
-        ], planLabel: nil, capturedAt: now.addingTimeInterval(-3600), freshness: .live, antigravitySource: .system)
-        let failure = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravityT3SignInUnverified))
-        let provider = MutableStubProvider(id: .antigravity, displayName: "Antigravity", snapshot: reading)
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
-        let store = UsageStore(providers: [provider], preferences: preferences,
-                               accountStorage: DemoAccountStorage(), now: { now })
-        await store.refreshAccount(account.key)
-        provider.set(failure)
-        await store.refreshAccount(account.key)
-
-        let entry = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity).first)
-        #expect(entry.unreadable == .unavailable)
-        #expect(entry.home == "unavailable")
-        #expect(entry.detail?.code == "antigravity_t3_sign_in_unverified")
-        #expect(entry.detail?.lastSuccessAt == nil)
-    }
-
-    @MainActor
-    @Test func firstFailedGrokAgentReadDoesNotReportRetainedCursorObservation() async throws {
-        let account = ProviderAccount.builtIn(for: .cursor)
-        let reading = UsageSnapshot.live(.cursor, windows: [
-            .init(kind: .billingPeriod(label: "Cursor Models", duration: 30 * 86_400), utilization: 25, resetsAt: now.addingTimeInterval(3600)),
-        ], at: now.addingTimeInterval(-3600))
-        let failure = UsageSnapshot.stale(for: .cursor, reason: .providerSetup(.grokAuthAbsent))
-        let provider = MutableStubProvider(id: .cursor, displayName: "Agent CLI", snapshot: reading)
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        preferences.setSurfaceEnabled(true, for: .grokSubscription)
-        let store = UsageStore(providers: [provider], preferences: preferences,
-                               accountStorage: DemoAccountStorage(), now: { now })
-        await store.refreshAccount(account.key)
-        provider.set(failure)
-        await store.refreshAccount(account.key)
-
-        #expect(store.snapshot(for: account.key).windows.count == 1)
-        let entry = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .grok).first)
-        #expect(entry.unreadable == .signedOut)
-        #expect(entry.home == "~/.grok")
-        #expect(entry.detail?.code == "grok_auth_absent")
-        #expect(entry.detail?.lastSuccessAt == nil)
-    }
-
-    @MainActor
-    @Test func unreadableSourceSwitchesUseOnlySuccessesForTheFailedHome() async throws {
-        let t3 = T3Installation.instanceHash("fixture")
-        let t3Home = T3Installation.antigravityDataDirectory(userHome: userHome, instanceHash: t3)
-        let builtInCodex = userHome.appendingPathComponent(".codex")
-        let attachedCodex = userHome.appendingPathComponent(".codex-t3/fixture")
-        let ownedCodex = userHome.appendingPathComponent("accounts/codex/owned")
-        let builtInClaude = userHome.appendingPathComponent(".claude")
-        let ownedClaude = userHome.appendingPathComponent("accounts/claude/owned/config")
-        let builtInGrok = userHome.appendingPathComponent(".grok")
-        let ownedGrok = userHome.appendingPathComponent("accounts/grok/owned")
-        let switches: [(ProviderID, UsageProbeTarget, UsageProbeTarget, FailureReason, String)] = [
-            (.antigravity, .antigravity(.system), .antigravity(.t3Instance(t3)),
-             .providerSetup(.antigravityT3SignInUnverified), AgentAccountHome.displayPath(t3Home, userHome: userHome)),
-            (.antigravity, .antigravity(.t3Instance(t3)), .antigravity(.system),
-             .providerSetup(.antigravityFormatChanged), "~/.gemini"),
-            (.antigravity, .antigravity(.system), .antigravity(.t3Managed),
-             .providerSetup(.antigravityManagedSourceUnavailable), "unavailable"),
-            (.cursor, .cursorLegacy, .grokAgent, .decode("Fixture format change"), "~/.grok"),
-            (.cursor, .grokAgent, .cursorLegacy, .providerSetup(.cursorTrustRequired), "~/.cursor"),
-            (.codex, .home(builtInCodex), .home(attachedCodex), .providerSetup(.codexSignedOutInT3), "~/.codex-t3/fixture"),
-            (.codex, .home(attachedCodex), .home(ownedCodex), .providerSetup(.codexHomeMissing), "~/accounts/codex/owned"),
-            (.codex, .home(ownedCodex), .home(builtInCodex), .transient("Fixture timeout"), "~/.codex"),
-            (.claude, .home(builtInClaude), .home(ownedClaude), .providerSetup(.claudeTrustRequired), "~/accounts/claude/owned/config"),
-            (.claude, .home(ownedClaude), .home(builtInClaude), .scopeDenied("Fixture denial"), "~/.claude"),
-            (.grok, .home(builtInGrok), .home(ownedGrok), .providerSetup(.grokUpdateRequired), "~/accounts/grok/owned"),
-            (.grok, .home(ownedGrok), .home(builtInGrok), .providerSetup(.grokAuthAbsent), "~/.grok"),
-        ]
-        let exactSuccess = now.addingTimeInterval(-7200)
-        let retainedSuccess = now.addingTimeInterval(-3600)
-        let borrowed = BorrowedHomeEnvironment(scanT3: { .unreadable }, canonicalize: { _ in .failure(.unsupportedProvider) },
-                                               userHome: userHome)
-        for (providerID, old, target, reason, expectedHome) in switches {
-            for seedExactHome in [false, true] {
-                let key = ProviderAccount.builtIn(for: providerID).key
-                let preferences = Preferences(defaults: DemoMemoryDefaults())
-                preferences.setSurfaceEnabled(true, for: try #require(UsageSurface.subscription(for: providerID)))
-                func reading(_ source: UsageProbeTarget, at date: Date) -> UsageProviderFetchResult {
-                    let kind: WindowKind = switch (providerID, source) {
-                    case (.antigravity, _): .other("Gemini weekly")
-                    case (.cursor, .cursorLegacy): .billingPeriod(label: "Cursor Models", duration: 30 * 86_400)
-                    default: .weekly
-                    }
-                    let antigravitySource: AntigravitySignInTarget? = if case .antigravity(let source) = source {
-                        source
-                    } else {
-                        nil
-                    }
-                    let reading = UsageSnapshot(providerID: providerID, windows: [
-                        .init(kind: kind, utilization: 25, resetsAt: now.addingTimeInterval(-1)),
-                    ], planLabel: nil, capturedAt: date, freshness: .live, antigravitySource: antigravitySource)
-                    return .init(snapshot: reading).withProbeTarget(source)
-                }
-                let provider = MutableCapabilityStubProvider(id: providerID, displayName: providerID.displayName,
-                                                             result: reading(target, at: exactSuccess))
-                let store = UsageStore(providers: [provider], preferences: preferences, accountStorage: DemoAccountStorage(),
-                                       borrowedHomes: borrowed, now: { now })
-                if seedExactHome { await store.refreshAccount(key) }
-                provider.setResult(reading(old, at: retainedSuccess))
-                await store.refreshAccount(key)
-                provider.setResult(.init(snapshot: .stale(for: providerID, reason: reason)).withProbeTarget(target))
-                await store.refreshAccount(key)
-
-                let entry = try #require(AgentPaceReport.entries(store.agentPaceInput(now: now),
-                                                                 provider: providerID.subscriptionCardID).first)
-                #expect(entry.unreadable != nil, "\(providerID) \(reason)")
-                #expect(entry.home == expectedHome, "\(providerID) \(reason)")
-                #expect(entry.detail?.lastSuccessAt == (seedExactHome && expectedHome != "unavailable" ? exactSuccess : nil),
-                        "\(providerID) \(reason)")
-            }
+        provider.set(.stale(for: .codex, reason: .providerSetup(.codexAuthAbsent)))
+        await store.refreshAccount(key)
+        let unreadable = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .codex)
+        #expect(unreadable.first?.unreadable == .signedOut)
+        let detail = try #require(objects(unreadable).first?["detail"] as? [String: Any])
+        #expect(detail["last_attempt_at"] as? String == "2027-01-15T08:00:00Z")
+        for entries in [readable, unreadable] {
+            let json = try AgentPaceReport.encodeAccounts(entries)
+            #expect(!String(decoding: json, as: UTF8.self).contains(#""last_success_at""#))
         }
-    }
-
-    @MainActor
-    @Test func unreadablePoolUsesTheFailedHomeAlongsideAReadableRetainedPool() async throws {
-        let key = ProviderAccount.builtIn(for: .antigravity).key
-        let t3 = T3Installation.instanceHash("fixture")
-        let t3Source = AntigravitySignInTarget.t3Instance(t3)
-        let t3Home = T3Installation.antigravityDataDirectory(userHome: userHome, instanceHash: t3)
-        let gemini = UsageWindow(kind: .other("Gemini weekly"), utilization: 25, resetsAt: .distantFuture)
-        let claudeGPT = UsageWindow(kind: .other("Other weekly"), utilization: 50, resetsAt: .distantFuture)
-        let t3Date = now.addingTimeInterval(-3600)
-        let t3Reading = UsageSnapshot(providerID: .antigravity, windows: [gemini, claudeGPT], planLabel: nil,
-                                      capturedAt: t3Date, freshness: .live, antigravitySource: t3Source)
-        let systemReading = UsageSnapshot(providerID: .antigravity, windows: [gemini], planLabel: nil,
-                                          capturedAt: now, freshness: .live, antigravitySource: .system)
-        let provider = MutableCapabilityStubProvider(id: .antigravity, displayName: "Antigravity",
-                                                     result: .init(snapshot: t3Reading))
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
-        let borrowed = BorrowedHomeEnvironment(scanT3: { .unreadable }, canonicalize: { _ in .failure(.unsupportedProvider) },
-                                               userHome: userHome)
-        let store = UsageStore(providers: [provider], preferences: preferences, accountStorage: DemoAccountStorage(),
-                               borrowedHomes: borrowed, now: { now })
-        await store.refreshAccount(key)
-        provider.setResult(.init(snapshot: systemReading))
-        await store.refreshAccount(key)
-        let failure = UsageSnapshot.stale(for: .antigravity, reason: .providerSetup(.antigravityFormatChanged))
-        provider.setResult(.init(snapshot: failure).withProbeTarget(.antigravity(t3Source)))
-        await store.refreshAccount(key)
-
-        let entries = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity)
-        let readable = try #require(entries.first { $0.pool == .gemini })
-        #expect(readable.home == "~/.gemini")
-        #expect(readable.observedAt == now)
-        let unreadable = try #require(entries.first { $0.pool == .claudeGPT })
-        #expect(unreadable.home == AgentAccountHome.displayPath(t3Home, userHome: userHome))
-        #expect(unreadable.detail?.lastSuccessAt == t3Date)
-    }
-
-    @MainActor
-    @Test func antigravityPoolObservationSurvivesPartialReadsButDoesNotCrossSources() async throws {
-        let preferences = Preferences(defaults: DemoMemoryDefaults())
-        preferences.setSurfaceEnabled(true, for: .antigravitySubscription)
-        let captured = now.addingTimeInterval(-3600)
-        let gemini = UsageWindow(kind: .other("Gemini weekly"), utilization: 25, resetsAt: .distantFuture)
-        let claudeGPT = UsageWindow(kind: .other("Other weekly"), utilization: 50, resetsAt: .distantFuture)
-        let both = UsageSnapshot(providerID: .antigravity, windows: [gemini, claudeGPT], planLabel: nil,
-                                 capturedAt: captured, freshness: .live, antigravitySource: .system)
-        let provider = MutableStubProvider(id: .antigravity, displayName: "Antigravity", snapshot: both)
-        let store = UsageStore(providers: [provider], preferences: preferences,
-                               accountStorage: DemoAccountStorage(), now: { now })
-        let key = ProviderAccount.builtIn(for: .antigravity).key
-        func readGemini(source: AntigravitySignInTarget) async throws -> AgentPaceDetail {
-            provider.set(UsageSnapshot(providerID: .antigravity, windows: [gemini], planLabel: nil,
-                                       capturedAt: now, freshness: .live, antigravitySource: source))
-            await store.refreshAccount(key)
-            let entries = AgentPaceReport.entries(store.agentPaceInput(now: now), provider: .antigravity)
-            return try #require(entries.first { $0.pool == .claudeGPT }?.detail)
-        }
-
-        await store.refreshAccount(key)
-        #expect(try await readGemini(source: .system).lastSuccessAt == captured)
-        #expect(try await readGemini(source: .t3Instance(T3Installation.instanceHash("fixture"))).lastSuccessAt == nil)
-        #expect(try await readGemini(source: .t3Managed).lastSuccessAt == nil)
     }
 
     @Test func providerErrorPayloadsNeverReachDetailMessages() throws {
@@ -463,19 +199,18 @@ struct AgentPaceReportTests {
         #expect(entry?.unreadable == .unavailable)
         #expect(entry?.detail?.code == "claude_cli_missing")
         #expect(entry?.detail?.lastAttemptAt == now)
-        #expect(entry?.detail?.lastSuccessAt == nil)
     }
 
     @Test func grokReportIncludesExactDetailAndVersionJSON() throws {
         let captured = now.addingTimeInterval(-3600)
         let snapshot = UsageSnapshot(providerID: .grok, windows: [], planLabel: nil, capturedAt: captured,
                                      freshness: .stale(.providerSetup(.grokUpdateRequired)))
-        let account = input(snapshot, lastAttemptAt: now, lastSuccessByPool: [nil: captured])
+        let account = input(snapshot, lastAttemptAt: now)
         let entries = AgentPaceReport.entries(.init(accounts: [account], now: now), provider: .grok)
         let json = try AgentPaceReport.encodeAccounts(entries, bundleInfo: [
             "CFBundleShortVersionString": "1.5.16", "CFBundleVersion": "161",
         ])
-        let expected = #"{"accounts":[{"account":"default","detail":{"code":"grok_update_required","last_attempt_at":"2027-01-15T08:00:00Z","last_success_at":"2027-01-15T07:00:00Z","message":"Pacemark tried `x.ai/billing` over ACP and checked `grok help usage`, finding that this CLI build supports neither billing nor `grok usage --json`. This is a local CLI compatibility issue, so run `grok update` for a build with `grok usage`, or run `grok update --channel unified` if the legacy CLI stays on its old channel."},"home":"~/.fixture","provider":"grok","unreadable":"unavailable"}],"pacemark":{"build":"161","version":"1.5.16"}}"#
+        let expected = #"{"accounts":[{"account":"default","detail":{"code":"grok_update_required","last_attempt_at":"2027-01-15T08:00:00Z","message":"Pacemark tried `x.ai/billing` over ACP and checked `grok help usage`, finding that this CLI build supports neither billing nor `grok usage --json`. This is a local CLI compatibility issue, so run `grok update` for a build with `grok usage`, or run `grok update --channel unified` if the legacy CLI stays on its old channel."},"home":"~/.fixture","provider":"grok","unreadable":"unavailable"}],"pacemark":{"build":"161","version":"1.5.16"}}"#
         #expect(String(decoding: json, as: UTF8.self) == expected)
     }
 
@@ -507,7 +242,6 @@ struct AgentPaceReportTests {
         #expect(Set(encoded.keys) == ["provider", "account", "home", "unreadable", "detail"])
         #expect(encoded["unreadable"] as? String == "signed_out")
         #expect(signedOut.first?.detail?.lastAttemptAt == now)
-        #expect(signedOut.first?.detail?.lastSuccessAt == captured)
     }
 
     @Test func theOldestEmittedObservationWinsAndAnOmittedWindowDoesNotCount() {
@@ -773,17 +507,18 @@ struct AgentPaceReportTests {
         let properties = try #require(item["properties"] as? [String: Any])
         let detail = try #require(properties["detail"] as? [String: Any])
         #expect(detail["required"] as? [String] == ["code", "message"])
+        let detailFields = try #require(detail["properties"] as? [String: Any])
+        #expect(Set(detailFields.keys) == ["code", "message", "last_attempt_at"])
         let empty = try AgentPaceReport.encodeAccounts([], bundleInfo: [:])
         #expect(String(decoding: empty, as: UTF8.self) == #"{"accounts":[],"pacemark":{"build":"unknown","version":"unknown"}}"#)
     }
 
     private func input(
-        _ snapshot: UsageSnapshot, label: String = "", home: URL? = nil, lastAttemptAt: Date? = nil,
-        lastSuccessByPool: [AgentPool?: Date] = [:]
+        _ snapshot: UsageSnapshot, label: String = "", home: URL? = nil, lastAttemptAt: Date? = nil
     ) -> AgentPaceAccountInput {
         .init(account: .builtIn(for: snapshot.providerID), userLabel: label, ordinal: 2,
               homeURL: home ?? userHome.appendingPathComponent(".fixture"), userHome: userHome,
-              snapshot: snapshot, lastAttemptAt: lastAttemptAt, lastSuccessByPool: lastSuccessByPool)
+              snapshot: snapshot, lastAttemptAt: lastAttemptAt)
     }
 
     private func objects(_ entries: [AgentPaceEntry]) throws -> [[String: Any]] {

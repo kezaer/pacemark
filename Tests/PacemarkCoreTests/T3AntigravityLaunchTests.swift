@@ -70,8 +70,6 @@ struct T3AntigravityLaunchTests {
         )
         #expect(t3.antigravity()?.dataDirectory.path == managed.dataDirectory.path)
         #expect(resolver.resolveProbe(selection: .configured, preference: .autoPreferT3) == .failure(.t3SignInUnverified))
-        #expect(resolver.resolveProbeWithTarget(selection: .configured, preference: .autoPreferT3).target
-                == .t3Instance(managed.instanceHash))
         #expect(resolver.resolveProbe(selection: .configured, preference: .t3Managed) == .failure(.t3SignInUnverified))
         #expect(!files.fileExists(atPath: probeHomes.path))
         #expect(resolver.resolveSignIn(target: .t3Managed) == nil)
@@ -143,7 +141,7 @@ struct T3AntigravityLaunchTests {
             resolveSystemExecutable: { executable.path }
         )
         let source = AntigravityCLIUsageSource(
-            resolveProbe: { resolver.resolveProbeWithTarget(selection: $0, preference: .systemCLI) },
+            resolveProbe: { resolver.resolveProbe(selection: $0, preference: .systemCLI) },
             rechecksLaunch: true, resolveLoginPath: { "/usr/bin:/bin" },
             inheritedEnvironment: {
                 ["HOME": root.path, "CALL_LOG": log.path, "USAGE_FIXTURE": usage.path,

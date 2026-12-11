@@ -143,7 +143,6 @@ extension UsageStore {
         }
         if state != before { commitDefaultLogin(state) }
         if effects.needsMirror { finishDefaultLoginMirror(for: key) }
-        if effects.accountChanged { agentUsageObservations.remove(for: key) }
 
         switch effects.prior {
         case .current: return current
@@ -297,10 +296,7 @@ extension UsageStore {
             bankedResetAcknowledgements?.restore(count: reminders.bankedAcknowledged, for: key)
             writePopoverWindowIDs(reminders.hiddenPopoverWindows ?? [], for: [key])
         }
-        if mirror.removesContinuity {
-            agentUsageObservations.remove(for: key)
-            continuityCache?.remove(for: key)
-        }
+        if mirror.removesContinuity { continuityCache?.remove(for: key) }
     }
 
     /// Refreshes the account index too, so a reminder evaluated in the same merge names

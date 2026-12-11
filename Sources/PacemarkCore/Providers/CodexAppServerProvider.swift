@@ -905,12 +905,6 @@ public struct CodexAppServerProvider: UsageProvider, CodexResetDetailsRefreshing
     }
 
     public func fetchResult() async -> UsageProviderFetchResult {
-        let result = await fetchHomeResult()
-        guard result.discard == nil else { return result }
-        return result.withProbeTarget(.home(home.directory))
-    }
-
-    private func fetchHomeResult() async -> UsageProviderFetchResult {
         if let attached = home.borrowedHome, BorrowedHomePaths.existingDirectory(attached.path.url) != attached.path {
             return stale(.homeMissing)
         }

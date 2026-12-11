@@ -373,7 +373,6 @@ extension UsageStore {
         notificationCoordinator?.purge(for: key)
         purgeHistory(for: key)
         snapshots[key] = .pending(for: key.providerID)
-        agentUsageObservations.remove(for: key)
         continuityCache?.remove(for: key)
         defaultLoginDidClear(key)
         // U10: the reset clears the row's binding, so a merged built-in shows again here.
@@ -671,7 +670,6 @@ extension UsageStore {
         providers.removeAll { $0.accountKey == key }
         scheduler.unregister(key)
         snapshots.removeValue(forKey: key)
-        agentUsageObservations.remove(for: key)
         observedCLIVersions.removeValue(forKey: key)
     }
 

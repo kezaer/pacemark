@@ -24,8 +24,18 @@ public struct UsageContinuityCache: UsageContinuityCaching, @unchecked Sendable 
     }
 
     public func load() -> [AccountKey: UsageSnapshot] {
+        let stored: [StoredSnapshot]
+        switch recordState() {
+        case .records(let records):
+            stored = records
+        case .legacy(let records):
+            stored = records.map(StoredSnapshot.init)
+            write(stored)
+        case .missing, .blocked:
+            stored = []
+        }
         return Dictionary(
-            readableRecords().compactMap { record in
+            stored.compactMap { record in
                 guard let snapshot = record.snapshot else { return nil }
                 return (record.key, snapshot)
             },
@@ -35,27 +45,17 @@ public struct UsageContinuityCache: UsageContinuityCaching, @unchecked Sendable 
 
     public func save(_ snapshot: UsageSnapshot, for key: AccountKey) {
         guard snapshot.providerID == key.providerID else { return }
-        guard !snapshot.windows.isEmpty else { return remove(for: key) }
         guard var stored = writableRecords() else { return }
         stored.removeAll { $0.key == key }
-        stored.append(StoredSnapshot(key: key, snapshot: snapshot))
+        if !snapshot.windows.isEmpty {
+            stored.append(StoredSnapshot(key: key, snapshot: snapshot))
+        }
         write(Array(stored.suffix(Self.maximumRecords)))
     }
 
     public func remove(for key: AccountKey) {
         guard let stored = writableRecords() else { return }
         write(stored.filter { $0.key != key })
-    }
-
-    private func readableRecords() -> [StoredSnapshot] {
-        switch recordState() {
-        case .records(let records): return records
-        case .legacy(let records):
-            let migrated = records.map(StoredSnapshot.init)
-            write(migrated)
-            return migrated
-        case .missing, .blocked: return []
-        }
     }
 
     private func writableRecords() -> [StoredSnapshot]? {
@@ -77,8 +77,7 @@ public struct UsageContinuityCache: UsageContinuityCaching, @unchecked Sendable 
                   header.schemaVersion == StoredEnvelope.currentSchemaVersion,
                   let envelope = try? JSONDecoder().decode(StoredEnvelope.self, from: data)
             else { return .blocked }
-            // Earlier builds could write observation-only records with no snapshot.
-            return .records(envelope.records.filter { !$0.windows.isEmpty })
+            return .records(envelope.records)
         }
         guard let data = defaults.data(forKey: Self.legacyStorageKey),
               let records = try? JSONDecoder().decode([LegacyStoredSnapshot].self, from: data)

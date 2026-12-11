@@ -167,7 +167,6 @@ public final class UsageStore {
     let accountRegistry: AccountRegistry?
     let accountStorage: any AccountStorageManaging
     let continuityCache: (any UsageContinuityCaching)?
-    @ObservationIgnored var agentUsageObservations = AgentUsageObservations()
     /// Default-login plan KTD4: which account each row is bound to, and the accounts that
     /// left. Nil in demos, harnesses and most tests, which leaves every row as it was.
     let defaultLoginRecordStore: (any DefaultLoginRecordStoring)?
@@ -1102,7 +1101,6 @@ public final class UsageStore {
         }
         if isReplayingDemoCapture {
             guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
-            recordAgentProbeOutcome(result, for: key)
             if snapshots[key] != result.snapshot { snapshots[key] = result.snapshot }
             refreshDisplayMerge(for: key.providerID)
             if notifiesSetup { setupCoordinator?.receive(result.snapshot, for: key) }
@@ -1112,11 +1110,9 @@ public final class UsageStore {
         if isCapabilityFailure {
             // A provider-wide discovery failure says nothing about this account. Keep a
             // pending row neutral and preserve any prior usage or login/trust setup state.
-            guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
-            recordAgentProbeOutcome(result, for: key)
-            return true
+            return acceptsResult(for: key, attachmentGeneration: attachmentGeneration)
         }
-        return merge(key: key, result: result, notifiesSetup: notifiesSetup,
+        return merge(key: key, fresh: result.snapshot, notifiesSetup: notifiesSetup,
                      attachmentGeneration: attachmentGeneration)
     }
 
@@ -1129,7 +1125,7 @@ public final class UsageStore {
     @discardableResult
     private func merge(
         key: AccountKey,
-        result: UsageProviderFetchResult,
+        fresh: UsageSnapshot,
         notifiesSetup: Bool = true,
         attachmentGeneration: UInt64?
     ) -> Bool {
@@ -1137,20 +1133,16 @@ public final class UsageStore {
         // resumed, reusing the key — while its fetch was in flight. A late result from
         // a detached instance must not resurrect or overwrite the row.
         guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
-        let fresh = result.snapshot
         let prior = defaultLoginPrior(for: key, fresh: fresh)
         sessionReliabilityRecord?.note(
             fresh, for: key, expectedInterval: schedulerChosenInterval,
             trackedAccounts: providers.map(\.accountKey)
         )
-        let mergeDate = now()
         let next = UsageContinuityPolicy.mergedSnapshot(
             fresh,
             with: prior,
-            at: mergeDate
+            at: now()
         )
-        recordAgentProbeOutcome(result, for: key)
-        recordAgentUsageObservation(fresh, target: result.probeTarget, for: key, at: mergeDate)
         if key.providerID == .antigravity {
             if fresh.freshness == .live {
                 lastAntigravitySignOutTarget = nil

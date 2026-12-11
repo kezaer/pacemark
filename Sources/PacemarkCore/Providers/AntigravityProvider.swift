@@ -35,7 +35,7 @@ public struct AntigravityProvider: UsageProvider {
     }
 
     public func fetchResult() async -> UsageProviderFetchResult {
-        let capture = await source.captureWithTarget()
+        let capture = await source.captureWithVersion()
         let snapshot: UsageSnapshot = switch capture.result {
         case .usage(let usage):
             UsageSnapshot(
@@ -50,7 +50,6 @@ public struct AntigravityProvider: UsageProvider {
             .stale(for: id, reason: failure.failureReason)
         }
         let result = UsageProviderFetchResult(snapshot: snapshot, cliVersion: capture.version)
-            .withProbeTarget(capture.target.map(UsageProbeTarget.antigravity))
         switch capture.result {
         case .failed(.formatChanged(let stage)): return result.withFailureStage(.antigravityFormat(stage))
         case .failed(.transient(let cause)): return result.withFailureStage(.antigravityTransient(cause))

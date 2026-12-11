@@ -51,8 +51,8 @@ public enum AgentPaceTool {
         T3_instances lists the T3 Code provider instance IDs signed in with this home, sorted. It is
         omitted when none match or T3 Code settings can't be read, and disabled instances never appear.
 
-        Unreadable entries keep signed_out or unavailable and include detail with a code, message and known UTC
-        timestamps for the last success and refresh attempt. Quote detail and the Pacemark version when reporting a problem.
+        Unreadable entries keep signed_out or unavailable and include detail with a code, message and the UTC start
+        of the last refresh attempt when known. Quote detail and the Pacemark version when reporting a problem.
         """
 
     public static let inputSchemaJSON = Data("""
@@ -113,7 +113,6 @@ public enum AgentPaceTool {
                     "properties": {
                       "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
                       "message": { "type": "string" },
-                      "last_success_at": { "type": "string", "format": "date-time" },
                       "last_attempt_at": { "type": "string", "format": "date-time" }
                     }
                   }

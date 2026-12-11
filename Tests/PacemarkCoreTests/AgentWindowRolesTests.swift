@@ -165,18 +165,9 @@ struct AgentWindowRolesTests {
         #expect(missing.unreadable == .unavailable)
         #expect(missing.detail?.code == "pool_missing")
         #expect(missing.detail?.message.contains("Claude and GPT") == true)
-        #expect(missing.detail?.lastSuccessAt == nil)
         #expect(bothActive.allSatisfy { $0.detail == nil })
         #expect(missing.observedAt == nil)
         #expect(missing.main == nil)
-
-        let oldCapture = now.addingTimeInterval(-3600)
-        let expired = try #require(windows.first { AntigravityRowLabels.parse($0.kind)?.pool == .other })
-            .withFreshness(.unavailable(since: now), observedAt: oldCapture)
-        let retained = report(.antigravity, windows: geminiOnly + [expired]).first { $0.pool == .claudeGPT }
-        #expect(retained?.detail?.lastSuccessAt == nil)
-        let attributed = report(.antigravity, windows: geminiOnly + [expired], lastSuccessByPool: [.claudeGPT: oldCapture])
-        #expect(attributed.first { $0.pool == .claudeGPT }?.detail?.lastSuccessAt == oldCapture)
 
         let afterReset = try #require(DateParsing.iso8601("2026-11-24T01:00:00Z"))
         let unused = report(.antigravity, windows: windows, now: afterReset)
@@ -184,13 +175,11 @@ struct AgentWindowRolesTests {
                                       resetsInHours: nil, exhaustedUntil: nil))
     }
 
-    private func report(
-        _ provider: ProviderID, windows: [UsageWindow], now date: Date? = nil, lastSuccessByPool: [AgentPool?: Date] = [:]
-    ) -> [AgentPaceEntry] {
+    private func report(_ provider: ProviderID, windows: [UsageWindow], now date: Date? = nil) -> [AgentPaceEntry] {
         let observed = date ?? now
         let snapshot = UsageSnapshot(providerID: provider, windows: windows, planLabel: nil,
                                      capturedAt: observed, freshness: .live)
-        return paceEntries(snapshot, now: observed, lastSuccessByPool: lastSuccessByPool)
+        return paceEntries(snapshot, now: observed)
     }
 
     private struct CursorPanel: CursorUsageSource {
@@ -204,12 +193,9 @@ struct AgentWindowRolesTests {
     }
 }
 
-private func paceEntries(
-    _ snapshot: UsageSnapshot, now: Date, provider: ProviderID? = nil, lastSuccessByPool: [AgentPool?: Date] = [:]
-) -> [AgentPaceEntry] {
+private func paceEntries(_ snapshot: UsageSnapshot, now: Date, provider: ProviderID? = nil) -> [AgentPaceEntry] {
     let userHome = URL(fileURLWithPath: "/fake-home")
     let account = AgentPaceAccountInput(account: .builtIn(for: snapshot.providerID), userLabel: "", ordinal: 1,
-                                        homeURL: userHome, userHome: userHome, snapshot: snapshot,
-                                        lastSuccessByPool: lastSuccessByPool)
+                                        homeURL: userHome, userHome: userHome, snapshot: snapshot)
     return AgentPaceReport.entries(.init(accounts: [account], now: now), provider: provider)
 }

@@ -3,12 +3,10 @@ import Foundation
 public struct AgentPaceDetail: Encodable, Equatable, Sendable {
     public let code: String
     public let message: String
-    public let lastSuccessAt: Date?
     public let lastAttemptAt: Date?
 
     private enum CodingKeys: String, CodingKey {
         case code, message
-        case lastSuccessAt = "last_success_at"
         case lastAttemptAt = "last_attempt_at"
     }
 
@@ -17,8 +15,6 @@ public struct AgentPaceDetail: Encodable, Equatable, Sendable {
         code = diagnosis.code
         message = diagnosis.message
         lastAttemptAt = account.lastAttemptAt
-
-        lastSuccessAt = account.unreadableSource.lastSuccessByPool[pool]
     }
 
     // Diagnostics use authored text and fixed command names. Never interpolate FailureReason's payload.
