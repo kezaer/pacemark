@@ -29,7 +29,7 @@ extension UsageStore: AgentPaceSource {
                 let homeURL = homesByAccount[row.key]
                 let ordinal = nextExtraOrdinal
                 if !account.isBuiltIn { nextExtraOrdinal += 1 }
-                return AgentPaceAccountInput(
+                var input = AgentPaceAccountInput(
                     account: account, userLabel: accountNameForEditing(account), ordinal: ordinal,
                     homeURL: homeURL, userHome: userHome,
                     snapshot: snapshot,
@@ -38,6 +38,13 @@ extension UsageStore: AgentPaceSource {
                     lastAttemptAt: scheduler.lastAttemptAt(for: row.key),
                     lastSuccessByPool: agentUsageObservations.dates(for: row.key, homeURL: homeURL, at: now)
                 )
+                if let failure = agentUsageObservations.failedHomes[row.key] {
+                    input.failedSource = .init(
+                        url: failure.url, userHome: userHome,
+                        lastSuccessByPool: agentUsageObservations.dates(for: row.key, homeURL: failure.url, at: now)
+                    )
+                }
+                return input
             }
         }
         let readT3Instances: @Sendable () -> T3InstanceIndex?
@@ -49,12 +56,74 @@ extension UsageStore: AgentPaceSource {
         return AgentPaceInput(accounts: rows, now: now, trackedHomes: trackedHomes, readT3Instances: readT3Instances)
     }
 
-    func recordAgentUsageObservation(_ reading: UsageSnapshot, for key: AccountKey, at date: Date) {
+    func recordAgentProbeOutcome(_ result: UsageProviderFetchResult, for key: AccountKey) {
+        if result.snapshot.freshness == .live {
+            agentUsageObservations.failedHomes[key] = nil
+        } else if let account = accounts(for: key.providerID).first(where: { $0.key == key }) {
+            let home = agentFailedHome(for: account, result: result, userHome: agentUserHome)
+            agentUsageObservations.failedHomes[key] = .init(url: home)
+        }
+    }
+
+    func recordAgentUsageObservation(
+        _ reading: UsageSnapshot, target: UsageProbeTarget?, for key: AccountKey, at date: Date
+    ) {
         guard reading.freshness == .live,
               let account = accounts(for: key.providerID).first(where: { $0.key == key }) else { return }
-        let home = agentHome(for: account, reading: reading, userHome: agentUserHome,
+        let userHome = agentUserHome
+        let home: URL?
+        if let target {
+            home = agentHome(for: target, account: account, userHome: userHome)
+        } else {
+            home = agentHome(for: account, reading: reading, userHome: userHome,
                              antigravitySource: reading.antigravitySource)
+        }
         agentUsageObservations.record(reading, for: key, homeURL: home, at: date)
+    }
+
+    private func agentFailedHome(
+        for account: ProviderAccount, result: UsageProviderFetchResult, userHome: URL
+    ) -> URL? {
+        if let target = result.probeTarget {
+            return agentHome(for: target, account: account, userHome: userHome)
+        }
+        let outcome = result.snapshot.readingHealth.failure?.providerSetupOutcome
+        switch account.providerID {
+        case .antigravity:
+            return antigravityHome(for: outcome?.antigravitySignInTarget, userHome: userHome)
+        case .cursor:
+            switch outcome {
+            case .cursorCLIMissing, .cursorAuthAbsent, .cursorTrustRequired, .cursorMCPApprovalRequired,
+                 .cursorUnknownUI, .cursorTransientCapture:
+                return configuredAgentHome(for: account, userHome: userHome, usesLegacyCursor: true)
+            case .grokCLIMissing, .grokUpdateRequired, .grokAuthAbsent, .grokPermissionDenied,
+                 .grokUnsafePermissions, .grokMalformedAuth, .grokCredentialIO, .grokRejectedAuth, .grokTransientCapture:
+                return configuredAgentHome(for: account, userHome: userHome)
+            default:
+                return nil
+            }
+        default:
+            // Fixed-source providers bind the attempt to its configured account home.
+            return configuredAgentHome(for: account, userHome: userHome)
+        }
+    }
+
+    private func agentHome(for target: UsageProbeTarget, account: ProviderAccount, userHome: URL) -> URL? {
+        switch target {
+        case .home(let home): return home
+        case .antigravity(let source): return antigravityHome(for: source, userHome: userHome)
+        case .cursorLegacy: return configuredAgentHome(for: account, userHome: userHome, usesLegacyCursor: true)
+        case .grokAgent: return configuredAgentHome(for: account, userHome: userHome)
+        }
+    }
+
+    private func antigravityHome(for source: AntigravitySignInTarget?, userHome: URL) -> URL? {
+        switch source {
+        case .system: return userHome.appendingPathComponent(".gemini", isDirectory: true)
+        case .t3Instance(let hash):
+            return T3Installation.antigravityDataDirectory(userHome: userHome, instanceHash: hash)
+        case .t3Managed, nil: return nil
+        }
     }
 
     private func reportAntigravitySource(for reading: UsageSnapshot) -> AntigravitySignInTarget? {
@@ -72,14 +141,16 @@ extension UsageStore: AgentPaceSource {
         for account: ProviderAccount, reading: UsageSnapshot, userHome: URL,
         antigravitySource: AntigravitySignInTarget?
     ) -> URL? {
-        if account.providerID == .antigravity {
-            switch antigravitySource {
-            case .system: return userHome.appendingPathComponent(".gemini", isDirectory: true)
-            case .t3Instance(let hash):
-                return T3Installation.antigravityDataDirectory(userHome: userHome, instanceHash: hash)
-            case .t3Managed, nil: return nil
-            }
-        }
+        if account.providerID == .antigravity { return antigravityHome(for: antigravitySource, userHome: userHome) }
+        return configuredAgentHome(
+            for: account, userHome: userHome,
+            usesLegacyCursor: account.providerID == .cursor && agentUsesLegacyCursor(reading, for: account.key)
+        )
+    }
+
+    private func configuredAgentHome(
+        for account: ProviderAccount, userHome: URL, usesLegacyCursor: Bool = false
+    ) -> URL? {
         if account.providerID == .codex {
             if account.isBuiltIn, let home = accountRegistry?.codexDefaultHome { return home }
             if let owned = PacemarkOwnedHome(account), let home = accountStorage.codexHome(for: owned) { return home }
@@ -87,7 +158,7 @@ extension UsageStore: AgentPaceSource {
         let configuration = ProviderAccountConfiguration.make(for: account, userHome: userHome)
         return AgentAccountHome.url(
             for: account, configuration: configuration, userHome: userHome,
-            usesLegacyCursor: account.providerID == .cursor && agentUsesLegacyCursor(reading, for: account.key)
+            usesLegacyCursor: usesLegacyCursor
         )
     }
 
@@ -105,6 +176,11 @@ extension UsageStore: AgentPaceSource {
 
 /// Accepted reads for agent diagnostics live in memory independently of quota continuity.
 struct AgentUsageObservations {
+    struct FailedHome {
+        // A failed attempt can have an unknown home.
+        let url: URL?
+    }
+
     private struct Key: Hashable {
         let account: AccountKey
         let homePath: String
@@ -119,9 +195,11 @@ struct AgentUsageObservations {
     private static let maximumRecords = 256
     private static let maximumAge: TimeInterval = 30 * 86_400
     private var records: [Key: Observation] = [:]
+    var failedHomes: [AccountKey: FailedHome] = [:]
 
     mutating func remove(for account: AccountKey) {
         records = records.filter { $0.key.account != account }
+        failedHomes[account] = nil
     }
 
     mutating func record(_ reading: UsageSnapshot, for account: AccountKey, homeURL: URL?, at now: Date) {

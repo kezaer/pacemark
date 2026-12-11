@@ -1102,6 +1102,7 @@ public final class UsageStore {
         }
         if isReplayingDemoCapture {
             guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
+            recordAgentProbeOutcome(result, for: key)
             if snapshots[key] != result.snapshot { snapshots[key] = result.snapshot }
             refreshDisplayMerge(for: key.providerID)
             if notifiesSetup { setupCoordinator?.receive(result.snapshot, for: key) }
@@ -1111,9 +1112,11 @@ public final class UsageStore {
         if isCapabilityFailure {
             // A provider-wide discovery failure says nothing about this account. Keep a
             // pending row neutral and preserve any prior usage or login/trust setup state.
-            return acceptsResult(for: key, attachmentGeneration: attachmentGeneration)
+            guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
+            recordAgentProbeOutcome(result, for: key)
+            return true
         }
-        return merge(key: key, fresh: result.snapshot, notifiesSetup: notifiesSetup,
+        return merge(key: key, result: result, notifiesSetup: notifiesSetup,
                      attachmentGeneration: attachmentGeneration)
     }
 
@@ -1126,7 +1129,7 @@ public final class UsageStore {
     @discardableResult
     private func merge(
         key: AccountKey,
-        fresh: UsageSnapshot,
+        result: UsageProviderFetchResult,
         notifiesSetup: Bool = true,
         attachmentGeneration: UInt64?
     ) -> Bool {
@@ -1134,6 +1137,7 @@ public final class UsageStore {
         // resumed, reusing the key — while its fetch was in flight. A late result from
         // a detached instance must not resurrect or overwrite the row.
         guard acceptsResult(for: key, attachmentGeneration: attachmentGeneration) else { return false }
+        let fresh = result.snapshot
         let prior = defaultLoginPrior(for: key, fresh: fresh)
         sessionReliabilityRecord?.note(
             fresh, for: key, expectedInterval: schedulerChosenInterval,
@@ -1145,7 +1149,8 @@ public final class UsageStore {
             with: prior,
             at: mergeDate
         )
-        recordAgentUsageObservation(fresh, for: key, at: mergeDate)
+        recordAgentProbeOutcome(result, for: key)
+        recordAgentUsageObservation(fresh, target: result.probeTarget, for: key, at: mergeDate)
         if key.providerID == .antigravity {
             if fresh.freshness == .live {
                 lastAntigravitySignOutTarget = nil

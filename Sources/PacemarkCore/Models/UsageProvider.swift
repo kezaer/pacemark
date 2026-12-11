@@ -40,6 +40,14 @@ public enum UsageFetchDiscard: Sendable, Equatable {
     case identityUnreadable
 }
 
+/// The source selected by a probe when its account key alone does not identify the home.
+enum UsageProbeTarget: Sendable, Equatable {
+    case home(URL)
+    case antigravity(AntigravitySignInTarget)
+    case cursorLegacy
+    case grokAgent
+}
+
 public struct UsageProviderFetchResult: Sendable, Equatable {
     public let snapshot: UsageSnapshot
     public let capability: ProviderCapabilityState?
@@ -49,6 +57,7 @@ public struct UsageProviderFetchResult: Sendable, Equatable {
     /// which would read a stale snapshot during a handoff as retry exhaustion.
     public let discard: UsageFetchDiscard?
     var failureStage: ProbeFailureStage?
+    var probeTarget: UsageProbeTarget?
 
     public init(
         snapshot: UsageSnapshot,
@@ -83,16 +92,24 @@ public struct UsageProviderFetchResult: Sendable, Equatable {
     var withoutDiscard: UsageProviderFetchResult {
         UsageProviderFetchResult(snapshot: snapshot, capability: capability, cliVersion: cliVersion)
             .withFailureStage(failureStage ?? diagnosticFailureStage)
+            .withProbeTarget(probeTarget)
     }
 
     func withCLIVersion(_ version: String?) -> Self {
         UsageProviderFetchResult(snapshot: snapshot, capability: capability, discard: discard, cliVersion: version)
             .withFailureStage(failureStage)
+            .withProbeTarget(probeTarget)
     }
 
     func withFailureStage(_ stage: ProbeFailureStage?) -> Self {
         var result = self
         result.failureStage = stage
+        return result
+    }
+
+    func withProbeTarget(_ target: UsageProbeTarget?) -> Self {
+        var result = self
+        result.probeTarget = target
         return result
     }
 

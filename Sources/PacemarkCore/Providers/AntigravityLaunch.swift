@@ -156,25 +156,29 @@ public struct AntigravityLaunchResolver: Sendable {
     func resolveProbe(
         selection: AntigravityProbeSelection, preference: AntigravitySourcePreference
     ) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure> {
+        resolveProbeWithTarget(selection: selection, preference: preference).result
+    }
+
+    func resolveProbeWithTarget(
+        selection: AntigravityProbeSelection, preference: AntigravitySourcePreference
+    ) -> (result: Result<AntigravityLaunchPlan, AntigravityCaptureFailure>, target: AntigravitySignInTarget?) {
         let target: AntigravitySignInTarget
+        let install: T3AntigravityInstall?
         switch selection {
         case .configured:
-            if let explicit = preference.signInTarget {
-                target = explicit
-            } else if let discovered = t3.antigravity() {
-                return managedProbe(discovered)
-            } else {
-                target = .system
-            }
+            install = preference == .systemCLI ? nil : t3.antigravity()
+            target = preference.signInTarget ?? (install == nil ? .system : .t3Managed)
         case .setup(let pinned):
-            guard let pinned else { return .failure(.signInTargetUnknown) }
+            guard let pinned else { return (.failure(.signInTargetUnknown), nil) }
             target = pinned
+            install = managedInstall(for: pinned)
         }
         if target == .system {
-            guard let launch = resolveSignIn(target: target) else { return .failure(.cliMissing) }
-            return .success(launch)
+            guard let launch = resolveSignIn(target: target) else { return (.failure(.cliMissing), target) }
+            return (.success(launch), target)
         }
-        return managedProbe(managedInstall(for: target))
+        let instance = install.map { AntigravitySignInTarget.t3Instance(T3Installation.instanceHash($0.instanceID)) }
+        return (managedProbe(install), instance ?? target)
     }
 
     private func managedProbe(_ install: T3AntigravityInstall?) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure> {

@@ -347,6 +347,10 @@ public struct CursorProvider: UsageProvider {
     }
 
     public func fetchResult() async -> UsageProviderFetchResult {
+        await fetchPanelResult().withProbeTarget(.cursorLegacy)
+    }
+
+    private func fetchPanelResult() async -> UsageProviderFetchResult {
         // Identity is an independent free status read, so start it alongside the panel
         // capture instead of after it. Its outcome never reaches `freshness`, and only
         // the `.panel` success path joins it — a failed capture must return as soon as
@@ -486,6 +490,7 @@ public struct GrokBuildAgentProvider: UsageProvider {
     public func fetchResult() async -> UsageProviderFetchResult {
         guard let source = await CLIProcessThread.run(resolveAgent) else { return await legacy.fetchResult() }
         let result = await GrokProvider(source: source, id: id, accountStatus: source).fetchResult()
+            .withProbeTarget(.grokAgent)
         switch result.snapshot.freshness {
         case .stale(.providerSetup(.grokCLIMissing)), .stale(.providerSetup(.grokUpdateRequired)),
              .stale(.providerSetup(.grokAuthAbsent)):

@@ -124,11 +124,17 @@ public enum AntigravityCapture: Sendable, Equatable {
 public protocol AntigravityUsageSource: Sendable {
     func capture() async -> AntigravityCapture
     func captureWithVersion() async -> (result: AntigravityCapture, version: String?)
+    func captureWithTarget() async -> (result: AntigravityCapture, version: String?, target: AntigravitySignInTarget?)
 }
 
 public extension AntigravityUsageSource {
     func captureWithVersion() async -> (result: AntigravityCapture, version: String?) {
         (await capture(), nil)
+    }
+
+    func captureWithTarget() async -> (result: AntigravityCapture, version: String?, target: AntigravitySignInTarget?) {
+        let (result, version) = await captureWithVersion()
+        return (result, version, nil)
     }
 }
 
@@ -494,7 +500,11 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     static let nonInteractiveBrowser = "/usr/bin/false"
     static let disableAutoUpdateValue = "true"
 
-    private let resolveProbe: @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>
+    typealias ProbeResolution = (
+        result: Result<AntigravityLaunchPlan, AntigravityCaptureFailure>, target: AntigravitySignInTarget?
+    )
+
+    private let resolveProbe: @Sendable (AntigravityProbeSelection) -> ProbeResolution
     private let rechecksLaunch: Bool
     private let resolveLoginPath: @Sendable () -> String
     private let inheritedEnvironment: @Sendable () -> [String: String]
@@ -572,13 +582,13 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         memory: AntigravityProbeMemory = .none
     ) {
         self.init(
-            resolveProbe: { launchResolver.resolveProbe(selection: $0, preference: preference()) },
+            resolveProbe: { launchResolver.resolveProbeWithTarget(selection: $0, preference: preference()) },
             memory: memory
         )
     }
 
     private init(
-        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>,
+        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> ProbeResolution,
         memory: AntigravityProbeMemory
     ) {
         self.init(
@@ -605,9 +615,9 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     ) {
         self.init(
             resolveProbe: { selection in
-                guard case .configured = selection else { return .failure(.signInTargetUnknown) }
-                guard let plan = resolveLaunch() else { return .failure(.cliMissing) }
-                return .success(plan)
+                guard case .configured = selection else { return (.failure(.signInTargetUnknown), nil) }
+                guard let plan = resolveLaunch() else { return (.failure(.cliMissing), .system) }
+                return (.success(plan), plan.signInHome.signInTarget)
             },
             rechecksLaunch: rechecksLaunch, resolveLoginPath: resolveLoginPath, inheritedEnvironment: inheritedEnvironment,
             workingDirectory: workingDirectory, deadline: deadline, versionDeadline: versionDeadline,
@@ -616,7 +626,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     init(
-        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> Result<AntigravityLaunchPlan, AntigravityCaptureFailure>,
+        resolveProbe: @escaping @Sendable (AntigravityProbeSelection) -> ProbeResolution,
         rechecksLaunch: Bool,
         resolveLoginPath: @escaping @Sendable () -> String,
         inheritedEnvironment: @escaping @Sendable () -> [String: String],
@@ -649,17 +659,24 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     public func captureWithVersion() async -> (result: AntigravityCapture, version: String?) {
-        var version: AntigravityVersion?
-        let result = await capture(observedVersion: &version)
-        return (result, version.map { "v\($0.major).\($0.minor).\($0.patch)" })
+        let reading = await captureWithTarget()
+        return (reading.result, reading.version)
     }
 
-    private func capture(observedVersion: inout AntigravityVersion?) async -> AntigravityCapture {
-        let resolved: ResolvedLaunch
-        switch await resolvedLaunch() {
-        case .success(let launch): resolved = launch
-        case .failure(let failure): return .failed(failure)
+    public func captureWithTarget() async
+        -> (result: AntigravityCapture, version: String?, target: AntigravitySignInTarget?) {
+        var version: AntigravityVersion?
+        let (launch, target) = await resolvedLaunch()
+        switch launch {
+        case .failure(let failure):
+            return (.failed(failure), nil, target)
+        case .success(let resolved):
+            let result = await capture(resolved, observedVersion: &version)
+            return (result, version.map { "v\($0.major).\($0.minor).\($0.patch)" }, target)
         }
+    }
+
+    private func capture(_ resolved: ResolvedLaunch, observedVersion: inout AntigravityVersion?) async -> AntigravityCapture {
         let executable = resolved.plan.executable
         let home = resolved.plan.signInHome
         let signInKey = home.memoryKey
@@ -787,26 +804,29 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
         "CLOUDSDK_CONFIG",
     ]
 
-    private func resolvedLaunch() async -> Result<ResolvedLaunch, AntigravityCaptureFailure> {
+    private func resolvedLaunch() async
+        -> (result: Result<ResolvedLaunch, AntigravityCaptureFailure>, target: AntigravitySignInTarget?) {
         let isUserRequested = UserRequestedProbeContext.isUserRequested
         let selection = UserRequestedProbeContext.antigravitySelection
         if selection == .configured, !rechecksLaunch, let resolved, !isUserRequested,
            FileManager.default.isExecutableFile(atPath: resolved.plan.executable) {
-            return .success(resolved)
+            return (.success(resolved), resolved.plan.signInHome.signInTarget)
         }
         let resolveProbe = resolveProbe
         let resolveLoginPath = resolveLoginPath
         let cachedLoginPath = isUserRequested ? nil : resolved?.loginPath
-        let found: Result<ResolvedLaunch, AntigravityCaptureFailure> = await CLIProcessThread.run {
-            resolveProbe(selection).flatMap { plan in
+        let (found, target) = await CLIProcessThread.run {
+            let selection = resolveProbe(selection)
+            let launch = selection.result.flatMap { plan -> Result<ResolvedLaunch, AntigravityCaptureFailure> in
                 guard FileManager.default.isExecutableFile(atPath: plan.executable) else {
                     return .failure(plan.signInHome == .system ? .cliMissing : .managedSourceUnavailable)
                 }
                 return .success(ResolvedLaunch(plan: plan, loginPath: cachedLoginPath ?? resolveLoginPath()))
             }
+            return (launch, selection.target)
         }
         if selection == .configured { resolved = try? found.get() }
-        return found
+        return (found, target)
     }
 
     struct WarmUpLaunch: Sendable {
@@ -823,7 +843,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     enum PreparationError: Error { case shimUnavailable }
 
     func warmUpLaunch() async throws -> WarmUpLaunch? {
-        guard case .success(let resolved) = await resolvedLaunch(), let verifiedLaunch,
+        guard case .success(let resolved) = await resolvedLaunch().result, let verifiedLaunch,
               resolved.plan == verifiedLaunch.plan,
               Self.executableKey(for: resolved.plan.executable) == verifiedLaunch.key,
               stoppedClients[verifiedLaunch.key.path] == nil else { return nil }
@@ -831,7 +851,7 @@ public actor AntigravityCLIUsageSource: AntigravityUsageSource {
     }
 
     func diagnosticLaunch() async throws -> WarmUpLaunch? {
-        guard case .success(let resolved) = await resolvedLaunch() else { return nil }
+        guard case .success(let resolved) = await resolvedLaunch().result else { return nil }
         return try prepareWarmUp(resolved)
     }
 

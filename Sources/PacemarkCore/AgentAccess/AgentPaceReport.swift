@@ -35,15 +35,30 @@ public struct AgentPaceInput: Sendable {
     }
 }
 
+struct AgentPaceObservationSource: Sendable {
+    let url: URL?
+    let path: String
+    let lastSuccessByPool: [AgentPool?: Date]
+
+    init(url: URL?, userHome: URL, lastSuccessByPool: [AgentPool?: Date]) {
+        self.url = url
+        path = url.map { AgentAccountHome.exportedPath($0, userHome: userHome) } ?? "unavailable"
+        self.lastSuccessByPool = url == nil ? [:] : lastSuccessByPool
+    }
+}
+
 public struct AgentPaceAccountInput: Sendable {
     let account: String
-    let home: String
-    let homeURL: URL?
+    let readingSource: AgentPaceObservationSource
+    var failedSource: AgentPaceObservationSource?
     let snapshot: UsageSnapshot
     let health: AccountHealth
     let capability: ProviderCapabilityState?
     let lastAttemptAt: Date?
-    let lastSuccessByPool: [AgentPool?: Date]
+    var unreadableSource: AgentPaceObservationSource { failedSource ?? readingSource }
+    var hasUsableWindows: Bool {
+        !health.confirmsSignOut && snapshot.windows.contains(where: AgentWindowRoles.isUsable)
+    }
     var latestObservation: Date {
         snapshot.capturedAt ?? snapshot.windows.compactMap(\.observedAt).max() ?? .distantPast
     }
@@ -55,13 +70,11 @@ public struct AgentPaceAccountInput: Sendable {
         lastSuccessByPool: [AgentPool?: Date] = [:]
     ) {
         self.account = AgentAccountLabel.resolve(userLabel, for: account, ordinal: ordinal)
-        self.home = homeURL.map { AgentAccountHome.exportedPath($0, userHome: userHome) } ?? "unavailable"
-        self.homeURL = homeURL
+        self.readingSource = .init(url: homeURL, userHome: userHome, lastSuccessByPool: lastSuccessByPool)
         self.snapshot = snapshot
         self.health = health ?? snapshot.accountHealth
         self.capability = capability
         self.lastAttemptAt = lastAttemptAt
-        self.lastSuccessByPool = lastSuccessByPool
     }
 }
 
@@ -72,10 +85,7 @@ public enum AgentPaceReport {
         let t3 = accounts.isEmpty ? nil : input.readT3Instances()
         return accounts.map(HomeKey.init).uniqued().flatMap { key in
             let group = groups[key, default: []]
-            let instances = group.lazy.compactMap(\.homeURL).first.flatMap { home in
-                t3?.instanceIDs(provider: key.provider, home: home)
-            } ?? []
-            return entries(for: group, provider: key.provider, now: input.now, t3Instances: instances)
+            return entries(for: group, provider: key.provider, now: input.now, t3: t3)
         }
     }
 
@@ -85,7 +95,7 @@ public enum AgentPaceReport {
 
         init(_ account: AgentPaceAccountInput) {
             provider = account.snapshot.providerID.subscriptionCardID
-            home = account.home
+            home = account.readingSource.path
         }
     }
 
@@ -112,12 +122,24 @@ public enum AgentPaceReport {
     }
 
     private static func entries(
-        for accounts: [AgentPaceAccountInput], provider: ProviderID, now: Date, t3Instances: [String]
+        for accounts: [AgentPaceAccountInput], provider: ProviderID, now: Date, t3: T3InstanceIndex?
     ) -> [AgentPaceEntry] {
         let ordered = accounts.sorted { $0.latestObservation > $1.latestObservation }
         guard let account = ordered.first else { return [] }
+        func instanceIDs(for source: AgentPaceObservationSource) -> [String] {
+            source.url.flatMap { t3?.instanceIDs(provider: provider, home: $0) } ?? []
+        }
+        func unreadable(_ reason: AgentUnreadableReason, pool: AgentPool? = nil) -> AgentPaceEntry {
+            let source = account.unreadableSource
+            return AgentPaceEntry(
+                provider: provider.raw, account: account.account, home: source.path,
+                observedAt: nil, main: nil, fiveHour: nil, fable: nil, pool: pool,
+                unreadable: (reason, AgentPaceDetail(account: account, pool: pool)),
+                t3Instances: instanceIDs(for: source)
+            )
+        }
         if account.health.confirmsSignOut {
-            return [unreadable(account, provider: provider, reason: .signedOut, t3Instances: t3Instances)]
+            return [unreadable(.signedOut)]
         }
         let identities = Set(ordered.compactMap { source -> AccountIdentity? in
             guard let identity = source.snapshot.identity?.identity, identity.strength == .strong,
@@ -126,13 +148,11 @@ public enum AgentPaceReport {
         })
         // A verified account change makes the previous login's windows irrelevant to this home.
         let candidates = identities.count > 1 ? [account] : ordered
-        let readings = candidates.filter {
-            !$0.health.confirmsSignOut && $0.snapshot.windows.contains(where: AgentWindowRoles.isUsable)
-        }.flatMap { account in
+        let readings = candidates.filter(\.hasUsableWindows).flatMap { account in
             AgentWindowRoles.resolve(account.snapshot, now: now).map { (roles: $0, capturedAt: account.snapshot.capturedAt) }
         }
         guard !readings.isEmpty else {
-            return [unreadable(account, provider: provider, reason: .unavailable, t3Instances: t3Instances)]
+            return [unreadable(.unavailable)]
         }
 
         return readings.map(\.roles.pool).uniqued().map { pool in
@@ -141,7 +161,7 @@ public enum AgentPaceReport {
             let fiveHourReading = matching.first { $0.roles.fiveHour != nil }
             let fableRole = matching.compactMap(\.roles.fable).first
             if pool != nil, mainRole == nil, fiveHourReading == nil {
-                return unreadable(account, provider: provider, reason: .unavailable, pool: pool, t3Instances: t3Instances)
+                return unreadable(.unavailable, pool: pool)
             }
 
             let main = mainRole.flatMap { longWindow($0, now: now) }
@@ -159,21 +179,10 @@ public enum AgentPaceReport {
                 fable == nil ? nil : fableRole?.observedAt
             ].compactMap { $0 }
             let observedAt = observations.min() ?? mainRole?.observedAt ?? fiveHourObservedAt ?? matching.first?.capturedAt
-            return AgentPaceEntry(provider: provider.raw, account: account.account, home: account.home,
+            return AgentPaceEntry(provider: provider.raw, account: account.account, home: account.readingSource.path,
                                   observedAt: observedAt, main: main, fiveHour: fiveHour, fable: fable,
-                                  pool: pool, unreadable: nil, t3Instances: t3Instances)
+                                  pool: pool, unreadable: nil, t3Instances: instanceIDs(for: account.readingSource))
         }
-    }
-
-    private static func unreadable(
-        _ account: AgentPaceAccountInput, provider: ProviderID, reason: AgentUnreadableReason,
-        pool: AgentPool? = nil, t3Instances: [String]
-    ) -> AgentPaceEntry {
-        AgentPaceEntry(
-            provider: provider.raw, account: account.account, home: account.home,
-            observedAt: nil, main: nil, fiveHour: nil, fable: nil, pool: pool,
-            unreadable: (reason, AgentPaceDetail(account: account, pool: pool)), t3Instances: t3Instances
-        )
     }
 
     private static func longWindow(
