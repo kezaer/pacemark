@@ -301,7 +301,7 @@ struct WarmUpPlannerTests {
         ledger.finish(attempt, outcome: .failed(.timedOut))
         #expect(decide([window()], at: noon, capturedAt: noon, ledger: ledger).isEmpty)
         #expect(!decide([window()], at: noon.addingTimeInterval(1), capturedAt: noon, ledger: ledger).isEmpty)
-        for hours in [1.0, 2, 3, 4, 5, 6, 7, 8] {
+        for hours in [1.0, 2, 3, 4, 5, 6, 7, 8, 9] {
             ledger.reserve(account, identity: nil, at: noon.addingTimeInterval(-hours * 3_600))
         }
         let later = noon.addingTimeInterval(3_600)
