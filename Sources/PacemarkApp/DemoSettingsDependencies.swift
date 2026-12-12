@@ -43,7 +43,7 @@ extension AppComposition {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         live: () -> AgentAccessController
     ) -> AgentAccessController {
-        if usesIsolatedServices(arguments: arguments, environment: environment) || arguments.contains("--qa-display") {
+        if AgentCLICommand.isIsolated(arguments: arguments, environment: environment) {
             return AgentAccessController(demo: DemoAgentAccess.Pose(arguments: arguments))
         }
         return live()

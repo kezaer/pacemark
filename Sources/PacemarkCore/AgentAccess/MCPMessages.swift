@@ -71,6 +71,7 @@ struct MCPMessages: Sendable {
     let tools: [MCPToolHandler]
     let serverVersion: String
     let instructions: String
+    var openUpdatePrompt: (@MainActor @Sendable () -> Bool)?
 
     /// A nil response acknowledges a notification.
     func response(to body: Data) async -> Data? {
@@ -107,6 +108,19 @@ struct MCPMessages: Sendable {
             ], id: id)
         case "ping":
             return Self.result([:], id: id)
+        case AgentUpdateTool.openPromptMethod:
+            guard let openUpdatePrompt else { return Self.error(-32601, "Method not found", id: id) }
+            guard request["params"] == nil || params?.isEmpty == true else {
+                return Self.error(-32602, "Invalid params", id: id)
+            }
+            let opened = await MainActor.run { !Task.isCancelled && openUpdatePrompt() }
+            guard opened else {
+                return Self.error(-32000, "Pacemark’s update window is unavailable right now.", id: id)
+            }
+            return Self.result([
+                "opened": true,
+                "message": "Pacemark's update window is open; the user confirms the install.",
+            ], id: id)
         case "tools/list":
             let definitions = tools.compactMap(Self.definition)
             guard definitions.count == tools.count else {

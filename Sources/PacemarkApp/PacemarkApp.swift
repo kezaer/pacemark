@@ -10,7 +10,13 @@ enum Entry {
     static let dumpFailuresFlag = "--dump-failures"
 
     static func main() {
-        if CommandLine.arguments.dropFirst().first == "pace" { Task.detached { exit(await AgentCLICommand.run(arguments: Array(CommandLine.arguments.dropFirst(2)))) }; dispatchMain() }
+        if let subcommand = CommandLine.arguments.dropFirst().first,
+           let command = AgentCLIClient.Command(rawValue: subcommand) {
+            Task.detached {
+                exit(await AgentCLICommand.run(command: command, arguments: Array(CommandLine.arguments.dropFirst(2))))
+            }
+            dispatchMain()
+        }
         if LiveSmoke.requested {
             guard LiveSmoke.directory != nil else {
                 FileHandle.standardError.write(Data("Live smoke needs its isolated bundle and runner directory.\n".utf8))
@@ -674,10 +680,7 @@ enum Entry {
 struct PacemarkApp: App {
     @State private var store: UsageStore
     @State private var menuBarOverflow: MenuBarOverflowMonitor
-    // A signed demo or XCTest host must not download/install into its own app bundle.
-    @StateObject private var softwareUpdates = SoftwareUpdateController(
-        enabled: !DemoFixture.isEnabled && !AppComposition.isTestHost()
-    )
+    @StateObject private var softwareUpdates: SoftwareUpdateController
     @Environment(\.openWindow) private var openWindow
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let preferences: Preferences
@@ -694,11 +697,15 @@ struct PacemarkApp: App {
         let demoController = DemoFixture.isEnabled && !AppComposition.isTestHost()
             ? LoadingDemoController(loading: DemoFixture.scenarioRequest() == .multiAccount(.loading)) : nil
         let store = AppComposition.store(preferences: preferences, demoController: demoController)
+        // Settings and the agent prompt share the same standard updater.
+        let softwareUpdates = SoftwareUpdateController(enabled: !AgentCLICommand.isIsolated())
+        _softwareUpdates = StateObject(wrappedValue: softwareUpdates)
         let agentAccess = AppComposition.makeAgentAccess {
             AgentAccessController(
                 preferences: preferences, source: store,
                 executableURL: Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]),
-                serverVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+                serverVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev",
+                openUpdatePrompt: { softwareUpdates.openAgentUpdatePrompt() }
             )
         }
         self.agentAccess = agentAccess
