@@ -1,6 +1,6 @@
 # Pacemark product brief
 
-Pacemark answers one question from the Mac menu bar in a few seconds: **how much room do I have left on each AI subscription, and am I on pace?** It reads usage from each provider's official client, shows every provider as a peer, and never exposes credentials.
+Pacemark answers one question from the Mac menu bar in a few seconds: **how much room do I have left on each AI subscription, and am I on pace?** It reads usage through official clients and Grok’s legacy CLI billing endpoint, shows every provider as a peer, and never exposes credentials.
 
 **Users.** People who pay for one or more AI subscriptions (Claude, ChatGPT, X Subscription, Google AI, Copilot, OpenCode), often several accounts each, and want to spend them evenly over each limit window.
 
@@ -32,8 +32,8 @@ Each rule is a decision the owner made. Every rule has at least one test whose n
 
 ### Freshness and trust
 - **P13 Readings stay fresh without the user.** Stale readings retry on their own (popover open, wake, network return); a manual refresh is never required to recover.
-- **P14 Signed out means signed out.** Only a confirmed sign-out from the official client asks the user to sign in; a slow or failed read is shown as a retry, not a sign-out. Sign-in happens in the official CLI, started from a button.
-- **P15 Sign-in credentials are never read or reused.** Pacemark never reads or reuses a sign-in credential written by a provider's client; usage, identity and resets come from the official clients (CLI, app-server). API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Non-secret client metadata (e.g. `~/.claude.json` account fields) may be read for identity.
+- **P14 Signed out means signed out.** A confirmed client sign-out or a missing or rejected credential on Grok’s legacy billing path asks the user to sign in. A slow or failed read is shown as a retry, not a sign-out. Sign-in happens in the official CLI, started from a button.
+- **P15 Keep sign-in credentials with the official clients.** The sole exception is stable Grok when ACP billing is unavailable and the CLI explicitly rejects headless usage. Pacemark uses the selected Grok home's sign-in only for a read-only HTTPS request to xAI's CLI billing endpoint, blocks redirects and keeps the bearer out of logs and storage. API keys the user enters for spend reporting are stored in Pacemark's Keychain and sent only to that provider's official reporting API. Non-secret client metadata (e.g. `~/.claude.json` account fields) may be read for identity.
 - **P16 The app is called Pacemark everywhere.** No Headroom names in anything a user can see, and no widget or mobile references. Legacy storage identifiers and attribution may keep the old name.
 
 ### Quality gates

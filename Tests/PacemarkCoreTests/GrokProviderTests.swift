@@ -268,6 +268,81 @@ struct GrokProviderTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("usage-called").path))
     }
 
+    // P15
+    @Test(arguments: [false, true])
+    func stableDiagnosticsUseBillingFromTheSelectedHome(unknownSubcommand: Bool) async throws {
+        let diagnostic = unknownSubcommand ? ["HELP_DIAGNOSTIC": "error: unrecognized subcommand 'usage'", "HELP_EXIT": "2"]
+            : ["USAGE_DIAGNOSTIC": ScriptedGrok.stableRefusal, "USAGE_EXIT": "1"]
+        let cli = try ScriptedGrok(diagnostics: diagnostic)
+        defer { cli.remove() }
+        try cli.writeCredential()
+        let http = RecordingGrokBilling(response: .success(HTTPResult(status: 200, body: try fixture())))
+        let snapshot = await GrokProvider(cli: cli.configuration, billingHTTP: http).fetchSnapshot()
+        #expect(snapshot.freshness == .live)
+        #expect(snapshot.windows.first?.utilization == 0)
+        #expect(snapshot.windows.first?.kind == .billingPeriod(label: "Weekly", duration: 604_800))
+        let requests = await http.requests
+        let request = try #require(requests.first)
+        #expect(requests.count == 1)
+        #expect(request.url.absoluteString == "https://cli-chat-proxy.grok.com/v1/billing?format=credits")
+        #expect(request.headers["Authorization"] == "Bearer fixture-bearer")
+        #expect(request.headers["x-userid"] == "fixture-user")
+        #expect(FileManager.default.fileExists(atPath: cli.root.appendingPathComponent("usage-called").path)
+                == !unknownSubcommand)
+    }
+
+    @Test(arguments: [
+        ["USAGE_DIAGNOSTIC": "grok usage can't show your plan's usage here yet.", "USAGE_EXIT": "1"],
+        ["USAGE_DIAGNOSTIC": ScriptedGrok.stableRefusal, "USAGE_EXIT": "2"],
+        ["USAGE_STDOUT": ScriptedGrok.stableRefusal, "USAGE_EXIT": "1"],
+        ["HELP_DIAGNOSTIC": "error: unrecognized subcommand 'usage'", "HELP_EXIT": "0"],
+        ["HELP_DIAGNOSTIC": "error: unrecognized subcommand 'whoami'", "HELP_EXIT": "2"],
+        [:],
+    ])
+    func otherRepliesNeverEnterTheLegacyRead(diagnostics: [String: String]) async throws {
+        let cli = try ScriptedGrok(diagnostics: diagnostics)
+        defer { cli.remove() }
+        try cli.writeCredential()
+        if diagnostics.isEmpty { try cli.setUsage(to: 25.5) }
+        let http = RecordingGrokBilling(response: .success(HTTPResult(status: 200, body: try fixture())))
+        let snapshot = await GrokProvider(cli: cli.configuration, billingHTTP: http).fetchSnapshot()
+        if diagnostics.isEmpty {
+            #expect(snapshot.windows.first?.utilization == 25.5)
+        } else {
+            let expected: ProviderSetupOutcome = diagnostics["HELP_EXIT"] == "2" ? .grokUpdateRequired : .grokTransientCapture
+            #expect(snapshot.freshness == .stale(.providerSetup(expected)))
+        }
+        #expect(await http.requests.isEmpty)
+
+        // Calling the fallback would remove the marker even if no GET could run.
+        let marker = cli.root.appendingPathComponent("legacy-not-called")
+        try Data().write(to: marker)
+        let source = GrokCLIUsageSource(configuration: cli.configuration, legacyBilling: LegacyReadMarker(url: marker))
+        _ = await source.fetchUsage()
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    // P14
+    @Test(arguments: [nil, 401, 403, 500] as [Int?])
+    func legacyFailuresUsePlainReasonsWithoutCredentialText(status: Int?) async throws {
+        let cli = try ScriptedGrok(diagnostics: ["USAGE_DIAGNOSTIC": ScriptedGrok.stableRefusal, "USAGE_EXIT": "1"])
+        defer { cli.remove() }
+        if status != nil { try cli.writeCredential() }
+        let http = RecordingGrokBilling(response: .success(HTTPResult(
+            status: status ?? 200, body: Data("rejected fixture-bearer for fixture-user".utf8)
+        )))
+        let snapshot = await GrokProvider(cli: cli.configuration, billingHTTP: http).fetchSnapshot()
+        let expected: ProviderSetupOutcome = switch status {
+        case nil: .grokAuthAbsent
+        case 401, 403: .grokRejectedAuth
+        default: .grokTransientCapture
+        }
+        #expect(snapshot.freshness == .stale(.providerSetup(expected)))
+        #expect(snapshot.accountHealth.needsSignIn == (status != 500))
+        #expect(!String(reflecting: snapshot.freshness).contains("fixture-bearer"))
+        #expect(await http.requests.count == (status == nil ? 0 : 1))
+    }
+
     @Test func onlyTheOfficialStatusConfirmsSignOut() async throws {
         let fixture = try ScriptedGrok()
         defer { fixture.remove() }
@@ -457,14 +532,37 @@ private struct MissingLegacyAgent: CursorUsageSource {
     func capturePanel() async -> CursorPanelResult { .cliNotFound }
 }
 
+private struct LegacyReadMarker: GrokUsageSource {
+    let url: URL
+    func fetchUsage() async -> GrokUsageSourceResult {
+        try? FileManager.default.removeItem(at: url)
+        return .failure(.providerSetup(.grokAuthAbsent))
+    }
+}
+
+private actor RecordingGrokBilling: UsageFetching {
+    let response: Result<HTTPResult, FailureReason>
+    private(set) var requests: [(url: URL, headers: [String: String])] = []
+
+    init(response: Result<HTTPResult, FailureReason>) { self.response = response }
+
+    func get(url: URL, headers: [String: String]) async -> Result<HTTPResult, FailureReason> {
+        requests.append((url, headers))
+        return response
+    }
+}
+
 private struct ScriptedGrok {
     static let fixtureUserID: UInt64 = 9_007_199_254_740_993
+    static let stableRefusal = "`grok usage`   can't show your plan's usage here yet.\nRun /usage inside grok instead."
     let root: URL
+    let configuration: GrokACPUsageSource
     let source: GrokFallbackUsageSource
     let status: GrokCLIUsageSource
 
     init(supportsUsage: Bool = true, usageDelay: TimeInterval? = nil, timeout: TimeInterval = 30,
-         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout) throws {
+         usageTimeout: TimeInterval = GrokCLIUsageSource.defaultUsageTimeout,
+         diagnostics: [String: String] = [:]) throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("pacemark-grok-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let cli = root.appendingPathComponent("grok")
@@ -479,17 +577,23 @@ private struct ScriptedGrok {
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32601}}'
             ;;
           "help usage")
+            [ -z "${HELP_DIAGNOSTIC:-}" ] || printf '%s\n' "$HELP_DIAGNOSTIC" >&2
+            [ "${HELP_EXIT:-0}" -eq 0 ] || exit "$HELP_EXIT"
             [ "$SUPPORTS_USAGE" = yes ] || exit 2
             printf '%s\n' '  --json  Print plan usage as JSON'
             ;;
           "usage --json")
             touch usage-called
+            [ -z "${USAGE_DIAGNOSTIC:-}" ] || printf '%s\n' "$USAGE_DIAGNOSTIC" >&2
+            [ -z "${USAGE_STDOUT:-}" ] || printf '%s\n' "$USAGE_STDOUT"
+            [ "${USAGE_EXIT:-0}" -eq 0 ] || exit "$USAGE_EXIT"
             [ -r usage.json ] || exit 1
             if [ -f switch-login ]; then rm signed-in; fi
             [ -z "${USAGE_DELAY:-}" ] || sleep "$USAGE_DELAY"
             cat usage.json
             ;;
           "help whoami")
+            [ "${STABLE_NO_STATUS:-0}" -eq 0 ] || exit 2
             printf '%s\n' '  --format <FORMAT>  Print account status'
             ;;
           "whoami --format json")
@@ -505,13 +609,22 @@ private struct ScriptedGrok {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
         var environment = ["GROK_HOME": root.path, "SUPPORTS_USAGE": supportsUsage ? "yes" : "no"]
         environment["USAGE_DELAY"] = usageDelay.map { String($0) }
-        let configuration = GrokACPUsageSource(
+        if !diagnostics.isEmpty { environment["STABLE_NO_STATUS"] = "1" }
+        environment.merge(diagnostics) { _, diagnostic in diagnostic }
+        configuration = GrokACPUsageSource(
             grokPath: cli.path, workingDirectory: root.path,
             environmentOverrides: environment, timeout: timeout
         )
         status = GrokCLIUsageSource(configuration: configuration, usageTimeout: usageTimeout)
         source = GrokFallbackUsageSource(primary: configuration, fallback: status)
         try setAccount()
+    }
+
+    func writeCredential() throws {
+        let file = root.appendingPathComponent("auth.json")
+        try #"{"https://auth.x.ai::fixture":{"key":"fixture-bearer","user_id":"fixture-user"}}"#
+            .write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
     func setAccount(userID: Any? = Self.fixtureUserID, email: String? = " Fixture@Example.COM ") throws {

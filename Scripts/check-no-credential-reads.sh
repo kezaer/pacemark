@@ -34,6 +34,7 @@ banned = {
 store = "Sources/PacemarkCore/Credentials/CredentialStore.swift"
 spend = "Sources/PacemarkCore/Providers/APISpendProviders.swift"
 claude = "Sources/PacemarkCore/Providers/ClaudeAccountEmailReader.swift"
+grok = "Sources/PacemarkCore/Providers/GrokHTTPUsageSource.swift"
 
 # Permit exact lines and their current occurrence counts. Every other access in
 # these files is still checked. The app's reporting Keychain selectors are fixed
@@ -70,6 +71,17 @@ allowed = {
     # exception does not apply if the file refers to any other credential path.
     claude: {
         "Claude account metadata reader": ["return try Data(contentsOf: metadata)"],
+    },
+    # Only the stable Grok fallback opens its CLI-owned file and sends its bearer
+    # to xAI's CLI billing endpoint.
+    grok: {
+        "credential path and file content reader": [
+            "let descriptor = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)",
+        ],
+        "provider backend URL": [
+            'private static let endpoint = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!',
+        ],
+        "authorization header": [r'"Authorization": "Bearer \(credential.bearer)",'],
     },
     # The registrar validates the Claude config path and opens it without following a final symlink.
     # It decodes only mcpServers.pacemark.
@@ -122,6 +134,9 @@ def self_test():
         (spend, 'static let endpoint = URL(string: "https://api.openai.com/v1/other")!', ["reporting host"]),
         (spend, 'let endpoint = "https://chatgpt.com/backend-api/wham/usage"', ["provider backend URL"]),
         (spend, 'let endpoint = "https://cli-chat-proxy.grok.com/v1/billing"', ["provider backend URL"]),
+        (grok, r'"Authorization": "Bearer \(credential.bearer)",', []),
+        (grok + ".other", r'"Authorization": "Bearer \(credential.bearer)",', ["authorization header"]),
+        (grok, 'let file = "auth.json"\nlet extra = try Data(contentsOf: file)', ["credential path and file content reader"]),
         (store, 'let status = SecItemCopyMatching(query as CFDictionary, &attributes)', []),
         (store, 'query[kSecReturnData as String] = true', []),
         (store, 'anotherQuery[kSecReturnData as String] = true', ["Keychain access"]),

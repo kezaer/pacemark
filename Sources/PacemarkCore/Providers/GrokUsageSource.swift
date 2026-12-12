@@ -1,8 +1,10 @@
 import Foundation
+import os
 
 public enum GrokUsageTransport: String, Sendable, Equatable {
     case stdio
     case cli
+    case http
 }
 
 public enum GrokUsageSourceResult: Sendable, Equatable {
@@ -186,10 +188,19 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
 
     private let configuration: GrokACPUsageSource
     private let usageTimeout: TimeInterval
+    private let legacyBilling: (any GrokUsageSource)?
 
     public init(configuration: GrokACPUsageSource, usageTimeout: TimeInterval = Self.defaultUsageTimeout) {
+        self.init(configuration: configuration, usageTimeout: usageTimeout, legacyBilling: nil)
+    }
+
+    init(
+        configuration: GrokACPUsageSource, usageTimeout: TimeInterval = Self.defaultUsageTimeout,
+        legacyBilling: (any GrokUsageSource)?
+    ) {
         self.configuration = configuration
         self.usageTimeout = usageTimeout
+        self.legacyBilling = legacyBilling
     }
 
     public static func resolveAgentPath() -> String? {
@@ -202,29 +213,49 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
         guard let path = configuration.grokPath, FileManager.default.isExecutableFile(atPath: path) else {
             return .cliNotFound
         }
-        return await withCheckedContinuation { continuation in
-            Thread.detachNewThread {
-                continuation.resume(returning: fetchBlocking(path: path))
-            }
-        }
+        if let result = await CLIProcessThread.run({ fetchBlocking(path: path) }) { return result }
+        return await legacyBilling?.fetchUsage() ?? .failure(.providerSetup(.grokTransientCapture))
     }
 
-    private func fetchBlocking(path: String) -> GrokUsageSourceResult {
+    /// Nil means the configured legacy read may run following a known diagnostic.
+    private func fetchBlocking(path: String) -> GrokUsageSourceResult? {
         let environment = commandEnvironment()
         let failed = GrokUsageSourceResult.failure(.providerSetup(.grokTransientCapture))
         // Prove the subcommand and flag exist before running anything that an older
         // Grok CLI might interpret as a prompt. `help` itself cannot start a turn.
-        guard let help = run(path, ["help", "usage"], environment: environment) else { return failed }
-        if help.exitCode == 2 { return .methodUnavailable }
+        let watchError = legacyBilling != nil
+        guard let help = run(path, ["help", "usage"], environment: environment, watchError: watchError)
+        else { return failed }
+        if help.exitCode == 2 {
+            if watchError, [help.data, help.diagnostic].contains(where: Self.usageCommandUnrecognized) { return nil }
+            return .methodUnavailable
+        }
         guard help.exitCode == 0 else { return failed }
         guard String(decoding: help.data, as: UTF8.self).split(whereSeparator: \.isNewline).contains(where: {
             $0.split(whereSeparator: \.isWhitespace).first == "--json"
         }) else { return .methodUnavailable }
 
-        guard let usage = run(path, ["usage", "--json"], environment: environment, within: usageTimeout) else { return failed }
+        guard let usage = run(path, ["usage", "--json"], environment: environment,
+                              within: usageTimeout, watchError: watchError) else { return failed }
         if usage.exitCode == 0 { return .payload(usage.data, transport: .cli) }
+        if watchError, usage.exitCode == 1, Self.normalizedDiagnostic(usage.diagnostic).contains(
+            "grok usage can't show your plan's usage here yet. Run /usage inside grok instead."
+        ) { return nil }
 
         return failed
+    }
+
+    private static func normalizedDiagnostic(_ data: Data) -> String {
+        String(decoding: data, as: UTF8.self).replacingOccurrences(of: "`", with: "")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private static func usageCommandUnrecognized(_ data: Data) -> Bool {
+        String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).contains { line in
+            normalizedDiagnostic(Data(line.utf8)).wholeMatch(
+                of: /(?i)(?:error: )?unrecognized subcommand (?:'usage'|"usage"|usage)/
+            ) != nil
+        }
     }
 
     public func readAccountStatus() async -> GrokAccountStatus {
@@ -265,16 +296,32 @@ public struct GrokCLIUsageSource: GrokUsageSource, GrokAccountStatusReading {
     }
 
     private func run(
-        _ path: String, _ arguments: [String], environment: [String: String], within timeout: TimeInterval? = nil
-    ) -> (data: Data, exitCode: Int32)? {
+        _ path: String, _ arguments: [String], environment: [String: String],
+        within timeout: TimeInterval? = nil, watchError: Bool = false
+    ) -> (data: Data, exitCode: Int32, diagnostic: Data)? {
         guard let process = StdioChildProcess.spawn(
             path: path, arguments: [path] + arguments, environment: environment,
-            workingDirectory: configuration.workingDirectory, stdin: .nullDevice
+            workingDirectory: configuration.workingDirectory, stdin: .nullDevice,
+            stderr: watchError ? .watch : .discard
         ) else { return nil }
         defer { process.terminate() }
-        let output = process.collectOutput(within: timeout ?? configuration.timeout)
+        let seconds = timeout ?? configuration.timeout
+        let stderr = OSAllocatedUnfairLock(initialState: Data())
+        let reader = DispatchGroup()
+        if watchError {
+            // Drain concurrently so diagnostics can't block the existing stdout capture.
+            let deadline = Date().addingTimeInterval(seconds)
+            DispatchQueue.global().async(group: reader) {
+                process.drainError(until: deadline) { chunk in
+                    stderr.withLock { $0.append(chunk.prefix(16_384 - $0.count)) }
+                    return true
+                }
+            }
+        }
+        let output = process.collectOutput(within: seconds)
+        reader.wait()
         guard !output.timedOut, let exitCode = process.exitCode(within: 0) else { return nil }
-        return (output.data, exitCode)
+        return (output.data, exitCode, stderr.withLock { $0 })
     }
 }
 

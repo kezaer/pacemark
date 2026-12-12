@@ -42,7 +42,8 @@ custom login system, new settings navigation or its own card implementation.
   version/build and the official documentation; link pinned upstream source when available.
   Check what a poll does, including startup behavior. It must not send model requests, execute
   agent tools, spend quota or change the user's workspace/login to obtain a reading.
-- Keep client sign-in credentials inside the official client. Pacemark may check whether a
+- Keep client sign-in credentials inside the official client. The stable Grok billing fallback is
+  the sole exception. Pacemark may check whether a
   credential file exists and use non-secret identity metadata. API spend uses only the
   dedicated reporting keys users enter in Pacemark. A slash command passed through prompt mode
   can start a model turn, so verify its routing before using it for status.
