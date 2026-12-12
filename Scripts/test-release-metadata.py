@@ -531,5 +531,45 @@ codesign_with_timestamp --force --sign Fixture Downloader.xpc
                 ] * (1 + len(expected_delays)))
 
 
+    def test_disk_image_creation_retries_only_a_busy_resource(self):
+        command = """
+source "$1"
+calls=$2
+delays=$3
+message=$4
+failures=$5
+hdiutil() {
+  local attempts
+  attempts=$(wc -l < "$calls")
+  printf '%s\\n' "$*" >> "$calls"
+  if (( attempts < failures )); then
+    printf '%s\\n' "$message" >&2
+    return 1
+  fi
+}
+sleep() { printf '%s\\n' "$1" >> "$delays"; }
+hdiutil_create_with_retry -ov -volname Pacemark -srcfolder stage new.dmg
+"""
+        busy = "hdiutil: create failed - Resource busy"
+        for message, failures, expected_status, expected_delays in (
+            (busy, 2, 0, ["5", "10"]),
+            (busy, 99, 1, ["5", "10", "15"]),
+            ("hdiutil: create failed - No space left on device", 1, 1, []),
+        ):
+            with self.subTest(message=message, failures=failures), tempfile.TemporaryDirectory() as directory:
+                calls, delays = (Path(directory) / name for name in ("calls", "delays"))
+                calls.touch()
+                delays.touch()
+                result = subprocess.run(
+                    ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
+                     str(calls), str(delays), message, str(failures)],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(delays.read_text().splitlines(), expected_delays)
+                self.assertEqual(calls.read_text().splitlines(), [
+                    "create -ov -volname Pacemark -srcfolder stage new.dmg",
+                ] * (1 + len(expected_delays)))
+
 if __name__ == "__main__":
     unittest.main()

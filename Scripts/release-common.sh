@@ -73,6 +73,22 @@ codesign_with_timestamp() {
   done
 }
 
+hdiutil_create_with_retry() {
+  local retries=0 status output
+  while :; do
+    status=0
+    output=$(hdiutil create "$@" 2>&1) || status=$?
+    if [[ -n $output ]]; then printf '%s\n' "$output" >&2; fi
+    if (( status == 0 )); then return 0; fi
+    if (( retries == 3 )) || [[ $output != *"Resource busy"* ]]; then
+      return "$status"
+    fi
+    retries=$((retries + 1))
+    echo "Retrying disk image creation after a busy resource (retry $retries of 3, in $((retries * 5))s)" >&2
+    sleep "$((retries * 5))"
+  done
+}
+
 use_openssl() {
   if [[ -z ${OPENSSL:-} ]] && command -v brew >/dev/null; then
     OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
