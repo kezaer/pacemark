@@ -286,7 +286,7 @@ struct WarmUpPlannerTests {
         ledger.finish(attempt, outcome: .failed(.timedOut))
         #expect(decide([window()], at: noon, capturedAt: noon, ledger: ledger).isEmpty)
         #expect(!decide([window()], at: noon.addingTimeInterval(1), capturedAt: noon, ledger: ledger).isEmpty)
-        for hours in [1.0, 2, 3] {
+        for hours in [1.0, 2, 3, 4] {
             ledger.reserve(account, identity: nil, at: noon.addingTimeInterval(-hours * 3_600))
         }
         let later = noon.addingTimeInterval(3_600)
@@ -336,7 +336,7 @@ struct WarmUpPlannerTests {
         let nextMidnight = try #require(calendar.date(byAdding: .day, value: 1, to: midnight))
         #expect(nextMidnight.timeIntervalSince(midnight) == (springForward ? 23 : 25) * 3_600)
         var ledger = WarmUpLedger()
-        for hour in [0.0, 1, 2, 3] {
+        for hour in [0.0, 1, 2, 3, 4] {
             let attemptTime = midnight.addingTimeInterval(hour * 3_600)
             #expect(ledger.canAttempt(account, identity: nil, now: attemptTime, calendar: calendar))
             ledger.reserve(account, identity: nil, at: attemptTime)

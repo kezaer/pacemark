@@ -31,7 +31,8 @@ enum WarmUpCycleDeadline {
 
 public enum WarmUpPlanner {
     public static let minimumSpacing: TimeInterval = 30 * 60
-    public static let dailyLimit = 4
+    /// A 5-hour window can start five times in one local day (e.g. 00:40 … 20:40).
+    public static let dailyLimit = 5
     public static let maximumReadingAge: TimeInterval = 15 * 60
 
     /// One decision per account, with the cycle deadline for each idle limit.
