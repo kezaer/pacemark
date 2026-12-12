@@ -1,8 +1,10 @@
 import Darwin
 import Foundation
 
-/// Implements `pacemark pace` using only the local app’s published MCP endpoint.
+/// Runs agent commands against the local app’s published endpoint.
 public enum AgentCLIClient {
+    public enum Command: String, Sendable { case pace, update }
+
     public struct Output: Sendable {
         public let exitCode: Int32
         public let stdout: Data?
@@ -15,30 +17,61 @@ public enum AgentCLIClient {
         }
     }
 
-    private static let usage = "Run pacemark pace --json [--provider <id>] or pacemark pace --help."
+    private static let paceUsage = "Run pacemark pace --json [--provider <id>] or pacemark pace --help."
+    private static let updateUsage = "Run pacemark update or pacemark update --check [--json]."
     private static let unavailable = "Pacemark isn’t running, or agent access is off. Turn it on in Pacemark Settings › Agents."
     private static let protocolError = "Pacemark returned an invalid agent access response."
     private static let protocolVersion = MCPVersion.supported[0]
 
-    /// Takes the arguments after `pace`. Does not start the app.
-    public static func run(arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String) async -> Output {
-        await run(arguments: arguments, runtimeFile: runtimeFile, clientVersion: clientVersion, configuration: .ephemeral)
+    /// Takes the arguments after the subcommand. Does not start the app.
+    public static func run(
+        command: Command = .pace, arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String,
+        isolated: Bool = false
+    ) async -> Output {
+        await run(command: command, arguments: arguments, runtimeFile: runtimeFile, clientVersion: clientVersion,
+                  isolated: isolated, configuration: .ephemeral)
     }
 
     static func run(
-        arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String,
-        configuration: URLSessionConfiguration
+        command: Command = .pace, arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String,
+        isolated: Bool = false, configuration: URLSessionConfiguration
     ) async -> Output {
+        let usage = command == .pace ? paceUsage : updateUsage
         if arguments == ["--help"] {
             return Output(EX_OK, stdout: Data((usage + "\n").utf8))
         }
-        guard let options = Options(arguments) else { return Output(EX_USAGE, stderr: usage) }
+        guard !isolated else { return Output(EX_SOFTWARE, stderr: AgentUpdateTool.demoError) }
+        let method: String
+        let id: String
+        let parameters: [String: Any]
+        switch command {
+        case .pace:
+            guard let options = Options(arguments) else { return Output(EX_USAGE, stderr: usage) }
+            method = "tools/call"
+            id = AgentPaceTool.name
+            parameters = ["name": id, "arguments": options.provider.map { ["provider": $0] } ?? [:]]
+        case .update:
+            switch arguments {
+            case []:
+                method = AgentUpdateTool.openPromptMethod
+                id = method
+                parameters = [:]
+            case ["--check"], ["--check", "--json"], ["--json", "--check"]:
+                method = "tools/call"
+                id = AgentUpdateTool.name
+                parameters = ["name": id, "arguments": [String: String]()]
+            default:
+                return Output(EX_USAGE, stderr: usage)
+            }
+        }
         guard let endpoint = runtimeFile.read(), kill(endpoint.pid, 0) == 0 || errno == EPERM else {
             return Output(EX_UNAVAILABLE, stderr: unavailable)
         }
 
-        configuration.timeoutIntervalForRequest = 5
-        configuration.timeoutIntervalForResource = 5
+        // Leave enough time for the app to report its own bounded feed timeout.
+        let timeout: TimeInterval = id == AgentUpdateTool.name ? 15 : 5
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
         configuration.connectionProxyDictionary = [:]
         configuration.httpShouldSetCookies = false
         let session = URLSession(configuration: configuration, delegate: RedirectBlocker(), delegateQueue: nil)
@@ -65,21 +98,26 @@ public enum AgentCLIClient {
             _ = try await post(["jsonrpc": "2.0", "method": "notifications/initialized"],
                                to: endpoint.url, using: session, version: version)
 
-            let providerArguments = options.provider.map { ["provider": $0] } ?? [:]
             let called = try await post([
-                "jsonrpc": "2.0", "id": AgentPaceTool.name, "method": "tools/call",
-                "params": ["name": AgentPaceTool.name, "arguments": providerArguments],
-            ], to: endpoint.url, using: session, version: version)
-            let tool = try result(from: called, id: AgentPaceTool.name)
-            if tool["isError"] as? Bool == true {
-                let content = tool["content"] as? [[String: Any]] ?? []
+                "jsonrpc": "2.0", "id": id, "method": method, "params": parameters,
+            ], to: endpoint.url, using: session, version: version, timeout: timeout)
+            let reply = try result(from: called, id: id)
+            if reply["isError"] as? Bool == true {
+                let content = reply["content"] as? [[String: Any]] ?? []
                 let message = content.filter { $0["type"] as? String == "text" }
                     .compactMap { $0["text"] as? String }.filter { !$0.isEmpty }.joined(separator: "\n")
                 return Output(EX_SOFTWARE, stderr: message.isEmpty ? protocolError : message)
             }
-            let structured = try JSONDecoder().decode(ToolReply.self, from: called).result.structuredContent
-            var json = try JSONSerialization.data(withJSONObject: structured.mapValues(\.value),
-                                                  options: [.prettyPrinted, .sortedKeys])
+            let response: [String: Any]
+            if method == "tools/call" {
+                response = try JSONDecoder().decode(ToolReply.self, from: called).result.structuredContent.mapValues(\.value)
+                if command == .update, !arguments.contains("--json"), let message = response["message"] as? String {
+                    return Output(EX_OK, stdout: Data((message + "\n").utf8))
+                }
+            } else {
+                response = reply
+            }
+            var json = try JSONSerialization.data(withJSONObject: response, options: [.prettyPrinted, .sortedKeys])
             json.append(0x0a)
             return Output(EX_OK, stdout: json)
         } catch let error as URLError where error.code == .cannotConnectToHost {
@@ -92,9 +130,10 @@ public enum AgentCLIClient {
     }
 
     private static func post(
-        _ message: [String: Any], to url: URL, using session: URLSession, version: String? = nil
+        _ message: [String: Any], to url: URL, using session: URLSession, version: String? = nil,
+        timeout: TimeInterval = 5
     ) async throws -> Data {
-        var request = URLRequest(url: url, timeoutInterval: 5)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: message)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

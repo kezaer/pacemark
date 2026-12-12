@@ -115,15 +115,18 @@ extension PacemarkCommandInstaller: AgentCommandInstalling {}
     @ObservationIgnored private var isTerminating = false
 
     public convenience init(preferences: Preferences, source: any AgentPaceSource,
-                            executableURL: URL, serverVersion: String) {
+                            executableURL: URL, serverVersion: String,
+                            openUpdatePrompt: (@MainActor @Sendable () -> Bool)? = nil) {
+        let update = AgentUpdateTool()
         self.init(
             preferences: preferences, source: source, runtimeFile: AgentAccessRuntimeFile(),
             installedApps: AgentAppCatalog.installed, registrar: DefaultAgentAppRegistrar(),
             command: PacemarkCommandInstaller(executableURL: executableURL)
         ) { tool, onFailure in
             AgentAccessServer(
-                tools: [tool], serverVersion: serverVersion,
-                instructions: "Read Pacemark’s cached quota pace for tracked accounts.", onFailure: onFailure
+                tools: [tool, update.handler], serverVersion: serverVersion,
+                instructions: "Read Pacemark’s cached quota pace and check for published updates.",
+                openUpdatePrompt: openUpdatePrompt, onFailure: onFailure
             )
         }
     }

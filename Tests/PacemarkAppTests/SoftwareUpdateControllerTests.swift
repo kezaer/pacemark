@@ -37,6 +37,35 @@ struct AppVersionLabelTests {
 
 @Suite(.sharedAppState) @MainActor
 struct SoftwareUpdateControllerTests {
+    @Test(arguments: ["org.pacemark.qa.fixture", "org.pacemark.qa.live-smoke", "org.pacemark.demo.callouts"])
+    func qaAndDemoBundlesCannotRunAgentCLI(bundleID: String) {
+        #expect(AgentCLICommand.isIsolated(arguments: ["Pacemark", "update"], environment: [:], bundleID: bundleID))
+        #expect(!AgentCLICommand.isIsolated(
+            arguments: ["Pacemark", "update"], environment: [:], bundleID: "com.kezaer.pacemark"
+        ))
+    }
+
+    @Test func openingTheAgentPromptUsesTheSettingsUpdateAction() {
+        let controller = UpdateActionSpy()
+        #expect(!controller.openAgentUpdatePrompt())
+        #expect(controller.checks == 0)
+        controller.presentation.canCheckForUpdates = true
+        #expect(controller.openAgentUpdatePrompt())
+        #expect(controller.checks == 1)
+    }
+
+    private final class UpdateActionSpy: SoftwareUpdateControlling {
+        let canCheckForUpdates = true
+        let presentation = SoftwareUpdatePresentation()
+        let allowsAutomaticUpdates = false
+        var automaticallyChecksForUpdates = false
+        var automaticallyDownloadsUpdates = false
+        let lastUpdateCheckDate: Date? = nil
+        private(set) var checks = 0
+
+        func checkForUpdates() { checks += 1 }
+    }
+
     private func withPreferencesFixture(
         allowsAutomaticUpdates: Bool = true,
         developmentDescription: String? = nil,

@@ -30,6 +30,12 @@ protocol SoftwareUpdateControlling: AnyObject {
 
 extension SoftwareUpdateControlling {
     var isDevelopmentBuild: Bool { false }
+
+    func openAgentUpdatePrompt() -> Bool {
+        guard presentation.canCheckForUpdates else { return false }
+        checkForUpdates()
+        return true
+    }
 }
 
 struct SoftwareUpdatePolicy {

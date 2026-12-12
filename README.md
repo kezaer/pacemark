@@ -16,11 +16,15 @@ brew install --cask kezaer/tap/pacemark
 
 Sign in to the official CLI for each subscription you want to track, then choose your providers in **Settings › Accounts**.
 
+If you installed Pacemark with Homebrew, you can also update it with `brew upgrade --cask pacemark`.
+
 ## Agents
 
 Agent access is off by default. In **Settings › Agents**, turn on **Allow agents to read pace**. Copy the address shown there (usually `http://127.0.0.1:47231/mcp`) to connect an MCP client. Agents on this Mac can read the pace data Pacemark already has. Agent requests are read-only and start no new readings.
 
 With Pacemark running, use `pacemark pace --json` or add `--provider codex` to filter by provider. Homebrew puts `pacemark` on your PATH. For DMG installs, use **Install** in the **Command line** section of Agents settings.
+
+Use `pacemark update --check` or the MCP `update` tool to check for a release. Run `pacemark update` to open Pacemark’s update window and confirm the install there.
 
 ## Privacy
 

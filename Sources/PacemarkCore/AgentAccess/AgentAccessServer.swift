@@ -36,9 +36,11 @@ public final class AgentAccessServer: @unchecked Sendable {
         tools: [MCPToolHandler],
         serverVersion: String,
         instructions: String,
+        openUpdatePrompt: (@MainActor @Sendable () -> Bool)? = nil,
         onFailure: @escaping @Sendable (AgentAccessServerError) -> Void = { _ in }
     ) {
-        self.init(tools: tools, serverVersion: serverVersion, instructions: instructions, onFailure: onFailure) {
+        self.init(tools: tools, serverVersion: serverVersion, instructions: instructions,
+                  openUpdatePrompt: openUpdatePrompt, onFailure: onFailure) {
             try NWListener(using: $0)
         }
     }
@@ -47,11 +49,13 @@ public final class AgentAccessServer: @unchecked Sendable {
         tools: [MCPToolHandler],
         serverVersion: String,
         instructions: String,
+        openUpdatePrompt: (@MainActor @Sendable () -> Bool)? = nil,
         onFailure: @escaping @Sendable (AgentAccessServerError) -> Void,
         failureQueue: DispatchQueue = DispatchQueue(label: "Pacemark.AgentAccess.Failure"),
         makeListener: @escaping @Sendable (NWParameters) throws -> any AgentAccessListener
     ) {
-        messages = MCPMessages(tools: tools, serverVersion: serverVersion, instructions: instructions)
+        messages = MCPMessages(tools: tools, serverVersion: serverVersion, instructions: instructions,
+                               openUpdatePrompt: openUpdatePrompt)
         self.onFailure = onFailure
         self.failureQueue = failureQueue
         self.makeListener = makeListener

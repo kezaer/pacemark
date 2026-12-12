@@ -251,6 +251,7 @@
 		B4FB6A636B6815E9650B1CA0 /* PopoverLoadingRenderHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63DFCDC0D85692B019BF8650 /* PopoverLoadingRenderHarness.swift */; };
 		B5BC3937A0E272D7F421B65D /* MiniPill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66697251EDFC87A097C8C145 /* MiniPill.swift */; };
 		B7574B0CA8D6006A609778F5 /* x-logo.svg in Resources */ = {isa = PBXBuildFile; fileRef = 2BAE2F2614E57F64E0474824 /* x-logo.svg */; };
+		B874044E35043AAD7EF66998 /* AgentUpdateTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB39D2581660FD53A9E357A9 /* AgentUpdateTool.swift */; };
 		B890CC96162D5D2585AC74BB /* LedgerRowRecipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A68262616120F1BF54CB1D2 /* LedgerRowRecipe.swift */; };
 		B8F702338F77DCDB9A737D54 /* ChildProcessReaper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CE7F856BB7BF5341685A49C /* ChildProcessReaper.swift */; };
 		B91800B8B034D52C1A824E6F /* copilot-dark.svg in Resources */ = {isa = PBXBuildFile; fileRef = A51C224BE8F3511CB30E8A4F /* copilot-dark.svg */; };
@@ -742,6 +743,7 @@
 		EA46E5E59C28DF3B8FA8FF0B /* UsageStoreWarmUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageStoreWarmUp.swift; sourceTree = "<group>"; };
 		EA7D044D35C1A415C0724A6D /* DemoCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoCapture.swift; sourceTree = "<group>"; };
 		EAFEA3FBE5C1627932B745B7 /* PacemarkAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PacemarkAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EB39D2581660FD53A9E357A9 /* AgentUpdateTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUpdateTool.swift; sourceTree = "<group>"; };
 		EC0F349DACF81CC7E47B39E7 /* BenchCounters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenchCounters.swift; sourceTree = "<group>"; };
 		EC6DB44A04E0B3D76EC7A1F7 /* NotificationPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPreferences.swift; sourceTree = "<group>"; };
 		ECDFF2C11C370C53A2190920 /* Sparkle.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Sparkle.xcframework; path = ".xcode-derived/SourcePackages/artifacts/sparkle/Sparkle/Sparkle.xcframework"; sourceTree = "<group>"; };
@@ -1323,6 +1325,7 @@
 				203A281284F2CF31F760AE10 /* AgentPaceModels.swift */,
 				037254F8AA7AC9C6AC32D6C6 /* AgentPaceReport.swift */,
 				048240D1B2AFCFD673B1E82D /* AgentPaceTool.swift */,
+				EB39D2581660FD53A9E357A9 /* AgentUpdateTool.swift */,
 				ED469E4426A1F6D41BD1D459 /* AgentWindowRoles.swift */,
 				5440F072650CA622409F1B8D /* MCPHTTP.swift */,
 				ADA897088D0413AA4B498EEC /* MCPMessages.swift */,
@@ -1540,6 +1543,7 @@
 				4B98A79A3141413D7BF2D34F /* AgentPaceModels.swift in Sources */,
 				117497859970F6F5711E36F3 /* AgentPaceReport.swift in Sources */,
 				7462646EEFCE8955AE0D49AC /* AgentPaceTool.swift in Sources */,
+				B874044E35043AAD7EF66998 /* AgentUpdateTool.swift in Sources */,
 				6397364237685963B709B2E6 /* AgentWindowRoles.swift in Sources */,
 				F246DD5C2038B995607FD713 /* AntigravityConnection.swift in Sources */,
 				DA84A922310E43A7F5F251A0 /* AntigravityDTOs.swift in Sources */,
