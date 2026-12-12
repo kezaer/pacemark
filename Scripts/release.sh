@@ -263,7 +263,7 @@ package() {
     xcrun stapler validate "$app"
     cp LICENSE NOTICE "$stage/"
     ln -snf /Applications "$stage/Applications"
-    hdiutil create -ov -volname Pacemark -srcfolder "$stage" -fs APFS -format UDZO "$work/new.dmg"
+    hdiutil_create_with_retry -ov -volname Pacemark -srcfolder "$stage" -fs APFS -format UDZO "$work/new.dmg"
     codesign_with_timestamp --force --sign "$identity" "$work/new.dmg"
     mv "$work/new.dmg" "$dmg"
   fi
