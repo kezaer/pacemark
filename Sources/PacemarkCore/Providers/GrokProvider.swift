@@ -34,7 +34,13 @@ public struct GrokProvider: UsageProvider {
     }
 
     public init(cli: GrokACPUsageSource, accountID: AccountID = .primary) {
-        let usage = GrokCLIUsageSource(configuration: cli)
+        self.init(cli: cli, accountID: accountID, billingHTTP: nil)
+    }
+
+    init(cli: GrokACPUsageSource, accountID: AccountID = .primary, billingHTTP: (any UsageFetching)?) {
+        let usage = GrokCLIUsageSource(
+            configuration: cli, legacyBilling: GrokHTTPUsageSource(configuration: cli, http: billingHTTP)
+        )
         self.init(source: GrokFallbackUsageSource(primary: cli, fallback: usage),
                   accountID: accountID, accountStatus: usage)
     }

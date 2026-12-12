@@ -1,8 +1,7 @@
 # How Pacemark reads your usage
 
-You sign in through the provider’s official client. Pacemark never reads or reuses a sign-in
-credential written by that client. Routine polling sends no model prompts and spends no
-allowance. API spend reporting uses separate keys you add to Pacemark.
+You sign in through the provider’s official client. Routine polling sends no model prompts
+and spends no allowance. API spend reporting uses separate keys you add to Pacemark.
 
 ## Per provider
 
@@ -18,7 +17,9 @@ allowance. API spend reporting uses separate keys you add to Pacemark.
   `codex login` flow for that home. Manual resets require confirmation, and automatic
   redemption runs only when you enable Expiring Resets.
 - **X Subscription** reads an official report from the Grok Build CLI (`grok`) or Agent CLI
-  (`agent`). The `grok` path tries ACP billing before falling back to `usage --json`. Pacemark checks signed-in identity
+  (`agent`). The `grok` path tries ACP billing before falling back to `usage --json`. If stable Grok
+  explicitly rejects headless usage, Pacemark uses the selected home's sign-in for a read-only
+  request to xAI's legacy CLI billing endpoint. Pacemark checks signed-in identity
   with `whoami --format json` where available. A numeric or string `userInfo.userId`
   identifies the login. The legacy `cursor-agent` path uses its official `/usage` panel
   and `status --format json`. Reports with the same verified user ID and allowance
