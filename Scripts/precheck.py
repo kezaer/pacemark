@@ -56,11 +56,9 @@ def worker(job, suites, all_suites=False):
         subprocess.run(argv, check=True)
     if job == "swift-package":
         run("swift", "build")
-        if all_suites:
+        # The whole package runs in about 20 seconds; a suite filter once matched nothing and passed.
+        if all_suites or suites:
             run("Scripts/check-test-preferences.sh", "swift", "test", "--parallel")
-        elif suites:
-            pattern = "|".join(rf"\b{re.escape(name)}\b" for name in suites)
-            run("Scripts/check-test-preferences.sh", "swift", "test", "--filter", pattern, "--no-parallel")
         return
     run("Scripts/build-app.sh", "--deps-only")
     if all_suites:

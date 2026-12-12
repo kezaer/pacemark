@@ -30,9 +30,9 @@ enum WarmUpCycleDeadline {
 }
 
 public enum WarmUpPlanner {
-    public static let minimumSpacing: TimeInterval = 30 * 60
-    /// A 5-hour window can start five times in one local day (e.g. 00:40 … 20:40).
-    public static let dailyLimit = 5
+    public static let minimumSpacing: TimeInterval = 10 * 60
+    /// A backstop above the five 5-hour cycles in a day, with room for banked resets.
+    public static let dailyLimit = 10
     public static let maximumReadingAge: TimeInterval = 15 * 60
 
     /// One decision per account, with the cycle deadline for each idle limit.
@@ -69,12 +69,10 @@ public enum WarmUpPlanner {
                   isRecent(observedAt, now: now)
             else { continue }
             let margin = min(0.03 * duration, 10 * 60)
-            // A future reset tells a running cycle from an idle one on every refresh, and the
-            // 30-minute spacing covers the minutes after a send. Only undated resets need the record.
-            if !(window.resetSchedule.deadline.map { $0 > now } ?? false) {
-                guard ledger.canWarm(windowID, for: account, identity: identity, now: now, observedAt: observedAt,
-                                     observedReset: window.resetSchedule.deadline, resetTolerance: margin) else { continue }
-            }
+            // The record of the cycle a send started stops a second send for that cycle, even when
+            // the provider dates its reset a little after the send and the short cooldown has passed.
+            guard ledger.canWarm(windowID, for: account, identity: identity, now: now, observedAt: observedAt,
+                                 observedReset: window.resetSchedule.deadline, resetTolerance: margin) else { continue }
             let deadline: WarmUpCycleDeadline
             switch window.resetSchedule {
             case .scheduled(let reset):

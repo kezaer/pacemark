@@ -235,6 +235,21 @@ struct WarmUpPlannerTests {
         #expect(decide([fresh], enabled: [.weekly], at: now, capturedAt: now, ledger: ledger) == [weeklyID])
     }
 
+    @Test func aCycleDatedJustAfterTheSendIsNotWarmedAgainAfterTheCooldown() {
+        var ledger = WarmUpLedger()
+        let attempt = ledger.reserve(account, identity: nil, at: Self.now)
+        let fiveHours: TimeInterval = 5 * 3_600
+        ledger.finish(attempt, outcome: .sent,
+                      resetDeadlines: [WindowKind.fiveHour.persistentID: Self.now.addingTimeInterval(fiveHours)])
+        // The provider starts the window when it handles the message, a little after the send.
+        let later = Self.now.addingTimeInterval(WarmUpPlanner.minimumSpacing)
+        let started = window(reset: .scheduled(Self.now.addingTimeInterval(fiveHours + 60)))
+        #expect(decide([started], at: later, capturedAt: later, ledger: ledger).isEmpty)
+        let next = Self.now.addingTimeInterval(fiveHours + 60)
+        let idle = window(reset: .scheduled(next.addingTimeInterval(fiveHours)))
+        #expect(decide([idle], at: next, capturedAt: next, ledger: ledger) == [WindowKind.fiveHour.persistentID])
+    }
+
     @Test func everyRefreshThatShowsANewIdleCycleStartsItEvenTwiceAWeek() {
         let week: TimeInterval = 7 * 86_400
         var ledger = WarmUpLedger()
@@ -282,11 +297,11 @@ struct WarmUpPlannerTests {
         let calendar = utcCalendar()
         let noon = calendar.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 12))!
         var ledger = WarmUpLedger()
-        let attempt = ledger.reserve(account, identity: nil, at: noon.addingTimeInterval(-1_799))
+        let attempt = ledger.reserve(account, identity: nil, at: noon.addingTimeInterval(-599))
         ledger.finish(attempt, outcome: .failed(.timedOut))
         #expect(decide([window()], at: noon, capturedAt: noon, ledger: ledger).isEmpty)
         #expect(!decide([window()], at: noon.addingTimeInterval(1), capturedAt: noon, ledger: ledger).isEmpty)
-        for hours in [1.0, 2, 3, 4] {
+        for hours in [1.0, 2, 3, 4, 5, 6, 7, 8, 9] {
             ledger.reserve(account, identity: nil, at: noon.addingTimeInterval(-hours * 3_600))
         }
         let later = noon.addingTimeInterval(3_600)
@@ -336,7 +351,7 @@ struct WarmUpPlannerTests {
         let nextMidnight = try #require(calendar.date(byAdding: .day, value: 1, to: midnight))
         #expect(nextMidnight.timeIntervalSince(midnight) == (springForward ? 23 : 25) * 3_600)
         var ledger = WarmUpLedger()
-        for hour in [0.0, 1, 2, 3, 4] {
+        for hour in [0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
             let attemptTime = midnight.addingTimeInterval(hour * 3_600)
             #expect(ledger.canAttempt(account, identity: nil, now: attemptTime, calendar: calendar))
             ledger.reserve(account, identity: nil, at: attemptTime)
