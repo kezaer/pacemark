@@ -43,9 +43,9 @@ struct LedgerSectionView: View {
         count < 100 ? count.formatted() : "99+"
     }
 
-    static func bankedChip(_ count: Int, isLoading: Bool = false) -> some View {
+    static func bankedChip(_ count: Int, rotatesIcon: Bool = false) -> some View {
         LedgerChip(text: bankedLabel(count), icon: "arrow.counterclockwise", outlined: true,
-                   compact: true, isLoading: isLoading).fixedSize()
+                   compact: true, rotatesIcon: rotatesIcon).fixedSize()
     }
 
     static func bankedWidth(_ count: Int) -> CGFloat {

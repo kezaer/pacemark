@@ -1199,6 +1199,7 @@ for status in ("Off in T3", "Not tracked"):
         "$qa" ax press ledger.resetConfirm --window popover
         "$qa" ax tree --window popover > "$out/reset-in-progress-$look.ax.txt"
         grep -F 'ledger.bankedResets' "$out/reset-in-progress-$look.ax.txt" | grep -Fq 'Using a reset…'
+        grep -F 'ledger.bankedResets' "$out/reset-in-progress-$look.ax.txt" | grep -Fq 'Banked resets, 3.'
         shot reset-in-progress popover
         sleep 4
         "$qa" ax tree --window popover > "$out/reset-error-$look.ax.txt"

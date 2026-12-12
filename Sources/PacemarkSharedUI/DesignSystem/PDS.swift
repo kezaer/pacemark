@@ -939,24 +939,30 @@ public struct PDSSwatchGroup<Content: View>: View {
 /// A metadata chip that disappears when its entire label cannot fit.
 public struct PDSChip: View {
   @Environment(\.isEnabled) private var enabled
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let text: String
   let icon: String?
   let outlined: Bool
   let compact: Bool
-  let isLoading: Bool
-  public init(text: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false, isLoading: Bool = false) {
+  let rotatesIcon: Bool
+  public init(text: String, icon: String? = nil, outlined: Bool = false, compact: Bool = false, rotatesIcon: Bool = false) {
     self.text = text
     self.icon = icon
     self.outlined = outlined
     self.compact = compact
-    self.isLoading = isLoading
+    self.rotatesIcon = rotatesIcon
   }
   public var body: some View {
     ViewThatFits(in: .horizontal) {
       HStack(spacing: PDS.Space.xs) {
         if let icon {
-          Image(systemName: icon).opacity(isLoading ? 0 : 1).overlay {
-            if isLoading { ProgressView().controlSize(.mini).accessibilityHidden(true) }
+          if rotatesIcon && !reduceMotion {
+            TimelineView(.animation) { context in
+              let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+              Image(systemName: icon).rotationEffect(.degrees(-360 * turn))
+            }
+          } else {
+            Image(systemName: icon)
           }
         }
         Text(text)
