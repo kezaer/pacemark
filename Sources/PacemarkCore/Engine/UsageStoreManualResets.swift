@@ -10,12 +10,12 @@ extension UsageStore {
     }
 
     public enum ManualResetStatus: Equatable {
-        case available(ManualResetOffer), using, updating, automatic
+        case available(ManualResetOffer), pending(count: Int), automatic
     }
 
     struct ManualResetAttempt {
         enum Phase: Equatable {
-            case idle, consuming, updating(UUID)
+            case idle, consuming, updating(id: UUID, consumedAt: Date)
         }
 
         struct FeedbackContext: Equatable {
@@ -24,6 +24,7 @@ extension UsageStore {
         }
 
         let offer: ManualResetOffer
+        let deductedCount: Int
         var idempotencyKey: UUID?
         var phase: Phase
         var feedbackContext: FeedbackContext?
@@ -36,9 +37,8 @@ extension UsageStore {
             if let owner = expiringResets.sendingOwner, strongAccountIdentity(for: key) == owner { return .automatic }
             if displayGroupKeys(for: key).contains(sending) { return .automatic }
         }
-        if let attempt = manualResetAttempts[key] {
-            if attempt.phase == .consuming { return .using }
-            if case .updating = attempt.phase, isCurrentManualReset(attempt.offer) { return .updating }
+        if let attempt = manualResetAttempts[key], attempt.phase != .idle, isCurrentManualReset(attempt.offer) {
+            return .pending(count: attempt.deductedCount)
         }
         guard (snapshot(for: key).bankedResets ?? 0) > 0 else { return nil }
         return .available(.init(account: key, generation: schedulerAttachmentGeneration(for: key)))
@@ -92,14 +92,17 @@ extension UsageStore {
         let key = offer.account
         guard manualResetStatus(for: key) == .available(offer), let consumeManualReset,
               let account = manualResetAccount(for: key), let count = snapshot(for: key).bankedResets else { return nil }
-        let previous = manualResetAttempts[key].flatMap { $0.offer == offer ? $0.idempotencyKey : nil }
-        let idempotencyKey = previous ?? UUID()
+        let retried = manualResetAttempts[key].flatMap { $0.offer == offer && $0.idempotencyKey != nil ? $0 : nil }
+        let idempotencyKey = retried?.idempotencyKey ?? UUID()
+        // A retry after a lost reply keeps its first deduction; the balance may already show it.
+        let deductedCount = retried.map { max($0.deductedCount, count - 1) } ?? count - 1
+        let confirmationDeadline = now().advanced(by: .seconds(120))
         manualResetAttempts[key] = .init(
-            offer: offer, idempotencyKey: idempotencyKey, phase: .consuming,
+            offer: offer, deductedCount: deductedCount, idempotencyKey: idempotencyKey, phase: .consuming,
             feedbackContext: .init(count: count, freshness: snapshot(for: key).freshness)
         )
         defer {
-            if let attempt = manualResetAttempts[key], attempt.phase == .consuming {
+            if let attempt = manualResetAttempts[key], attempt.offer == offer, attempt.phase == .consuming {
                 if !isCurrentManualReset(offer) || (attempt.idempotencyKey == nil && attempt.feedback == nil) {
                     manualResetAttempts[key] = nil
                 } else {
@@ -119,33 +122,32 @@ extension UsageStore {
         }
         guard case .success(let outcome) = result, manualResetAccount(for: key) != nil else { return nil }
         let usedReset = outcome == .reset || outcome == .alreadyRedeemed
+        let pendingPhase: ManualResetAttempt.Phase? =
+            usedReset ? .updating(id: idempotencyKey, consumedAt: self.now()) : nil
         let deadline = now().advanced(by: refreshBudget)
-        let timeout: Task<Void, Never>?
-        if usedReset {
-            manualResetAttempts[key]?.phase = .updating(idempotencyKey)
+        if let phase = pendingPhase {
+            manualResetAttempts[key]?.phase = phase
             postManualResetCallout(offer, idempotencyKey: idempotencyKey)
-            // The chip's deadline also covers a stalled cache invalidation before the probe is queued.
-            timeout = Task { @MainActor [weak self] in
-                do { try await sleepUntil(deadline) }
+            Task { @MainActor [weak self] in
+                do { try await sleepUntil(confirmationDeadline) }
                 catch { return }
-                self?.finishManualResetRefresh(offer, id: idempotencyKey)
+                guard let self, let attempt = manualResetAttempts[key],
+                      attempt.offer == offer, attempt.phase == phase else { return }
+                manualResetAttempts[key] = nil
             }
-        } else {
-            timeout = nil
         }
         return Task { @MainActor [weak self] in
-            defer {
-                timeout?.cancel()
-                self?.finishManualResetRefresh(offer, id: idempotencyKey)
-            }
-            await self?.refreshAfterManualReset(offer, retryStale: usedReset, until: deadline, now: now, sleepUntil: sleepUntil)
+            await self?.refreshAfterManualReset(offer, pendingPhase: pendingPhase,
+                                                until: deadline, now: now, sleepUntil: sleepUntil)
         }
     }
 
-    private func finishManualResetRefresh(_ offer: ManualResetOffer, id: UUID) {
-        guard let attempt = manualResetAttempts[offer.account], attempt.offer == offer,
-              attempt.phase == .updating(id) else { return }
-        manualResetAttempts[offer.account] = nil
+    func confirmManualReset(for key: AccountKey, from reading: UsageSnapshot) {
+        guard let attempt = manualResetAttempts[key], case .updating(_, let consumedAt) = attempt.phase,
+              isCurrentManualReset(attempt.offer), reading.freshness == .live,
+              let capturedAt = reading.capturedAt, consumedAt < capturedAt,
+              let count = reading.bankedResets, count <= attempt.deductedCount else { return }
+        manualResetAttempts[key] = nil
     }
 
     private static func settledManualReset(_ result: Result<CodexManualResetTransport.Outcome, FailureReason>) -> Bool {
@@ -176,7 +178,7 @@ extension UsageStore {
     }
 
     private func refreshAfterManualReset(
-        _ offer: ManualResetOffer, retryStale: Bool, until deadline: ContinuousClock.Instant,
+        _ offer: ManualResetOffer, pendingPhase: ManualResetAttempt.Phase?, until deadline: ContinuousClock.Instant,
         now: @Sendable () -> ContinuousClock.Instant,
         sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
     ) async {
@@ -197,15 +199,14 @@ extension UsageStore {
                 scheduler.requestPostAccountAction(merged)
             }
         }
-        let before = snapshot(for: key).capturedAt
-        // A completed reset can retry a stale reading at 1, 2, and 4 seconds within one budget.
-        for delay in retryStale ? [0, 1, 2, 4] : [0] {
+        // Retry unconfirmed usage at 1, 2, and 4 seconds within the existing budget.
+        for delay in pendingPhase == nil ? [0] : [0, 1, 2, 4] {
             if delay > 0 { try? await sleepUntil(min(deadline, now().advanced(by: .seconds(delay)))) }
             guard now() < deadline, isCurrentManualReset(offer), manualResetAccount(for: key) != nil,
                   !Task.isCancelled else { return }
-            guard await scheduler.refreshAfterAccountAction(key, until: deadline) else { break }
-            let reading = snapshot(for: key)
-            if reading.freshness == .live && reading.capturedAt != before { break }
+            if let pendingPhase, manualResetAttempts[key]?.phase != pendingPhase { return }
+            guard await scheduler.refreshAfterAccountAction(key, until: deadline) else { return }
+            if let pendingPhase, manualResetAttempts[key]?.phase != pendingPhase { return }
         }
     }
 

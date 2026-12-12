@@ -1155,6 +1155,7 @@ public final class UsageStore {
         // Skip the assignment when nothing changed so an unchanging state (e.g. a
         // provider that stays logged-out) doesn't invalidate observers every cycle.
         if snapshots[key] != next { snapshots[key] = next }
+        confirmManualReset(for: key, from: fresh)
         clearStaleManualResetFeedback(for: key)
         refreshDisplayMerge(for: key.providerID)
         // R13.1: recorded after the default-login transition (in `defaultLoginPrior`), so

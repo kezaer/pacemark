@@ -364,14 +364,13 @@ struct LedgerAccountRow: View {
 
     @ViewBuilder private func bankedChip(_ count: Int) -> some View {
         let tip = BankedCreditDetails.tip(count: count, details: snapshot.bankedCreditDetails, now: now)
-        let isUsing = presentation.resetStatus == .using
-        let chip = LedgerSectionView.bankedChip(count, isLoading: isUsing)
+        let isPending = if case .pending? = presentation.resetStatus { true } else { false }
+        let chip = LedgerSectionView.bankedChip(count, rotatesIcon: isPending)
         if let resetStatus = presentation.resetStatus, let actions {
             let offer: UsageStore.ManualResetOffer? = if case .available(let offer) = resetStatus { offer } else { nil }
             let help = switch resetStatus {
             case .available: tip
-            case .using: "Using a reset…"
-            case .updating: "Updating usage…"
+            case .pending: "Using a reset…"
             case .automatic: "Pacemark is using a reset"
             }
             Button { resetConfirmation = offer } label: { chip }
@@ -728,7 +727,11 @@ struct LedgerAccountPresentation {
         hidesAllWindows = !recipe.windows.isEmpty && windows.isEmpty
         // Credits belong to the account. Keep their chip on the identity line when a
         // visible window can use them, including when the meters are on separate lines.
-        bankedCount = windows.compactMap(\.bankedResets).first
+        if !windows.isEmpty, case .pending(let count)? = resetStatus {
+            bankedCount = count
+        } else {
+            bankedCount = windows.compactMap(\.bankedResets).first
+        }
         if windows.count == 1 {
             inlineWindow = windows.first
             detailWindows = []

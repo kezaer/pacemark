@@ -97,7 +97,9 @@ See [LaneScheduleTests](Tests/PacemarkCoreTests/LaneScheduleTests.swift), [Accou
 
 ## Resets
 
-A scheduled reset describes when a quota window renews. Pacemark displays the countdown or the available reset evidence. Banked credits are separate. A provider count can be shown as a read-only chip. When ChatGPT offers a usable credit and an eligible live limit, click the count and confirm **Use Reset**. The confirmation identifies the account and the source for an attached home. Cancel leaves the credit alone. Each manual use needs its own confirmation. A success requests a new reading and a failed or ineligible attempt shows feedback.
+A scheduled reset describes when a quota window renews. Pacemark displays the countdown or the available reset evidence. Banked credits are separate. A provider count can be shown as a read-only chip. When ChatGPT offers a usable credit and an eligible live limit, click the count and confirm **Use Reset**. The confirmation identifies the account and the source for an attached home. Cancel leaves the credit alone. Each manual use needs its own confirmation.
+
+On confirmation, the popover deducts one credit and disables the chip. Its arrow rotates while the reset is pending, including after you reopen the popover. With Reduce Motion on, the arrow stays still. A live reading taken after the reset that reports the deducted count or less ends the pending state. Pacemark returns to the reported count after two minutes if confirmation is still pending. A failed or ineligible attempt immediately restores the reported count and shows feedback.
 
 A reported reset shows the same relative countdown across Ledger, Menu Bar settings and usage meters. Hover help includes the local date or day and clock time, and VoiceOver spells out the countdown. Retained readings show the age of the reading. A remembered limit past its reported reset says when it reset and that it has not been read since.
 
