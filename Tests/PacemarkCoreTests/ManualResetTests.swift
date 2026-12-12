@@ -161,6 +161,37 @@ struct ManualResetTests {
         #expect(store.manualResetFeedback(for: account.key) == UsageStore.manualResetMessage(.failure(reason)))
     }
 
+    @Test func aRetryAfterALostReplyKeepsTheFirstDeduction() async throws {
+        let account = ProviderAccount.builtIn(for: .codex)
+        let now = Date.now
+        let consumer = Consumer([.failure(.transient("Fixture reply lost")), .success(.alreadyRedeemed)])
+        let provider = RefreshFixture(reading: Self.reading(capturedAt: now.addingTimeInterval(2), count: 1), failsFirst: false)
+        let store = makeStore(accounts: [account], consumer: consumer, providers: [provider],
+                              reading: Self.reading(capturedAt: now), now: { now })
+        guard case .available(let offer) = store.manualResetStatus(for: account.key) else {
+            Issue.record("Missing reset offer")
+            return
+        }
+        await store.useManualReset(offer)
+        // The lost reply had consumed the credit; a routine poll already shows it.
+        _ = store.schedulerMerge(key: account.key, result: .init(snapshot: Self.reading(capturedAt: now.addingTimeInterval(1), count: 1)),
+                                 attachmentGeneration: 0)
+        guard case .available(let retry) = store.manualResetStatus(for: account.key) else {
+            Issue.record("Missing retry offer")
+            return
+        }
+        consumer.gate.suspendNextFetch()
+        let action = Task { await store.useManualReset(retry, refreshBudget: .seconds(90)) }
+        await consumer.gate.waitUntilStarted()
+        #expect(store.manualResetStatus(for: account.key) == .pending(count: 1))
+        consumer.gate.release()
+        await action.value?.value
+        #expect(store.manualResetStatus(for: account.key) == .available(retry))
+        let keys = await consumer.keys
+        try #require(keys.count == 2)
+        #expect(keys[0] == keys[1])
+    }
+
     @Test func aLaterReadingConfirmsTheResetAfterTheRefreshBudget() async throws {
         let account = ProviderAccount.builtIn(for: .codex)
         let checkedAt = Date.now

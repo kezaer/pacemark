@@ -92,11 +92,13 @@ extension UsageStore {
         let key = offer.account
         guard manualResetStatus(for: key) == .available(offer), let consumeManualReset,
               let account = manualResetAccount(for: key), let count = snapshot(for: key).bankedResets else { return nil }
-        let previous = manualResetAttempts[key].flatMap { $0.offer == offer ? $0.idempotencyKey : nil }
-        let idempotencyKey = previous ?? UUID()
+        let retried = manualResetAttempts[key].flatMap { $0.offer == offer && $0.idempotencyKey != nil ? $0 : nil }
+        let idempotencyKey = retried?.idempotencyKey ?? UUID()
+        // A retry after a lost reply keeps its first deduction; the balance may already show it.
+        let deductedCount = retried.map { max($0.deductedCount, count - 1) } ?? count - 1
         let confirmationDeadline = now().advanced(by: .seconds(120))
         manualResetAttempts[key] = .init(
-            offer: offer, deductedCount: count - 1, idempotencyKey: idempotencyKey, phase: .consuming,
+            offer: offer, deductedCount: deductedCount, idempotencyKey: idempotencyKey, phase: .consuming,
             feedbackContext: .init(count: count, freshness: snapshot(for: key).freshness)
         )
         defer {
