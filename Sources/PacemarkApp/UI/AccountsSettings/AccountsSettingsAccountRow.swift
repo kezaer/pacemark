@@ -128,7 +128,7 @@ extension AccountsSettingsTile {
     private func accountSource(for row: DisplayAccount) -> (kind: AccountSourceKind, path: String?) {
         let account = row.account
         if let home = account.borrowedHome {
-            return (home.source.isT3 ? .t3Code : .externalCLI, store.codexFolderPath(for: account))
+            return (home.source.isT3 ? .t3Code : .externalCLI, home.path.abbreviated(userHome: NSHomeDirectory()))
         }
         if row.isRemembered { return (.existingCLI, nil) }
         if !account.isBuiltIn {

@@ -181,8 +181,27 @@ struct AddAccountSourceSheet: View {
     private var t3Selector: some View {
         VStack(alignment: .leading, spacing: PDS.Space.s) {
             SettingsLedgerTile("Logins") {
-                if providerID == .claude, let name = t3Sources.claudeName {
-                    sharedT3Choice(name, path: defaultPath)
+                if providerID == .claude {
+                    let tracked = store.accounts(for: .claude).filter { $0.borrowedHome != nil }
+                    let homes = tracked + store.hiddenBorrowedAccounts(for: .claude)
+                    if let name = t3Sources.claudeName {
+                        sharedT3Choice(name, path: defaultPath)
+                    } else if homes.isEmpty {
+                        PDSHelpText("No T3 Code Claude logins found.", readableMeasure: true)
+                    }
+                    ForEach(homes) { account in
+                        let active = tracked.contains(account)
+                        trackingChoice(account.label, path: account.borrowedHome?.path.abbreviated(userHome: NSHomeDirectory()), tracked: active) {
+                            if active {
+                                stop(account)
+                            } else if store.restoreBorrowedAccount(account.key) {
+                                enableProvider()
+                            } else {
+                                feedback = Feedback(text: "Pacemark couldn’t start tracking this login.")
+                            }
+                        }
+                        .disabled(busy)
+                    }
                 } else if providerID == .antigravity, let name = t3Sources.antigravityName {
                     sharedT3Choice(name, path: nil)
                 } else {
@@ -321,6 +340,7 @@ struct AddAccountSourceSheet: View {
         busy = true
         Task { @MainActor in
             t3Sources = await SharedT3AccountSources.discover()
+            if providerID == .claude { store.rescanBorrowedHomes() }
             busy = false
             feedback = Feedback(text: "Rescanned T3 Code settings.", severity: .success)
         }

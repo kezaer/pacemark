@@ -374,8 +374,8 @@ public final class UsageStore {
         self.antigravitySourcePreference = preferences.antigravitySourcePreference
         let savedBadges = preferences.menuBarAccountBadges
         var badges = savedBadges
-        for row in accountIndex[.codex] ?? [] where row.borrowedHome != nil {
-            badges[row.key] = accountRegistry?.borrowedMenuBarBadge(for: row.id)
+        for row in accountIndex.values.joined() where row.borrowedHome != nil {
+            badges[row.key] = accountRegistry?.borrowedMenuBarBadge(for: row.id, provider: row.providerID)
         }
         self.menuBarBadgeOverrides = badges
         self.usagePercentageMode = preferences.usagePercentageMode
@@ -431,7 +431,7 @@ public final class UsageStore {
         }
         for id in registeredProviderOrder { refreshDisplayMerge(for: id) }
         func legacyCaption(for key: AccountKey) -> String? {
-            let borrowedBadge = key.providerID == .codex ? accountRegistry?.borrowedMenuBarBadge(for: key.accountID) : nil
+            let borrowedBadge = accountRegistry?.borrowedMenuBarBadge(for: key.accountID, provider: key.providerID)
             return (borrowedBadge ?? savedBadges[key]).map(MenuBarMeterSelection.Item.trimmedLabel)
                 .flatMap { $0.isEmpty ? nil : $0 }
         }

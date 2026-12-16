@@ -11,6 +11,7 @@ public struct ClaudeProvider: UsageProvider {
     public let pollingLane: ProviderPollingLane = .serial("claude-cli")
     public let reportsProviderCapability = true
 
+    private let borrowedPath: CanonicalHomePath?
     private let source: ClaudeUsageSource
     private let emailSource: ClaudeAccountEmailReading?
     private let now: @Sendable () -> Date
@@ -19,8 +20,10 @@ public struct ClaudeProvider: UsageProvider {
         source: ClaudeUsageSource = ClaudeUsageCLIProbe(),
         accountID: AccountID = .primary,
         emailSource: ClaudeAccountEmailReading? = nil,
+        borrowedPath: CanonicalHomePath? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.borrowedPath = borrowedPath
         self.source = source
         self.accountID = accountID
         self.emailSource = emailSource
@@ -34,6 +37,9 @@ public struct ClaudeProvider: UsageProvider {
     /// Bracket the official usage report with the account metadata for the same CLI
     /// home. If the login changes during the capture, discard the reading.
     public func fetchResult() async -> UsageProviderFetchResult {
+        if let borrowedPath, BorrowedHomePaths.existingDirectory(borrowedPath.url) != borrowedPath {
+            return accountResult(stale(.transient("Claude config directory unavailable")))
+        }
         let before = emailSource?.readAccountIdentity()
         let capture = await source.captureWithTrace()
         // The print-mode report names no tier, so the chip falls back to the account block.

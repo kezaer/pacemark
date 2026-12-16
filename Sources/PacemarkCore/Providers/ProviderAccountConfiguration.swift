@@ -33,7 +33,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
         builtInClaudeWorkspace: URL = ClaudeUsageWorkspace.defaultDirectoryURL,
         configuredCodexHome: String? = CodexCLI.configuredHome
     ) -> ProviderAccountConfiguration {
-        if account.providerID == .codex || account.borrowedHome != nil {
+        if account.providerID == .codex {
             let home = CodexHome.resolve(
                 for: account, defaultHome: CodexCLI.defaultHome(userHome: userHome, configuredHome: configuredCodexHome),
                 ownedHome: { AccountStorage.accountDirectoryURL(for: $0.account, baseDirectoryURL: accountsBase) }
@@ -57,7 +57,7 @@ public struct ProviderAccountConfiguration: Sendable, Equatable {
             let root = AccountStorage.accountDirectoryURL(for: account, baseDirectoryURL: accountsBase)
             return .init(
                 accountKey: account.key,
-                claudeConfigDirectory: root.appendingPathComponent("config", isDirectory: true),
+                claudeConfigDirectory: account.borrowedHome?.path.url ?? root.appendingPathComponent("config", isDirectory: true),
                 claudeWorkspaceDirectory: root.appendingPathComponent("workspace", isDirectory: true),
                 grokHomeDirectory: nil
             )

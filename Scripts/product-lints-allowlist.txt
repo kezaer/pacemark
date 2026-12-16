@@ -39,7 +39,7 @@ user-name-write	Sources/PacemarkCore/Engine/DefaultLoginRecords.swift	entry.hasA
 user-name-write	Sources/PacemarkCore/Engine/UsageStore.swift	result.label = legacyCaption(for: item.account) ?? ""	Carry the exact saved badge or clear an old generated caption.
 user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	accountRegistry.renameAccount(key, to: name)	Explicit rename, removal or menu-bar label edit.
 user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	if account.borrowedHome == nil { setMenuBarBadge(nil, for: key) }	Explicit rename, removal or menu-bar label edit.
-user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	accountRegistry?.setBorrowedMenuBarBadge(badge, for: key.accountID)	Explicit rename, removal or menu-bar label edit.
+user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	accountRegistry?.setBorrowedMenuBarBadge(badge, for: key.accountID, provider: key.providerID)	Explicit rename, removal or menu-bar label edit.
 user-name-write	Sources/PacemarkCore/Engine/UsageStoreAccountLifecycle.swift	preferences.menuBarAccountBadges = badges	Explicit rename, removal or menu-bar label edit.
 user-name-write	Sources/PacemarkCore/Engine/UsageStoreDefaultLogin.swift	state.slots[index].parked?.label = nil	Registered launch migration removes the duplicate label for a non-built-in login.
 user-name-write	Sources/PacemarkCore/Engine/UsageStoreDefaultLogin.swift	guard DefaultLoginTransition.renameRemembered(key, to: label, in: &state) else { return false }	User rename or registered login-label mirror.

@@ -11,13 +11,27 @@ extension UsageStore: AgentPaceSource {
             for account in accounts(for: source) {
                 let homeURL = agentHome(for: account, userHome: userHome)
                 homesByAccount[account.key] = homeURL
+                // Registration can write config. Borrowed Claude homes only supply pace.
+                if source == .claude, account.borrowedHome != nil { continue }
                 trackedHomes.append(.init(provider: source, homeURL: homeURL, isBuiltIn: account.isBuiltIn))
             }
         }
 
         let rows = providerOrder.flatMap { provider in
             var nextExtraOrdinal = 2
-            return displayProjection(for: provider).rows.filter { !$0.isRemembered }.map { row in
+            var displayed = displayProjection(for: provider).rows.filter { !$0.isRemembered }
+            // Routing is per home even when two Claude logins share one desktop row.
+            if provider == .claude {
+                let engine = accounts(for: provider)
+                for account in engine where isMergedAway(account.key) {
+                    if account.borrowedHome != nil || engine.contains(where: {
+                        $0.key == displayKey(for: account.key) && $0.borrowedHome != nil
+                    }) {
+                        displayed.append(DisplayAccount(account: account, kind: .engine))
+                    }
+                }
+            }
+            return displayed.map { row in
                 let account = accounts(for: row.key.providerID).first { $0.key == row.key } ?? row.account
                 let snapshot = snapshot(for: row.key)
                 let ordinal = nextExtraOrdinal

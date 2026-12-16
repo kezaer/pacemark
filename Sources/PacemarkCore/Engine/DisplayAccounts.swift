@@ -134,6 +134,27 @@ public struct DisplayMergeInput: Equatable, Sendable {
 /// KTD11's pure decision: whether the built-in row (the default login) shows through an
 /// extra row that reads the same account. Display-only; both rows keep being read.
 public enum DisplayMergePlanner {
+    /// Keep an owned extra in preference to a T3 alias. Reduce aliases first so
+    /// the existing default-login rule still sees a single matching extra.
+    static func mergeMap(_ rows: [DisplayMergeInput], borrowedClaude: Set<AccountKey>) -> [AccountKey: AccountKey] {
+        guard !borrowedClaude.isEmpty else { return mergeMap(rows) }
+        var aliases: [AccountKey: AccountKey] = [:]
+        var representatives: [AccountIdentity: AccountKey] = [:]
+        let extras = rows.filter { !$0.isBuiltIn && !$0.isInSetup && isReadable($0.freshness) }
+        for row in extras where !borrowedClaude.contains(row.key) {
+            if let identity = row.identity { representatives[identity] = row.key }
+        }
+        for row in extras where borrowedClaude.contains(row.key) {
+            guard let identity = row.identity, identity.strength == .strong else { continue }
+            if let shown = representatives[identity] {
+                aliases[row.key] = shown
+            } else {
+                representatives[identity] = row.key
+            }
+        }
+        return aliases.merging(mergeMap(rows.filter { aliases[$0.key] == nil })) { first, _ in first }
+    }
+
     /// The built-in merges into extra E only when:
     /// - both identities are Known and equal, and the identity is strong (Claude and Codex;
     ///   Grok, Cursor and Copilot are weak and never merge, KTD13);

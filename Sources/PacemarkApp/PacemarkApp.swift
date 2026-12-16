@@ -1401,6 +1401,7 @@ enum AppComposition {
         if let codexDefaultHome {
             let live = BorrowedHomeEnvironment.live(t3: t3Installation, codexDefaultHome: codexDefaultHome)
             registry.recordT3CodexScan(live.scanT3())
+            registry.recordT3ClaudeScan(live.scanClaude())
             borrowedHomes = live
         } else {
             borrowedHomes = nil
@@ -1747,7 +1748,8 @@ enum AppComposition {
                 environmentOverrides: ["CLAUDE_CONFIG_DIR": configDirectory.path]
             ),
             accountID: account.id,
-            emailSource: claudeIdentityReader(configDirectory: configDirectory)
+            emailSource: claudeIdentityReader(configDirectory: configDirectory),
+            borrowedPath: account.borrowedHome?.path
         )
     }
 
