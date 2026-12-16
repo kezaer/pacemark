@@ -68,11 +68,12 @@ struct ProviderLogoView: View {
 }
 
 enum BrandIconImage {
-    /// PA15: the bake below is a bundle lookup, an SVG decode, and a 256px offscreen
-    /// rasterization, and it ran from `body` — up to ~24 marks every time the popover opens,
-    /// on a surface whose entrance animation was deleted because any delay there reads as
-    /// latency. Same static cache as `VesselGlyph`, keyed on the two things that change the
-    /// bitmap: which provider, and which of the light/dark monochrome pairs is showing.
+    // The export harness renders enlarged marks at their intrinsic resolution.
+    // In the app the largest mark fits in a 32 pt slot, including on Retina.
+    private static let bakeSide: CGFloat = CommandLine.arguments.contains {
+        $0.hasPrefix("--render-")
+    } ? 256 : 32
+
     @MainActor private static var cache: [Key: NSImage] = [:]
 
     private struct Key: Hashable {
@@ -95,15 +96,10 @@ enum BrandIconImage {
               let svg = NSImage(contentsOf: url) else {
             return nil
         }
-        // The brand SVGs are small (a 9–24pt viewBox). `ImageRenderer` (the marketing hero
-        // export) rasterizes nested images at their intrinsic size and upscales — blurring a
-        // 10pt mark ~8×. Bake a high-res bitmap once so the offscreen export stays crisp; the
-        // live app draws this `.resizable()` and downsamples cleanly, so it's unaffected.
-        //
         // OA2: bake at the SVG's own aspect, not a square. `NSImage.draw(in:)` *stretches*
         // rather than letterboxes, so squaring the bake would distort the trimmed non-square
         // marks (Grok, Cursor) instead of preserving the ink box we just measured.
-        let side = 256.0
+        let side = bakeSide
         let aspect = svg.size.height > 0 ? svg.size.width / svg.size.height : 1
         let pixels = aspect >= 1
             ? NSSize(width: side, height: side / aspect)
