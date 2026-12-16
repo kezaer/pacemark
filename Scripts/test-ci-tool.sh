@@ -12,6 +12,7 @@ sys.path.insert(0, sys.argv[1])
 import precheck
 import ci_tool as ci
 import ci_workspace
+import ci_retry
 
 ROOT = os.path.dirname(sys.argv[1])
 WORKFLOW = open(os.path.join(ROOT, ".github/workflows/ci.yml")).read()
@@ -105,6 +106,69 @@ class Statuses(unittest.TestCase):
                 self.assertEqual(ci.assess(reports, fresh)[1], ["Mac app tests: result does not contain the current base"])
 
 
+class RetryTests(unittest.TestCase):
+    def test_swift_retries_only_failed_names_once_and_requires_a_matching_pass(self):
+        case = '<testcase classname="Core.Suite" name="check()">{}</testcase>'
+        first = case.format("<failure/>") + '<testcase classname="Core.Suite" name="other()"/>'
+        for status, retry, expected in [(0, case.format(""), 0), (1, first, 1), (0, "", 1),
+                                        (0, case.format("<skipped/>"), 1)]:
+            with self.subTest(retry=retry), tempfile.TemporaryDirectory() as folder:
+                commands = []
+                def execute(argv):
+                    commands.append(argv)
+                    xml = first if len(commands) == 1 else retry
+                    Path(argv[argv.index("--xunit-output") + 1]).write_text(f"<testsuite>{xml}</testsuite>")
+                    return subprocess.CompletedProcess(argv, 1 if len(commands) == 1 else status)
+
+                with mock.patch.object(ci_retry.subprocess, "run", side_effect=execute), mock.patch("builtins.print") as log:
+                    self.assertEqual(ci_retry.run(["swift", "test", "--parallel"], Path(folder)), expected)
+                self.assertEqual(len(commands), 2)
+                self.assertEqual(commands[1][-2:], ["--filter", r"^(Core\.Suite/check\(\))$"])
+                self.assertEqual(mock.call("FLAKY: Core.Suite/check()") in log.call_args_list, expected == 0)
+
+    def test_build_failure_without_test_results_stops(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ci_retry.subprocess, "run") as run:
+            run.return_value.returncode = 1
+            self.assertEqual(ci_retry.run(["swift", "test"], Path(folder)), 1)
+            run.assert_called_once()
+
+    def test_mac_replaces_the_cold_host_selector(self):
+        def report(result):
+            return json.dumps({"testNodes": [{"nodeType": "Test Plan", "children": [
+                {"nodeType": "Test Case", "nodeIdentifier": "Cold/check()", "result": result}]}]})
+
+        commands = []
+        def execute(argv):
+            commands.append(argv)
+            Path(argv[argv.index("-resultBundlePath") + 1]).mkdir()
+            return subprocess.CompletedProcess(argv, 65 if len(commands) == 1 else 0)
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ci_retry.subprocess, "run", side_effect=execute), \
+             mock.patch.object(ci_retry.subprocess, "check_output", side_effect=[report("Failed"), report("Passed")]), \
+             mock.patch("builtins.print") as log:
+            self.assertEqual(ci_retry.run(["xcodebuild", "-only-testing:PacemarkAppTests/Cold", "test"], Path(folder)), 0)
+        self.assertEqual(len(commands), 2)
+        self.assertEqual([a for a in commands[1] if a.startswith("-only-testing:")],
+                         ["-only-testing:PacemarkAppTests/Cold/check()"])
+        log.assert_any_call("FLAKY: Cold/check()")
+
+    def test_train_prints_every_flake_and_preserves_status_ancestry(self):
+        lines = ["FLAKY: A/x()", "FLAKY: B/y()"] + ["later"] * 60
+        with mock.patch.object(ci, "job_log", return_value=("log", lines)), mock.patch.object(ci, "say") as say, \
+             mock.patch.object(ci, "post_status") as post:
+            result = ci.summarize_job(1, {"state": "passed", "detail": "done"}, "job")
+            ci.report("repo", ["head"], "job", result, "a" * 40, "b" * 40)
+        for line in lines[:2]:
+            say.assert_any_call(line)
+        description = post.call_args.args[4]
+        self.assertIn("passed; flaky: A/x(), B/y()", description)
+        self.assertEqual(ci.parse_status_description(description)["merge"], "a" * 40)
+        long = ci.describe_status("success", job_id=1, runner="local", tested="a" * 40, base="b" * 40,
+                                  flaky=["Suite/" + "x" * 150])
+        self.assertLessEqual(len(long), 140)
+        self.assertEqual(ci.parse_status_description(long)["merge"], "a" * 40)
+
+
 class AdHoc(unittest.TestCase):
     def test_dev_recipes_are_valid_and_not_ci_jobs(self):
         dev = [k for k in RECIPES if k.startswith("dev-")]
@@ -159,7 +223,7 @@ class Train(unittest.TestCase):
         args = ci.build_parser().parse_args(["train", f"1@{head}", "--repo-slug", "o/r"])
         pr = {"state": "open", "head": {"sha": head, "repo": {"id": 1}},
               "base": {"ref": "main", "repo": {"id": 1}}, "auto_merge": None}
-        finished = {name: ("success", idx, "local", 1) for idx, (_, name) in enumerate(JOBS, 10)}
+        finished = {name: ("success", idx, "local", 1, ()) for idx, (_, name) in enumerate(JOBS, 10)}
         calls = []
         def record(root, tested, base, jobs, recipes, timeout, **kw):
             calls.append(("run", tested, base))
@@ -267,7 +331,7 @@ class Precheck(unittest.TestCase):
               mock.patch.object(precheck.subprocess, "run") as lint,
               mock.patch.object(ci, "submit", return_value=42) as submit,
               mock.patch.object(ci, "wait_for_jobs", return_value={42: {}}),
-              mock.patch.object(ci, "summarize_job", return_value=("success", 42, "local", 1))):
+              mock.patch.object(ci, "summarize_job", return_value=("success", 42, "local", 1, ()))):
             self.assertEqual(precheck.precheck(1), 0)
         self.assertEqual(run.call_args.args[0][-2:], ["merge-base", "head"])
         self.assertEqual(lint.call_args.args[0], ["Scripts/ci-checks.sh", "merge-base"])

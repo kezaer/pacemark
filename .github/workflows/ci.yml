@@ -29,7 +29,7 @@ jobs:
       - run: ./Scripts/ci-checks.sh
       - run: Scripts/check-test-preferences.sh bash Scripts/test-pacemark-install.sh
       - run: swift build
-      - run: Scripts/check-test-preferences.sh swift test --parallel
+      - run: PACEMARK_RETRY_TESTS=1 Scripts/check-test-preferences.sh swift test --parallel
 
       - name: Codex app-server schema contract
         run: |
@@ -46,6 +46,6 @@ jobs:
       - run: ./Scripts/build-app.sh --deps-only
       - name: Cold-host handoff cleanup
         run: |
-          Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
+          PACEMARK_RETRY_TESTS=1 Scripts/test-mac-app.sh -only-testing:PacemarkAppTests/ClaudeExecutableDiscoveryInteractionTests
       - name: PacemarkAppTests
-        run: Scripts/test-mac-app.sh
+        run: PACEMARK_RETRY_TESTS=1 Scripts/test-mac-app.sh
