@@ -41,6 +41,7 @@ public enum BorrowedHomePaths {
 }
 
 public struct BorrowedHomeEnvironment: Sendable {
+    public let scanClaude: @Sendable () -> T3HomeScan
     public let scanT3: @Sendable () -> T3CodexScan
     public let canonicalize: @Sendable (URL) -> Result<CanonicalHomePath, BorrowedHomeRejection>
     /// Reads T3's settings on demand for the agent pace report. Nil when T3 is absent or unreadable.
@@ -48,11 +49,13 @@ public struct BorrowedHomeEnvironment: Sendable {
     let userHome: URL?
 
     init(
+        scanClaude: @escaping @Sendable () -> T3HomeScan = { .unreadable },
         scanT3: @escaping @Sendable () -> T3CodexScan,
         canonicalize: @escaping @Sendable (URL) -> Result<CanonicalHomePath, BorrowedHomeRejection>,
         userHome: URL? = nil,
         readT3Instances: @escaping @Sendable () -> T3InstanceIndex? = { nil }
     ) {
+        self.scanClaude = scanClaude
         self.scanT3 = scanT3
         self.canonicalize = canonicalize
         self.userHome = userHome
@@ -60,7 +63,7 @@ public struct BorrowedHomeEnvironment: Sendable {
     }
 
     public static func live(t3: T3Installation, codexDefaultHome: URL? = nil) -> Self {
-        Self(scanT3: { t3.scanCodexHomes(codexDefaultHome: codexDefaultHome) }, canonicalize: {
+        Self(scanClaude: { t3.scanClaudeHomes() }, scanT3: { t3.scanCodexHomes(codexDefaultHome: codexDefaultHome) }, canonicalize: {
             BorrowedHomePaths.canonicalize($0, userHome: t3.userHome, accountsBase: t3.accountsBase,
                                           codexDefaultHome: codexDefaultHome)
         }, userHome: BorrowedHomePaths.existingDirectory(t3.userHome)?.url ?? t3.userHome,

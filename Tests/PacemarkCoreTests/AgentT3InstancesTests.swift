@@ -28,6 +28,90 @@ struct AgentT3InstancesTests {
 
     private func fixture() throws -> Fixture { Fixture(root: try fixtureDirectory()) }
 
+    @MainActor
+    @Test func claudeHomesRouteUsageAndRememberRemoval() async throws {
+        let f = try fixture()
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        _ = try f.directory(".claude")
+        let extra = try f.directory(".claude-extra")
+        try f.writeSettings([
+            "main": ["driver": "claudeAgent"],
+            "second": ["driver": "claudeAgent", "displayName": "Studio", "config": ["homePath": extra.path]]
+        ])
+        let defaults = DemoMemoryDefaults()
+        let registry = AccountRegistry(defaults: defaults)
+        let environment = BorrowedHomeEnvironment.live(t3: f.installation)
+        let factory: @MainActor (ProviderAccount) -> any UsageProvider = { row in
+            DemoUsageProvider(id: row.providerID, displayName: "Claude", snapshot: .pending(for: row.providerID),
+                              accountID: row.id)
+        }
+        let store = UsageStore(providers: [factory(.builtIn(for: .claude))], preferences: Preferences(defaults: defaults),
+                               accountRegistry: registry, accountStorage: DemoAccountStorage(), borrowedHomes: environment,
+                               providerFactory: factory, continuityCache: UsageContinuityCache(defaults: defaults))
+        store.rescanBorrowedHomes()
+        let accounts = store.accounts(for: .claude)
+        #expect(accounts.count == 2)
+        let row = try #require(accounts.first { !$0.isBuiltIn })
+        #expect(row.label == "Studio")
+        #expect(SetupCapableAccount(row) == nil)
+        #expect(PacemarkOwnedHome(row) == nil)
+        let config = ProviderAccountConfiguration.make(for: row, userHome: f.root)
+        #expect(config.claudeConfigDirectory?.path == BorrowedHomePaths.referencePath(extra))
+        #expect(config.codexHome == nil)
+        let input = store.agentPaceInput(now: now)
+        #expect(input.trackedHomes.count == 1)
+        let entries = AgentPaceReport.entries(input, provider: .claude)
+        #expect(entries.first { $0.home == "~/.claude-extra" }?.t3Instances == ["second"])
+        #expect(entries.first { $0.home == "~/.claude" }?.t3Instances == ["main"])
+        #expect(await store.removeAccount(row.key) == .removed)
+        let relaunched = AccountRegistry(defaults: defaults)
+        relaunched.recordT3ClaudeScan(environment.scanClaude())
+        #expect(relaunched.accounts(for: .claude).allSatisfy(\.isBuiltIn))
+        #expect(relaunched.hiddenBorrowedAccounts(for: .claude) == [row])
+        #expect(relaunched.restoreBorrowedAccount(row.key))
+        #expect(relaunched.accounts(for: .claude) == accounts)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: extra.path).isEmpty)
+    }
+
+    @Test func claudeAliasesUseOneSafeDirectoryAndOnlyEnabledInstanceIDs() throws {
+        let f = try fixture()
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        _ = try f.directory(".claude")
+        let extra = try f.directory("extra")
+        let owned = try f.directory("Pacemark/Accounts/owned")
+        try FileManager.default.createSymbolicLink(at: f.root.appendingPathComponent("alias"), withDestinationURL: extra)
+        try f.writeSettings([
+            "default": ["driver": "claudeAgent", "config": ["homePath": "~/.claude"]],
+            "owned": ["driver": "claudeAgent", "config": ["homePath": owned.path]],
+            "relative": ["driver": "claudeAgent", "config": ["homePath": "extra"]],
+            "first": ["driver": "claudeAgent", "config": ["homePath": "~/alias"]],
+            "second": ["driver": "claudeAgent", "config": ["homePath": extra.path]],
+            "disabled": ["driver": "claudeAgent", "enabled": false, "config": ["homePath": extra.path]]
+        ])
+        let registry = AccountRegistry(defaults: DemoMemoryDefaults())
+        registry.recordT3ClaudeScan(f.installation.scanClaudeHomes())
+        let rows = registry.accounts(for: .claude).filter { !$0.isBuiltIn }
+        #expect(rows.count == 1)
+        #expect(rows.first?.borrowedHome?.path == BorrowedHomePaths.existingDirectory(extra))
+        #expect(f.index()?.instanceIDs(provider: .claude, home: extra) == ["first", "second"])
+    }
+
+    @Test func borrowedClaudeJoinsOnlyVerifiedReadableExtras() throws {
+        let identity = try #require(AccountIdentity.claude(accountUUID: "35A235D1-A1B7-4A5F-B607-F02FC9490F6A",
+                                                           organizationUUID: nil))
+        func row(_ id: AccountID, _ freshness: Freshness) -> DisplayMergeInput {
+            .init(key: .init(providerID: .claude, accountID: id), isBuiltIn: id == .primary,
+                  identity: identity, freshness: freshness, isInSetup: false)
+        }
+        let owned = row(AccountID("owned"), .live)
+        let borrowed = row(AccountID("borrowed"), .live)
+        let main = row(.primary, .live)
+        #expect(DisplayMergePlanner.mergeMap([main, borrowed, owned], borrowedClaude: [borrowed.key])
+                == [main.key: owned.key, borrowed.key: owned.key])
+        #expect(DisplayMergePlanner.mergeMap([borrowed, row(owned.key.accountID, .pending)],
+                                             borrowedClaude: [borrowed.key]).isEmpty)
+    }
+
     @Test func codexShadowHomeMatchesThroughAnAlias() throws {
         let f = try fixture()
         defer { try? FileManager.default.removeItem(at: f.root) }

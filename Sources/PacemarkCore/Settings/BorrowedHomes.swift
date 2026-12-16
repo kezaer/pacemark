@@ -1,6 +1,9 @@
 import Foundation
 
-public struct T3CodexHome: Sendable, Hashable, Codable {
+public typealias T3CodexHome = T3Home
+public typealias T3CodexScan = T3HomeScan
+
+public struct T3Home: Sendable, Hashable, Codable {
     public let instanceID: String
     public let displayName: String?
     public let path: CanonicalHomePath
@@ -45,9 +48,9 @@ public struct T3CodexHome: Sendable, Hashable, Codable {
     fileprivate var wasDeferredAtCapacity: Bool { deferredAtCapacity == true }
 }
 
-public enum T3CodexScan: Sendable, Equatable {
+public enum T3HomeScan: Sendable, Equatable {
     case notInstalled
-    case found([T3CodexHome])
+    case found([T3Home])
     case unreadable
 }
 
@@ -56,24 +59,29 @@ public struct T3DiscoveryCache: @unchecked Sendable {
     static let storageKey = "t3CodexDiscovery.v1"
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults) { self.defaults = defaults }
+    private let key: String
 
-    public func load() -> [T3CodexHome] {
-        guard let data = defaults.data(forKey: Self.storageKey) else { return [] }
-        return (try? JSONDecoder().decode([T3CodexHome].self, from: data)) ?? []
+    public init(defaults: UserDefaults, provider: ProviderID = .codex) {
+        self.defaults = defaults
+        key = provider == .claude ? "t3ClaudeDiscovery.v1" : Self.storageKey
+    }
+
+    public func load() -> [T3Home] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([T3Home].self, from: data)) ?? []
     }
 
     @discardableResult
-    public func record(_ scan: T3CodexScan) -> Bool {
+    public func record(_ scan: T3HomeScan) -> Bool {
         record(scan, preservingLegacyTracking: { [] })
     }
 
     func record(
-        _ scan: T3CodexScan, preservingLegacyTracking: () -> Set<AccountID>,
+        _ scan: T3HomeScan, preservingLegacyTracking: () -> Set<AccountID>,
         keepingDeferredHomes: Set<AccountID> = [],
-        deferringAtCapacity: ([T3CodexHome]) -> Set<CanonicalHomePath> = { _ in [] }
+        deferringAtCapacity: ([T3Home]) -> Set<CanonicalHomePath> = { _ in [] }
     ) -> Bool {
-        let homes: [T3CodexHome]
+        let homes: [T3Home]
         switch scan {
         case .unreadable: return false
         case .notInstalled: homes = []
@@ -103,14 +111,14 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         // Prefer fresh metadata for the same folder, including when T3 renames its instance.
         let candidates = BorrowedHomeRoster.preferredT3Homes(listed + unlisted.map(\.unlisted))
         let deferred = deferringAtCapacity(candidates)
-        let updated = candidates.compactMap { home -> T3CodexHome? in
+        let updated = candidates.compactMap { home -> T3Home? in
             guard deferred.contains(home.path) else { return home }
             return home.isListedInT3 ? home.deferringTracking : nil
         }
         guard updated != previous,
               let data = try? JSONEncoder().encode(updated)
         else { return false }
-        defaults.set(data, forKey: Self.storageKey)
+        defaults.set(data, forKey: key)
         return true
     }
 }
@@ -142,12 +150,12 @@ public enum BorrowedHomeRoster {
         public let hidden: [ProviderAccount]
     }
 
-    private static func t3Order(_ lhs: T3CodexHome, _ rhs: T3CodexHome) -> Bool {
+    private static func t3Order(_ lhs: T3Home, _ rhs: T3Home) -> Bool {
         (lhs.displayName ?? lhs.instanceID, lhs.instanceID, lhs.path.rawPath, lhs.binaryPath ?? "")
             < (rhs.displayName ?? rhs.instanceID, rhs.instanceID, rhs.path.rawPath, rhs.binaryPath ?? "")
     }
 
-    static func preferredT3Homes(_ homes: [T3CodexHome]) -> [T3CodexHome] {
+    static func preferredT3Homes(_ homes: [T3Home]) -> [T3Home] {
         var paths: Set<CanonicalHomePath> = []
         return homes.sorted { lhs, rhs in
             if lhs.isListedInT3 != rhs.isListedInT3 { return lhs.isListedInT3 }
@@ -158,7 +166,7 @@ public enum BorrowedHomeRoster {
         .sorted(by: t3Order)
     }
 
-    public static func resolve(discovered: [T3CodexHome], decisions: BorrowedHomeDecisions) -> Resolved {
+    public static func resolve(provider: ProviderID = .codex, discovered: [T3Home], decisions: BorrowedHomeDecisions) -> Resolved {
         let manualPaths = Set(decisions.manualHomes.map(\.path))
         let t3Homes = preferredT3Homes(discovered)
         let availablePaths = Set(t3Homes.filter { home in
@@ -190,7 +198,7 @@ public enum BorrowedHomeRoster {
             let sourceLabel: String?
             if case .t3Instance(_, let name) = home.source { sourceLabel = name } else { sourceLabel = nil }
             let row = ProviderAccount(
-                borrowing: home, providerID: .codex,
+                borrowing: home, providerID: provider,
                 label: decisions.labels[id] ?? AccountRegistry.normalizedLabel(sourceLabel)
                     ?? home.path.url.lastPathComponent
             )

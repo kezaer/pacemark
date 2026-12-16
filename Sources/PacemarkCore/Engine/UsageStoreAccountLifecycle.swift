@@ -227,28 +227,28 @@ extension UsageStore {
     /// A2: the hidden built-in a shown row stands for, while the merge still holds.
     func mergedBuiltIn(shownBy key: AccountKey) -> AccountKey? {
         guard !isMergedAway(key) else { return nil }
-        return displayGroupKeys(for: key).first { $0 != key }
+        return displayGroupKeys(for: key).first { $0 != key && $0.accountID == .primary }
     }
 
-    /// The gate inputs, read only once the built-in holds a strong Known identity: for a
-    /// setup with no merge that is one slot lookup per provider (R15).
+    /// Borrowed Claude homes can match an extra even when the default login is absent.
     private func computeDisplayMerge(for providerID: ProviderID) -> [AccountKey: AccountKey] {
         if providerID == .grok { return grokBuildAliasMerge() }
         guard let state = defaultLoginState else { return [:] }
         let engine = accounts(for: providerID)
-        guard let builtIn = engine.first(where: \.isBuiltIn),
-              let identity = knownIdentity(state.slot(for: builtIn.key)),
-              identity.strength == .strong
-        else { return [:] }
+        let borrowed = Set(engine.filter { $0.providerID == .claude && $0.borrowedHome != nil }.map(\.key))
+        if borrowed.isEmpty {
+            guard let builtIn = engine.first(where: \.isBuiltIn),
+                  knownIdentity(state.slot(for: builtIn.key))?.strength == .strong else { return [:] }
+        }
         return DisplayMergePlanner.mergeMap(engine.map { account in
             DisplayMergeInput(
                 key: account.key,
                 isBuiltIn: account.isBuiltIn,
-                identity: account.key == builtIn.key ? identity : knownIdentity(state.slot(for: account.key)),
+                identity: knownIdentity(state.slot(for: account.key)),
                 freshness: snapshots[account.key]?.freshness,
                 isInSetup: isInSetupForDisplayMerge(account.key)
             )
-        })
+        }, borrowedClaude: borrowed)
     }
 
     private func grokBuildAliasMerge() -> [AccountKey: AccountKey] {
@@ -713,6 +713,10 @@ extension UsageStore {
                 t3CodexHomes = accountRegistry.t3DiscoveryCache.load()
             }
             reconcileAccounts(for: .codex)
+            if let borrowedHomes {
+                accountRegistry.recordT3ClaudeScan(borrowedHomes.scanClaude())
+                reconcileAccounts(for: .claude)
+            }
         }
         let visible = accounts(for: .codex).filter { $0.borrowedHome?.source.isT3 == true }.count
         let hidden = hiddenBorrowedAccounts(for: .codex).filter { $0.borrowedHome?.source.isT3 == true }.count
@@ -844,7 +848,7 @@ extension UsageStore {
         guard let row = accounts(for: key.providerID).first(where: { $0.key == key }) else { return }
         let badge = MenuBarAccountBadge.sanitize(badge)
         if row.borrowedHome != nil {
-            accountRegistry?.setBorrowedMenuBarBadge(badge, for: key.accountID)
+            accountRegistry?.setBorrowedMenuBarBadge(badge, for: key.accountID, provider: key.providerID)
         } else {
             var badges = preferences.menuBarAccountBadges
             badges[key] = badge
@@ -879,7 +883,7 @@ extension UsageStore {
                 setupCoordinator?.markReinstated(account.key)
             }
             if account.borrowedHome != nil {
-                menuBarBadgeOverrides[account.key] = accountRegistry.borrowedMenuBarBadge(for: account.id)
+                menuBarBadgeOverrides[account.key] = accountRegistry.borrowedMenuBarBadge(for: account.id, provider: account.providerID)
             }
         }
         accountsByProvider[providerID] = desired

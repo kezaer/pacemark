@@ -55,7 +55,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     }
 
     private func storedOrderAccounts(
-        for providerID: ProviderID, capacity: Int, discovered: [T3CodexHome]?
+        for providerID: ProviderID, capacity: Int, discovered: [T3Home]?
     ) -> [ProviderAccount] {
         let stored = load().filter { $0.providerID == providerID }
         // Treat persisted metadata as untrusted input: older builds, manual defaults
@@ -74,7 +74,8 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
             return account.account
         }
         let decisions = providerID == .codex ? borrowedDecisions() : nil
-        let roster = decisions.map { borrowedRoster(decisions: $0, discovered: discovered) }
+        let roster = providerID == .claude ? borrowedRoster(for: .claude, discovered: discovered)
+            : decisions.map { borrowedRoster(decisions: $0, discovered: discovered) }
         let extras = owned + (roster?.visible.filter { seen.insert($0.id).inserted } ?? [])
         let extraCapacity = max(0, capacity - 1)
         let stopped = stoppedCLISources.contains(providerID)
@@ -188,10 +189,10 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
 
     public func renameAccount(_ key: AccountKey, to label: String) {
         guard let normalized = normalizedLabel(label) else { return }
-        if key.providerID == .codex, borrowedRoster().visible.contains(where: { $0.key == key }) {
-            var decisions = borrowedDecisions()
+        if [.codex, .claude].contains(key.providerID), borrowedRoster(for: key.providerID).visible.contains(where: { $0.key == key }) {
+            var decisions = borrowedDecisions(for: key.providerID)
             decisions.labels[key.accountID] = normalized
-            saveBorrowedDecisions(decisions)
+            saveBorrowedDecisions(decisions, for: key.providerID)
             return
         }
         writeAccountName(normalized, for: key)
@@ -213,8 +214,8 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     func accountNameForEditing(_ key: AccountKey) -> String? {
         if key.accountID == .primary { return savedBuiltInName(for: key) }
         if let saved = load().first(where: { $0.key == key }) { return saved.label }
-        if key.providerID == .codex, borrowedRoster().visible.contains(where: { $0.key == key }) {
-            return borrowedDecisions().labels[key.accountID] ?? ""
+        if [.codex, .claude].contains(key.providerID), borrowedRoster(for: key.providerID).visible.contains(where: { $0.key == key }) {
+            return borrowedDecisions(for: key.providerID).labels[key.accountID] ?? ""
         }
         return nil
     }
@@ -234,7 +235,9 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     /// Includes suppressed built-ins, accounts over the current capacity and hidden discovered homes.
     var configuredAccountKeys: Set<AccountKey> {
         let roster = borrowedRoster(includingCLIHome: true)
-        return Set(load().map(\.key) + (roster.visible + roster.hidden).map(\.key))
+        let claude = borrowedRoster(for: .claude)
+        let homes = roster.visible + roster.hidden + claude.visible + claude.hidden
+        return Set(load().map(\.key) + homes.map(\.key))
     }
 
     /// Replace the stored catalog wholesale. Fixture/test seeding only — production
@@ -247,9 +250,9 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
     /// Remove a non-built-in account's registry entry. The caller owns removing its
     /// on-disk config home (`AccountStorage`) and any in-memory provider/snapshot.
     public func removeAccount(_ key: AccountKey, keepingCLISourceStopped: Bool = false) {
-        if key.providerID == .codex,
-           let home = borrowedRoster().visible.first(where: { $0.key == key })?.borrowedHome {
-            var decisions = borrowedDecisions()
+        if [.codex, .claude].contains(key.providerID),
+           let home = borrowedRoster(for: key.providerID).visible.first(where: { $0.key == key })?.borrowedHome {
+            var decisions = borrowedDecisions(for: key.providerID)
             if home.source.isT3 {
                 if keepingCLISourceStopped, !accounts(for: key.providerID).contains(where: \.isBuiltIn) {
                     saveJSON(stoppedCLISources.union([key.providerID]), key: Self.stoppedCLISourcesKey)
@@ -265,7 +268,7 @@ public struct AccountRegistry: @unchecked Sendable { // UserDefaults is thread-s
                     decisions.hidden.insert(key.accountID)
                 }
             }
-            saveBorrowedDecisions(decisions)
+            saveBorrowedDecisions(decisions, for: key.providerID)
             _ = accounts(for: key.providerID) // Heal a tombstone if this was the last extra.
             return
         }
@@ -418,12 +421,31 @@ struct PersistedAccount: Codable, Equatable {
 }
 
 extension AccountRegistry {
-    private func borrowedDecisions() -> BorrowedHomeDecisions {
-        loadJSON(BorrowedHomeDecisions.self, key: BorrowedHomeDecisions.storageKey) ?? .init()
+    private func decisionsKey(_ provider: ProviderID) -> String {
+        provider == .claude ? "borrowedClaudeHomes.v1" : BorrowedHomeDecisions.storageKey
     }
 
-    private func saveBorrowedDecisions(_ decisions: BorrowedHomeDecisions) {
-        saveJSON(decisions, key: BorrowedHomeDecisions.storageKey)
+    private func borrowedDecisions(for provider: ProviderID = .codex) -> BorrowedHomeDecisions {
+        loadJSON(BorrowedHomeDecisions.self, key: decisionsKey(provider)) ?? .init()
+    }
+
+    private func saveBorrowedDecisions(_ decisions: BorrowedHomeDecisions, for provider: ProviderID = .codex) {
+        saveJSON(decisions, key: decisionsKey(provider))
+    }
+
+    private var claudeDiscoveryCache: T3DiscoveryCache { T3DiscoveryCache(defaults: defaults, provider: .claude) }
+
+    @discardableResult
+    public func recordT3ClaudeScan(_ scan: T3HomeScan) -> Bool {
+        let tracked = Set(accounts(for: .claude).map(\.id))
+        return claudeDiscoveryCache.record(scan, preservingLegacyTracking: { [] }, keepingDeferredHomes: tracked,
+                                           deferringAtCapacity: { homes in
+            let admitted = storedOrderAccounts(for: .claude, capacity: Self.testedEnvelope, discovered: homes)
+            let ids = Set(admitted.map(\.id))
+            return Set(borrowedRoster(for: .claude, discovered: homes).visible.compactMap {
+                ids.contains($0.id) ? nil : $0.borrowedHome?.path
+            })
+        })
     }
 
     var t3DiscoveryCache: T3DiscoveryCache { T3DiscoveryCache(defaults: defaults) }
@@ -506,12 +528,14 @@ extension AccountRegistry {
     }
 
     private func borrowedRoster(
-        decisions: BorrowedHomeDecisions? = nil, includingCLIHome: Bool = false, discovered: [T3CodexHome]? = nil
+        for provider: ProviderID = .codex,
+        decisions: BorrowedHomeDecisions? = nil, includingCLIHome: Bool = false, discovered: [T3Home]? = nil
     ) -> BorrowedHomeRoster.Resolved {
         let roster = BorrowedHomeRoster.resolve(
-            discovered: discovered ?? t3DiscoveryCache.load(), decisions: decisions ?? borrowedDecisions()
+            provider: provider, discovered: discovered ?? (provider == .claude ? claudeDiscoveryCache : t3DiscoveryCache).load(),
+            decisions: decisions ?? borrowedDecisions(for: provider)
         )
-        guard !includingCLIHome, let canonicalCodexDefaultPath else { return roster }
+        guard provider == .codex, !includingCLIHome, let canonicalCodexDefaultPath else { return roster }
         // A saved folder or T3 path can become the CLI home when CODEX_HOME changes.
         // Keep its tracking metadata and use one slot for the physical home.
         return .init(
@@ -615,7 +639,7 @@ extension AccountRegistry {
     }
 
     public func hiddenBorrowedAccounts(for providerID: ProviderID) -> [ProviderAccount] {
-        providerID == .codex ? borrowedRoster().hidden : []
+        [.claude, .codex].contains(providerID) ? borrowedRoster(for: providerID).hidden : []
     }
 
     @discardableResult
@@ -623,24 +647,24 @@ extension AccountRegistry {
         guard hiddenBorrowedAccounts(for: key.providerID).contains(where: { $0.key == key }),
               canAddAccount(for: key.providerID, capacity: capacity)
         else { return false }
-        var decisions = borrowedDecisions()
+        var decisions = borrowedDecisions(for: key.providerID)
         decisions.hidden.remove(key.accountID)
         if let index = decisions.manualHomes.firstIndex(where: { AccountID.borrowedHome($0.path) == key.accountID }) {
             decisions.manualHomes[index].awaitsSignIn = nil
         }
         decisions.explicitlyTracked = (decisions.explicitlyTracked ?? []).union([key.accountID])
-        saveBorrowedDecisions(decisions)
+        saveBorrowedDecisions(decisions, for: key.providerID)
         return true
     }
 
-    public func borrowedMenuBarBadge(for id: AccountID) -> String? {
-        borrowedDecisions().menuBarBadges[id]
+    public func borrowedMenuBarBadge(for id: AccountID, provider: ProviderID = .codex) -> String? {
+        borrowedDecisions(for: provider).menuBarBadges[id]
     }
 
-    public func setBorrowedMenuBarBadge(_ badge: String?, for id: AccountID) {
-        var decisions = borrowedDecisions()
+    public func setBorrowedMenuBarBadge(_ badge: String?, for id: AccountID, provider: ProviderID = .codex) {
+        var decisions = borrowedDecisions(for: provider)
         guard decisions.menuBarBadges[id] != badge else { return }
         decisions.menuBarBadges[id] = badge
-        saveBorrowedDecisions(decisions)
+        saveBorrowedDecisions(decisions, for: provider)
     }
 }
