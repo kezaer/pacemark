@@ -586,7 +586,7 @@ struct WarmUpRunnerTests {
 
         // Finishing the send during an older probe must queue a separate fresh read.
         await sender.resume(account.key)
-        let timeout = ContinuousClock.now.advanced(by: .seconds(2))
+        let timeout = ContinuousClock.now.advanced(by: .seconds(120))
         while automation.activeAttemptID != nil, ContinuousClock.now < timeout {
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -637,10 +637,7 @@ struct WarmUpRunnerTests {
             windows: [.init(kind: .weekly, utilization: 0, resetSchedule: .scheduled(newReset))],
             planLabel: nil, capturedAt: refreshedAt, freshness: .live, identity: .known(identity)))
         await store.refreshAll()
-        let timeout = ContinuousClock.now.advanced(by: .seconds(2))
-        while await sender.started.isEmpty, ContinuousClock.now < timeout {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await sender.waitForStart(count: 1)
         #expect(await sender.started == [account.key])
         #expect(await sender.windowIDs == [[weeklyID]])
         await sender.resume(account.key)

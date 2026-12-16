@@ -178,27 +178,27 @@ import Testing
         let fixture = try Fixture()
         defer { fixture.remove() }
         try fixture.runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:47231/mcp")), pid: getpid())
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [UpdateEndpoint.self]
+        // Dispatch the serialized requests directly. A busy main actor must not race
+        // the CLI's five-second network timeout when opening the prompt.
+        let endpoint = UpdateEndpoint.messages()
 
-        let check = await fixture.update(["--check", "--json"], configuration: configuration)
+        let check = await fixture.update(["--check", "--json"], endpoint: endpoint)
         #expect(check.exitCode == EX_OK)
         let checkBody = try #require(check.stdout)
         #expect(NSDictionary(dictionary: try Self.object(checkBody)) ==
                 NSDictionary(dictionary: try Self.object(UpdateEndpoint.report)))
-        let text = await fixture.update(["--check"], configuration: configuration)
+        let text = await fixture.update(["--check"], endpoint: endpoint)
         #expect(text.exitCode == EX_OK)
         #expect(text.stdout == Data("Pacemark 1.5.11 is available.\n".utf8))
 
-        let prompt = await fixture.update([], configuration: configuration)
+        let prompt = await fixture.update([], endpoint: endpoint)
         #expect(prompt.exitCode == EX_OK)
         let promptBody = try Self.object(#require(prompt.stdout))
         #expect(promptBody.count == 2)
         #expect(promptBody["opened"] as? Bool == true)
         #expect(promptBody["message"] as? String == "Pacemark's update window is open; the user confirms the install.")
 
-        try fixture.runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:47232/mcp")), pid: getpid())
-        let failure = await fixture.update(["--check", "--json"], configuration: configuration)
+        let failure = await fixture.update(["--check", "--json"], endpoint: UpdateEndpoint.messages(failing: true))
         #expect(failure.exitCode == EX_SOFTWARE)
         #expect(failure.stdout == nil)
         #expect(failure.stderr == UpdateEndpoint.failure)
@@ -255,10 +255,16 @@ import Testing
         }
 
         func update(
-            _ arguments: [String], isolated: Bool = false, configuration: URLSessionConfiguration = .ephemeral
+            _ arguments: [String], isolated: Bool = false, endpoint: MCPMessages? = nil
         ) async -> AgentCLIClient.Output {
-            await AgentCLIClient.run(command: .update, arguments: arguments, runtimeFile: runtimeFile,
-                                     clientVersion: "fixture", isolated: isolated, configuration: configuration)
+            let exchange: (@Sendable (Data) async -> Data?)?
+            if let endpoint {
+                exchange = { await endpoint.response(to: $0) }
+            } else {
+                exchange = nil
+            }
+            return await AgentCLIClient.run(command: .update, arguments: arguments, runtimeFile: runtimeFile,
+                                     clientVersion: "fixture", isolated: isolated, configuration: .ephemeral, exchange: exchange)
         }
 
         func remove() {
@@ -266,50 +272,19 @@ import Testing
         }
     }
 
-    private final class UpdateEndpoint: URLProtocol, @unchecked Sendable {
+    private enum UpdateEndpoint {
         static let report = Data(#"{"current":{"version":"1.5.10","build":"110"},"latest":{"version":"1.5.11","build":"111"},"update_available":true,"checked_at":"2026-12-12T00:00:00Z","message":"Pacemark 1.5.11 is available."}"#.utf8)
         static let failure = #"{"error":"check_failed","reason":"Feed unavailable."}"#
 
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-        override func startLoading() {
-            guard let url = request.url, let data = request.httpBody ?? readBodyStream() else {
-                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
-                return
-            }
+        static func messages(failing: Bool = false) -> MCPMessages {
             let tool = MCPToolHandler(name: "update", description: "", inputSchema: Data("{}".utf8)) { arguments in
                 #expect(arguments == Data("{}".utf8))
-                if url.port == 47232 { return MCPToolResult(text: Self.failure, isError: true) }
+                if failing { return MCPToolResult(text: Self.failure, isError: true) }
                 return MCPToolResult(structuredContent: Self.report, text: "")
             }
-            let messages = MCPMessages(tools: [tool], serverVersion: "test", instructions: "",
+            return MCPMessages(tools: [tool], serverVersion: "test", instructions: "",
                                        openUpdatePrompt: { true })
-            Task {
-                let body = await messages.response(to: data)
-                guard let response = HTTPURLResponse(url: url, statusCode: body == nil ? 202 : 200,
-                                                     httpVersion: nil, headerFields: nil) else { return }
-                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                if let body { client?.urlProtocol(self, didLoad: body) }
-                client?.urlProtocolDidFinishLoading(self)
-            }
         }
-
-        private func readBodyStream() -> Data? {
-            guard let stream = request.httpBodyStream else { return nil }
-            stream.open()
-            defer { stream.close() }
-            var data = Data()
-            var buffer = [UInt8](repeating: 0, count: 1024)
-            var count = stream.read(&buffer, maxLength: buffer.count)
-            while count > 0 {
-                data.append(contentsOf: buffer.prefix(count))
-                count = stream.read(&buffer, maxLength: buffer.count)
-            }
-            return count == 0 ? data : nil
-        }
-
-        override func stopLoading() {}
     }
 
     private final class UnrelatedMCPServer: URLProtocol, @unchecked Sendable {

@@ -42,14 +42,6 @@ struct FullRefreshGuardTests {
         return Rig(store: store, primary: primary, work: work, clock: clock)
     }
 
-    private func settle(until condition: () -> Bool) async {
-        for _ in 0..<2_000 {
-            if condition() { return }
-            await Task.yield()
-        }
-    }
-
-
     // MARK: The guard (KTD14.4)
 
     /// Popover and launch triggers while one full refresh runs await it: one probe round,
@@ -82,7 +74,8 @@ struct FullRefreshGuardTests {
         await r.primary.waitUntilStarted()
         #expect(!r.store.isRefreshing && r.store.fullRefreshStartedAt == nil)
         r.primary.release()
-        await settle { r.store.probingAccounts.isEmpty && r.work.fetchCount == 1 }
+        await r.store.scheduler.waitUntilLanesIdle()
+        #expect(r.store.probingAccounts.isEmpty && r.work.fetchCount == 1)
         #expect(r.store.lastFullRefreshCompletedAt == nil)
     }
 
