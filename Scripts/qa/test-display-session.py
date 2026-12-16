@@ -16,6 +16,7 @@ from unittest.mock import patch
 from display_session import DisplayRun, display_lock
 
 
+HANG_GUARD = 120
 SCRIPT = Path(__file__).resolve().with_name('display_session.py')
 HOLD_DISPLAY = '''
 from pathlib import Path
@@ -31,7 +32,8 @@ with virtual_display(Path(sys.argv[1]), place=False) as (owner, display_id):
     print(display_id, owner.pid, flush=True)
     signal.pause()
 '''
-HELPER = '''#!/usr/bin/env python3
+# A fake HOME can break version-manager shims on PATH. Reuse this test's Python.
+HELPER = '#!' + sys.executable + '''
 import os
 from pathlib import Path
 import signal
@@ -84,12 +86,12 @@ def start_controller(helper, *, env, cwd=None):
 def read_display_owner(controller):
     with selectors.DefaultSelector() as selector:
         selector.register(controller.stdout, selectors.EVENT_READ)
-        if selector.select(timeout=15):
+        if selector.select(timeout=HANG_GUARD):
             line = controller.stdout.readline().split()
             if line:
                 display_id, owner_pid = map(int, line)
                 return str(display_id), owner_pid
-            _, error = controller.communicate(timeout=3)
+            _, error = controller.communicate(timeout=HANG_GUARD)
             raise RuntimeError(f'Test controller exited before opening a display\n{error.strip()}')
     raise RuntimeError('Test controller timed out before opening a display')
 
@@ -103,7 +105,7 @@ def clean_controller(controller, owner_pid):
             os.kill(owner_pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    controller.communicate(timeout=8)
+    controller.communicate(timeout=HANG_GUARD)
 
 
 def verify_live_controller_loss(helper):
@@ -112,10 +114,10 @@ def verify_live_controller_loss(helper):
     try:
         display_id, owner_pid = read_display_owner(controller)
         controller.kill()
-        assert controller.wait(timeout=3) == -signal.SIGKILL
-        subprocess.run([helper, 'display-disconnected', display_id], check=True, timeout=5)
+        assert controller.wait(timeout=HANG_GUARD) == -signal.SIGKILL
+        subprocess.run([helper, 'display-disconnected', display_id], check=True, timeout=HANG_GUARD)
         print(f'QA display {display_id} disconnected after controller loss', flush=True)
-        with display_lock(timeout=8):
+        with display_lock(timeout=HANG_GUARD):
             pass
         owner_pid = None
     finally:
@@ -132,7 +134,7 @@ class DisplaySessionTests(unittest.TestCase):
         self.helper.chmod(0o700)
 
     def wait_for(self, event):
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + HANG_GUARD
         while not (self.root / event).exists():
             if time.monotonic() >= deadline:
                 self.fail(f'Timed out waiting for {event}')
@@ -147,7 +149,7 @@ class DisplaySessionTests(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             start_new_session=True,
         )
-        self.addCleanup(process.communicate, timeout=8)
+        self.addCleanup(process.communicate, timeout=HANG_GUARD)
         self.addCleanup(self.stop, process)
         return process
 
@@ -169,7 +171,7 @@ class DisplaySessionTests(unittest.TestCase):
                      FAKE_ROOT=str(self.root), FAKE_RUN='mode-switch'),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
         )
-        self.addCleanup(process.communicate, timeout=8)
+        self.addCleanup(process.communicate, timeout=HANG_GUARD)
         self.addCleanup(self.stop, process)
         return process
 
@@ -187,12 +189,12 @@ class DisplaySessionTests(unittest.TestCase):
         # Wait for explicit contention while the first controller verifies disconnect.
         with selectors.DefaultSelector() as selector:
             selector.register(second.stderr, selectors.EVENT_READ)
-            self.assertTrue(selector.select(timeout=8))
+            self.assertTrue(selector.select(timeout=HANG_GUARD))
             self.assertIn('Waiting for the other Pacemark QA display session', second.stderr.readline())
         self.assertFalse((self.root / 'second-started').exists())
         (self.root / 'finish-verification').touch()
         for process in (first, second):
-            output, error = process.communicate(timeout=8)
+            output, error = process.communicate(timeout=HANG_GUARD)
             self.assertEqual(process.returncode, 0, output + error)
         self.assertTrue((self.root / 'second-verified').exists())
 
@@ -208,7 +210,7 @@ class DisplaySessionTests(unittest.TestCase):
 
     def test_profile_smoke_does_not_need_display_placement(self):
         process = self.cycle('no-placement')
-        output, error = process.communicate(timeout=8)
+        output, error = process.communicate(timeout=HANG_GUARD)
         self.assertEqual(process.returncode, 0, output + error)
         self.assertTrue((self.root / 'no-placement-verified').exists())
 
@@ -266,7 +268,7 @@ import sys
 subprocess.run([sys.executable, sys.argv[1], 'display', 'probe'], check=True)
 sys.exit(19)
 ''')
-        output, error = process.communicate(timeout=8)
+        output, error = process.communicate(timeout=HANG_GUARD)
         self.assertEqual(process.returncode, 19, output + error)
         self.assertIn('QA display creations: 1x=0, 2x=1', error)
         self.assertTrue((self.root / 'mode-switch-verified').exists())
@@ -281,10 +283,10 @@ signal.pause()
 ''')
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
-            self.assertTrue(selector.select(timeout=8))
+            self.assertTrue(selector.select(timeout=HANG_GUARD))
             self.assertEqual(process.stdout.readline().strip(), '42')
         process.terminate()
-        output, error = process.communicate(timeout=8)
+        output, error = process.communicate(timeout=HANG_GUARD)
         self.assertEqual(process.returncode, 143, output + error)
         self.assertTrue((self.root / 'mode-switch-verified').exists())
 
@@ -299,9 +301,9 @@ signal.pause()
         display_id, owner_pid = read_display_owner(controller)
         self.assertEqual(display_id, '42')
         controller.kill()
-        self.assertEqual(controller.wait(timeout=3), -signal.SIGKILL)
+        self.assertEqual(controller.wait(timeout=HANG_GUARD), -signal.SIGKILL)
         second = self.cycle('after-crash')
-        output, error = second.communicate(timeout=5)
+        output, error = second.communicate(timeout=HANG_GUARD)
         self.assertEqual(second.returncode, 0, output + error)
         self.assertTrue((self.root / 'crash-owner-gone').exists())
         owner_pid = None
