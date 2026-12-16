@@ -66,7 +66,7 @@ struct AgentT3InstancesTests {
         #expect(await store.removeAccount(row.key) == .removed)
         let relaunched = AccountRegistry(defaults: defaults)
         relaunched.recordT3ClaudeScan(environment.scanClaude())
-        #expect(relaunched.accounts(for: .claude).allSatisfy(\.isBuiltIn))
+        #expect(relaunched.accounts(for: .claude) == [.builtIn(for: .claude)])
         #expect(relaunched.hiddenBorrowedAccounts(for: .claude) == [row])
         #expect(relaunched.restoreBorrowedAccount(row.key))
         #expect(relaunched.accounts(for: .claude) == accounts)
