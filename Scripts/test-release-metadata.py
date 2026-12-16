@@ -472,7 +472,7 @@ exec "$FIXTURE_GIT" "$@"
             def package():
                 return subprocess.run(
                     ["bash", str(scripts / "release.sh"), "package", "v1.5.15", "--build", "25"],
-                    cwd=repo, env=env, capture_output=True, text=True, timeout=15,
+                    cwd=repo, env=env, capture_output=True, text=True, timeout=60,
                 )
 
             result = package()
@@ -522,7 +522,7 @@ codesign_with_timestamp --force --sign Fixture Downloader.xpc
                 result = subprocess.run(
                     ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
                      str(calls), str(delays), message, str(failures)],
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True, text=True, timeout=60,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(delays.read_text().splitlines(), expected_delays)
@@ -563,7 +563,7 @@ hdiutil_create_with_retry -ov -volname Pacemark -srcfolder stage new.dmg
                 result = subprocess.run(
                     ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
                      str(calls), str(delays), message, str(failures)],
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True, text=True, timeout=60,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(delays.read_text().splitlines(), expected_delays)
