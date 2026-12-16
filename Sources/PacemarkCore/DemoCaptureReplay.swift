@@ -34,7 +34,7 @@ extension DemoCapture {
         init(fixture: Account, index: Int) {
             self.fixture = fixture
             switch (fixture.provider, fixture.source, fixture.isBuiltIn) {
-            case (.codex, .t3Code, false), (.codex, .externalCLI, false):
+            case (.claude, .t3Code, false), (.codex, .t3Code, false), (.codex, .externalCLI, false):
                 let ordinal = String(format: "%04d", index)
                 let path = CanonicalHomePath(trustedCanonical: "/demo-capture/account-\(ordinal)")!
                 let source: BorrowedHomeSource = fixture.source == .t3Code
@@ -130,21 +130,27 @@ extension DemoCapture {
         for provider in providerOrder where !accounts.contains(where: { $0.row.providerID == provider && $0.row.isBuiltIn }) {
             registry.stopTrackingCLISource(for: provider)
         }
-        var homes: [T3CodexHome] = []
-        var decisions = BorrowedHomeDecisions()
-        for (index, entry) in accounts.enumerated() {
-            guard let home = entry.row.borrowedHome else { continue }
-            switch home.source {
-            case .t3Instance(let instanceID, _):
-                homes.append(T3CodexHome(instanceID: instanceID, displayName: nil, path: home.path, binaryPath: nil))
-            case .manual:
-                decisions.manualHomes.append(.init(path: home.path, addedAt: Date(timeIntervalSince1970: Double(index))))
+        for provider in [ProviderID.claude, .codex] {
+            var homes: [T3Home] = []
+            var decisions = BorrowedHomeDecisions()
+            for (index, entry) in accounts.enumerated() {
+                guard entry.row.providerID == provider, let home = entry.row.borrowedHome else { continue }
+                switch home.source {
+                case .t3Instance(let instanceID, _):
+                    homes.append(T3Home(instanceID: instanceID, displayName: nil, path: home.path, binaryPath: nil))
+                case .manual:
+                    decisions.manualHomes.append(.init(path: home.path, addedAt: Date(timeIntervalSince1970: Double(index))))
+                }
+                decisions.labels[entry.row.id] = entry.fixture.label
+                decisions.menuBarBadges[entry.row.id] = entry.fixture.badge
             }
-            decisions.labels[entry.row.id] = entry.fixture.label
-            decisions.menuBarBadges[entry.row.id] = entry.fixture.badge
+            T3DiscoveryCache(defaults: defaults, provider: provider).record(.found(homes))
+            if provider == .claude {
+                defaults.set(try? JSONEncoder().encode(decisions), forKey: BorrowedHomeDecisions.claudeStorageKey)
+            } else {
+                defaults.set(try? JSONEncoder().encode(decisions), forKey: BorrowedHomeDecisions.storageKey)
+            }
         }
-        T3DiscoveryCache(defaults: defaults).record(.found(homes))
-        defaults.set(try? JSONEncoder().encode(decisions), forKey: BorrowedHomeDecisions.storageKey)
         for provider in providerOrder {
             if let primary = accounts.first(where: { $0.row.providerID == provider }) {
                 registry.promote(primary.row.key)

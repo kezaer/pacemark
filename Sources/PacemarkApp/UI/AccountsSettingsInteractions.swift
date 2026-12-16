@@ -224,6 +224,8 @@ enum AccountsSettingsInteractions {
         let health = snapshot.readingHealth.status
         guard let presentation = health.planRecovery ?? health.recoveryOutcome(for: account.providerID)?.recoveryPresentation
         else { return nil }
+        if account.providerID == .claude, account.borrowedHome != nil,
+           presentation.primaryAction != .checkNow || presentation.secondaryAction != nil { return nil }
         return RecoveryRowActions(presentation: presentation, accountLabel: account.settingsAccountName)
     }
 
