@@ -29,13 +29,14 @@ public enum AgentCLIClient {
         isolated: Bool = false
     ) async -> Output {
         await run(command: command, arguments: arguments, runtimeFile: runtimeFile, clientVersion: clientVersion,
-                  isolated: isolated, configuration: .ephemeral)
+                  isolated: isolated, exchange: nil)
     }
+
+    typealias Exchange = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
     static func run(
         command: Command = .pace, arguments: [String], runtimeFile: AgentAccessRuntimeFile, clientVersion: String,
-        isolated: Bool = false, configuration: URLSessionConfiguration,
-        exchange: (@Sendable (Data) async -> Data?)? = nil
+        isolated: Bool = false, exchange: Exchange?
     ) async -> Output {
         let usage = command == .pace ? paceUsage : updateUsage
         if arguments == ["--help"] {
@@ -71,12 +72,14 @@ public enum AgentCLIClient {
 
         // Leave enough time for the app to report its own bounded feed timeout.
         let timeout: TimeInterval = id == AgentUpdateTool.name ? 15 : 5
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout
         configuration.connectionProxyDictionary = [:]
         configuration.httpShouldSetCookies = false
         let session = URLSession(configuration: configuration, delegate: RedirectBlocker(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
+        let send: Exchange = exchange ?? { try await session.data(for: $0) }
 
         do {
             let initialized = try await post([
@@ -86,7 +89,7 @@ public enum AgentCLIClient {
                     "capabilities": [String: String](),
                     "clientInfo": ["name": "pacemark-cli", "version": clientVersion],
                 ],
-            ], to: endpoint.url, using: session, exchange: exchange)
+            ], to: endpoint.url, using: send)
             let info = try result(from: initialized, id: "initialize")
             let serverInfo = info["serverInfo"] as? [String: Any]
             guard serverInfo?["name"] as? String == "pacemark" else {
@@ -97,11 +100,11 @@ public enum AgentCLIClient {
             }
 
             _ = try await post(["jsonrpc": "2.0", "method": "notifications/initialized"],
-                               to: endpoint.url, using: session, exchange: exchange, version: version)
+                               to: endpoint.url, using: send, version: version)
 
             let called = try await post([
                 "jsonrpc": "2.0", "id": id, "method": method, "params": parameters,
-            ], to: endpoint.url, using: session, exchange: exchange, version: version, timeout: timeout)
+            ], to: endpoint.url, using: send, version: version, timeout: timeout)
             let reply = try result(from: called, id: id)
             if reply["isError"] as? Bool == true {
                 let content = reply["content"] as? [[String: Any]] ?? []
@@ -131,23 +134,16 @@ public enum AgentCLIClient {
     }
 
     private static func post(
-        _ message: [String: Any], to url: URL, using session: URLSession,
-        exchange: (@Sendable (Data) async -> Data?)?, version: String? = nil,
+        _ message: [String: Any], to url: URL, using send: Exchange, version: String? = nil,
         timeout: TimeInterval = 5
     ) async throws -> Data {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
-        let body = try JSONSerialization.data(withJSONObject: message)
-        if let exchange {
-            let reply = await exchange(body)
-            guard (reply == nil) == (message["id"] == nil) else { throw ProtocolError.invalidResponse }
-            return reply ?? Data()
-        }
-        request.httpBody = body
+        request.httpBody = try JSONSerialization.data(withJSONObject: message)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await send(request)
         let status = (response as? HTTPURLResponse)?.statusCode
         if message["id"] == nil {
             guard status == 202, data.isEmpty else { throw ProtocolError.invalidResponse }

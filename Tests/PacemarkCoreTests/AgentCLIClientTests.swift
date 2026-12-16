@@ -97,13 +97,14 @@ import Testing
         defer { fixture.remove() }
         let endpoint = try #require(URL(string: "http://127.0.0.1:47231/mcp"))
         try fixture.runtimeFile.write(url: endpoint, pid: getpid())
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [UnrelatedMCPServer.self]
-
         let output = await AgentCLIClient.run(
-            arguments: ["--json"], runtimeFile: fixture.runtimeFile, clientVersion: "fixture",
-            configuration: configuration
-        )
+            arguments: ["--json"], runtimeFile: fixture.runtimeFile, clientVersion: "fixture"
+        ) { request in
+            #expect(request.value(forHTTPHeaderField: "MCP-Protocol-Version") == nil,
+                    "A request after initialize reached the unrelated MCP server")
+            let body = Data(#"{"jsonrpc":"2.0","id":"initialize","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"another-server","version":"1"}}}"#.utf8)
+            return try Self.response(to: request, body: body)
+        }
         expectUnavailable(output)
     }
 
@@ -257,14 +258,17 @@ import Testing
         func update(
             _ arguments: [String], isolated: Bool = false, endpoint: MCPMessages? = nil
         ) async -> AgentCLIClient.Output {
-            let exchange: (@Sendable (Data) async -> Data?)?
+            let exchange: AgentCLIClient.Exchange?
             if let endpoint {
-                exchange = { await endpoint.response(to: $0) }
+                exchange = { request in
+                    let data = try #require(request.httpBody)
+                    return try await AgentCLIClientTests.response(to: request, body: endpoint.response(to: data))
+                }
             } else {
                 exchange = nil
             }
             return await AgentCLIClient.run(command: .update, arguments: arguments, runtimeFile: runtimeFile,
-                                     clientVersion: "fixture", isolated: isolated, configuration: .ephemeral, exchange: exchange)
+                                            clientVersion: "fixture", isolated: isolated, exchange: exchange)
         }
 
         func remove() {
@@ -287,25 +291,10 @@ import Testing
         }
     }
 
-    private final class UnrelatedMCPServer: URLProtocol, @unchecked Sendable {
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-        override func startLoading() {
-            #expect(request.value(forHTTPHeaderField: "MCP-Protocol-Version") == nil,
-                    "A request after initialize reached the unrelated MCP server")
-            guard let url = request.url,
-                  let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
-                                                 headerFields: ["Content-Type": "application/json"]) else {
-                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-                return
-            }
-            let body = Data(#"{"jsonrpc":"2.0","id":"initialize","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"another-server","version":"1"}}}"#.utf8)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: body)
-            client?.urlProtocolDidFinishLoading(self)
-        }
-
-        override func stopLoading() {}
+    private static func response(to request: URLRequest, body: Data?) throws -> (Data, URLResponse) {
+        let url = try #require(request.url)
+        let response = try #require(HTTPURLResponse(url: url, statusCode: body == nil ? 202 : 200,
+                                                   httpVersion: nil, headerFields: nil))
+        return (body ?? Data(), response)
     }
 }
