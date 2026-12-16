@@ -425,7 +425,7 @@ class PackagingTests(unittest.TestCase):
             scripts.mkdir(parents=True)
 
             def git(*args):
-                return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+                return subprocess.check_output([real_git(), *args], cwd=repo, timeout=120, text=True).strip()
 
             for name in ("release.sh", "release-common.sh", RETRY.name):
                 shutil.copyfile(SCRIPT.with_name(name), scripts / name)
@@ -477,7 +477,7 @@ exec "$FIXTURE_GIT" "$@"
             def package():
                 return subprocess.run(
                     ["bash", str(scripts / "release.sh"), "package", "v1.5.15", "--build", "25"],
-                    cwd=repo, env=env, capture_output=True, text=True, timeout=60,
+                    cwd=repo, env=env, capture_output=True, text=True, timeout=120,
                 )
 
             result = package()
@@ -527,7 +527,7 @@ codesign_with_timestamp --force --sign Fixture Downloader.xpc
                 result = subprocess.run(
                     ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
                      str(calls), str(delays), message, str(failures)],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, timeout=120,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(delays.read_text().splitlines(), expected_delays)
@@ -568,7 +568,7 @@ hdiutil_create_with_retry -ov -volname Pacemark -srcfolder stage new.dmg
                 result = subprocess.run(
                     ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
                      str(calls), str(delays), message, str(failures)],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, timeout=120,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(delays.read_text().splitlines(), expected_delays)

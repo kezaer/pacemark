@@ -110,7 +110,8 @@ import Testing
 
         override func startLoading() {
             #expect(request.httpMethod == "GET")
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in
+            // Only break a hang. The session timeout is the behavior under test.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 120) { [weak self] in
                 guard let self else { return }
                 client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             }

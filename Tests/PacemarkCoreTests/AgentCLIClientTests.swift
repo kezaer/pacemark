@@ -95,15 +95,15 @@ import Testing
     @Test func refusesAnEndpointIdentifyingAsAnotherMCPServer() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let endpoint = try #require(URL(string: "http://127.0.0.1:47231/mcp"))
-        try fixture.runtimeFile.write(url: endpoint, pid: getpid())
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [UnrelatedMCPServer.self]
-
+        try fixture.publishStub()
         let output = await AgentCLIClient.run(
-            arguments: ["--json"], runtimeFile: fixture.runtimeFile, clientVersion: "fixture",
-            configuration: configuration
-        )
+            arguments: ["--json"], runtimeFile: fixture.runtimeFile, clientVersion: "fixture"
+        ) { request in
+            #expect(request.value(forHTTPHeaderField: "MCP-Protocol-Version") == nil,
+                    "A request after initialize reached the unrelated MCP server")
+            let body = Data(#"{"jsonrpc":"2.0","id":"initialize","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"another-server","version":"1"}}}"#.utf8)
+            return try Self.response(to: request, body: body)
+        }
         expectUnavailable(output)
     }
 
@@ -177,28 +177,28 @@ import Testing
     @Test func updateCheckAndPromptUseSeparateRequests() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        try fixture.runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:47231/mcp")), pid: getpid())
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [UpdateEndpoint.self]
+        try fixture.publishStub()
+        // Dispatch the serialized requests directly. A busy main actor must not race
+        // the CLI's five-second network timeout when opening the prompt.
+        let endpoint = UpdateEndpoint.messages()
 
-        let check = await fixture.update(["--check", "--json"], configuration: configuration)
+        let check = await fixture.update(["--check", "--json"], endpoint: endpoint)
         #expect(check.exitCode == EX_OK)
         let checkBody = try #require(check.stdout)
         #expect(NSDictionary(dictionary: try Self.object(checkBody)) ==
                 NSDictionary(dictionary: try Self.object(UpdateEndpoint.report)))
-        let text = await fixture.update(["--check"], configuration: configuration)
+        let text = await fixture.update(["--check"], endpoint: endpoint)
         #expect(text.exitCode == EX_OK)
         #expect(text.stdout == Data("Pacemark 1.5.11 is available.\n".utf8))
 
-        let prompt = await fixture.update([], configuration: configuration)
+        let prompt = await fixture.update([], endpoint: endpoint)
         #expect(prompt.exitCode == EX_OK)
         let promptBody = try Self.object(#require(prompt.stdout))
         #expect(promptBody.count == 2)
         #expect(promptBody["opened"] as? Bool == true)
         #expect(promptBody["message"] as? String == "Pacemark's update window is open; the user confirms the install.")
 
-        try fixture.runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:47232/mcp")), pid: getpid())
-        let failure = await fixture.update(["--check", "--json"], configuration: configuration)
+        let failure = await fixture.update(["--check", "--json"], endpoint: UpdateEndpoint.messages(failing: true))
         #expect(failure.exitCode == EX_SOFTWARE)
         #expect(failure.stdout == nil)
         #expect(failure.stderr == UpdateEndpoint.failure)
@@ -250,15 +250,25 @@ import Testing
             try runtimeFile.write(url: url, pid: pid)
         }
 
+        func publishStub() throws {
+            // A valid record for the client parser only. Stub requests never open a socket.
+            try runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:1/mcp")), pid: getpid())
+        }
+
         func run(_ arguments: [String] = ["--json"]) async -> AgentCLIClient.Output {
             await AgentCLIClient.run(arguments: arguments, runtimeFile: runtimeFile, clientVersion: "fixture")
         }
 
         func update(
-            _ arguments: [String], isolated: Bool = false, configuration: URLSessionConfiguration = .ephemeral
+            _ arguments: [String], isolated: Bool = false, endpoint: MCPMessages? = nil
         ) async -> AgentCLIClient.Output {
             await AgentCLIClient.run(command: .update, arguments: arguments, runtimeFile: runtimeFile,
-                                     clientVersion: "fixture", isolated: isolated, configuration: configuration)
+                                     clientVersion: "fixture", isolated: isolated) { request in
+                let endpoint = try #require(endpoint)
+                let data = try #require(request.httpBody)
+                let body = await endpoint.response(to: data)
+                return try AgentCLIClientTests.response(to: request, body: body)
+            }
         }
 
         func remove() {
@@ -266,71 +276,25 @@ import Testing
         }
     }
 
-    private final class UpdateEndpoint: URLProtocol, @unchecked Sendable {
+    private enum UpdateEndpoint {
         static let report = Data(#"{"current":{"version":"1.5.10","build":"110"},"latest":{"version":"1.5.11","build":"111"},"update_available":true,"checked_at":"2026-12-12T00:00:00Z","message":"Pacemark 1.5.11 is available."}"#.utf8)
         static let failure = #"{"error":"check_failed","reason":"Feed unavailable."}"#
 
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-        override func startLoading() {
-            guard let url = request.url, let data = request.httpBody ?? readBodyStream() else {
-                client?.urlProtocol(self, didFailWithError: URLError(.badURL))
-                return
-            }
+        static func messages(failing: Bool = false) -> MCPMessages {
             let tool = MCPToolHandler(name: "update", description: "", inputSchema: Data("{}".utf8)) { arguments in
                 #expect(arguments == Data("{}".utf8))
-                if url.port == 47232 { return MCPToolResult(text: Self.failure, isError: true) }
+                if failing { return MCPToolResult(text: Self.failure, isError: true) }
                 return MCPToolResult(structuredContent: Self.report, text: "")
             }
-            let messages = MCPMessages(tools: [tool], serverVersion: "test", instructions: "",
-                                       openUpdatePrompt: { true })
-            Task {
-                let body = await messages.response(to: data)
-                guard let response = HTTPURLResponse(url: url, statusCode: body == nil ? 202 : 200,
-                                                     httpVersion: nil, headerFields: nil) else { return }
-                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                if let body { client?.urlProtocol(self, didLoad: body) }
-                client?.urlProtocolDidFinishLoading(self)
-            }
+            return MCPMessages(tools: [tool], serverVersion: "test", instructions: "",
+                               openUpdatePrompt: { true })
         }
-
-        private func readBodyStream() -> Data? {
-            guard let stream = request.httpBodyStream else { return nil }
-            stream.open()
-            defer { stream.close() }
-            var data = Data()
-            var buffer = [UInt8](repeating: 0, count: 1024)
-            var count = stream.read(&buffer, maxLength: buffer.count)
-            while count > 0 {
-                data.append(contentsOf: buffer.prefix(count))
-                count = stream.read(&buffer, maxLength: buffer.count)
-            }
-            return count == 0 ? data : nil
-        }
-
-        override func stopLoading() {}
     }
 
-    private final class UnrelatedMCPServer: URLProtocol, @unchecked Sendable {
-        override class func canInit(with request: URLRequest) -> Bool { true }
-        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-        override func startLoading() {
-            #expect(request.value(forHTTPHeaderField: "MCP-Protocol-Version") == nil,
-                    "A request after initialize reached the unrelated MCP server")
-            guard let url = request.url,
-                  let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
-                                                 headerFields: ["Content-Type": "application/json"]) else {
-                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-                return
-            }
-            let body = Data(#"{"jsonrpc":"2.0","id":"initialize","result":{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"another-server","version":"1"}}}"#.utf8)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: body)
-            client?.urlProtocolDidFinishLoading(self)
-        }
-
-        override func stopLoading() {}
+    private static func response(to request: URLRequest, body: Data?) throws -> (Data, URLResponse) {
+        let url = try #require(request.url)
+        let response = try #require(HTTPURLResponse(url: url, statusCode: body == nil ? 202 : 200,
+                                                   httpVersion: nil, headerFields: nil))
+        return (body ?? Data(), response)
     }
 }

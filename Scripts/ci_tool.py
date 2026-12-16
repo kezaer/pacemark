@@ -113,11 +113,23 @@ def short(sha):
     return (sha or "")[:7]
 
 
-def describe_status(state, *, job_id, runner, tested, base, seconds=None):
+def describe_status(state, *, job_id, runner, tested, base, seconds=None, flaky=()):
     words = {"pending": "queued or running", "success": "passed", "failure": "failed", "error": "did not finish"}
     where = f"merge {tested} on {short(base)}" if base else f"rev {tested}"
     tail = f" · {duration(seconds)}" if seconds is not None else ""
-    return f"Xiabo #{job_id} on {runner or 'pending'} · {words[state]} · {where}{tail}"[:140]
+    prefix = f"Xiabo #{job_id} on {runner or 'pending'} · {words[state]}"
+    if not flaky:
+        return f"{prefix} · {where}{tail}"[:140]
+    # Keep the full revision for the ancestry check. GitHub caps descriptions at 140.
+    prefix += "; flaky: "
+    space = 140 - len(prefix) - len(f" · {where}")
+    names = ", ".join(flaky)
+    if len(names) > space:
+        names = ", ".join(name.split("/")[-1].split("(")[0] for name in flaky)
+    if len(names) > space:
+        suffix = f"… ({len(flaky)} in log)"
+        names = names[:max(0, space - len(suffix))] + suffix
+    return f"{prefix}{names} · {where}"
 
 
 def duration(seconds):
@@ -332,11 +344,11 @@ def wait_for_jobs(ids, timeout):
         time.sleep(POLL_SECONDS)
 
 
-def log_tail(ident, lines=40):
+def job_log(ident):
     path = os.path.join(STATE_ROOT, str(ident), "output.log")
     try:
         with open(path, errors="replace") as handle:
-            return path, handle.read().splitlines()[-lines:]
+            return path, handle.read().splitlines()
     except OSError:
         return path, []
 
@@ -382,7 +394,7 @@ def run_jobs(root, tested, base, jobs, recipes, timeout, *, action="ci", worker=
         if pending:
             pending(name, ids[name])
     if plan:
-        return {name: ("success", ident, "<runner>", None) for name, ident in ids.items()}
+        return {name: ("success", ident, "<runner>", None, ()) for name, ident in ids.items()}
 
     finished = wait_for_jobs(set(ids.values()), timeout)
     return {name: summarize_job(ident, finished[ident], name) for name, ident in ids.items()}
@@ -398,17 +410,21 @@ def summarize_job(ident, job, label):
     state = state_for(job["state"])
     say(f"{state.upper():8} {label}  xiabo #{ident} on {runner or '?'}  queue {duration(wait)}, run {duration(seconds)}  ({job['detail']})")
     say(f"         receipt: xiabo receipt {ident}")
+    path, lines = job_log(ident)
+    flaky = sorted({line.removeprefix("FLAKY: ") for line in lines if line.startswith("FLAKY: ")})
+    for test in flaky:
+        say(f"FLAKY: {test}")
     if state != "success":
-        path, tail = log_tail(ident)
         say(f"         log: {path}")
-        for line in tail:
+        for line in lines[-40:]:
             say(f"         | {line}")
-    return state, ident, runner, seconds
+    return state, ident, runner, seconds, flaky
 
 
 def report(slug, heads, name, result, tested, base, *, plan=False):
-    state, ident, runner, seconds = result
-    description = describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds)
+    state, ident, runner, seconds, flaky = result
+    description = describe_status(state, job_id=ident, runner=runner, tested=tested, base=base, seconds=seconds,
+                                  flaky=flaky)
     for head in dict.fromkeys(heads):
         post_status(slug, head, name, state, description, dry_run=plan)
 
@@ -431,7 +447,7 @@ def command_local(args):
     selected = [(key, name) for key, name in jobs if key in resolve_jobs(jobs, args.job)]
     say(f"Testing {short(head)} as {short(tested)} on {short(base)}" if base else f"Testing revision {short(tested)}")
     def pending(name, ident):
-        report(slug, [head], name, ("pending", ident, None, None), tested, base, plan=args.dry_run)
+        report(slug, [head], name, ("pending", ident, None, None, ()), tested, base, plan=args.dry_run)
 
     results = run_jobs(root, tested, check_base, selected, recipes, args.timeout, worker=args.worker,
                        plan=args.dry_run, pending=pending)
@@ -547,7 +563,7 @@ def command_train(args):
         try:
             results = run_jobs(root, tested, base, jobs, recipes, args.timeout,
                                pending=lambda name, ident: report(
-                                   slug, [tested], name, ("pending", ident, None, None), tested, base))
+                                   slug, [tested], name, ("pending", ident, None, None, ()), tested, base))
             for name, result in results.items():
                 report(slug, [tested], name, result, tested, base)
             if any(result[0] != "success" for result in results.values()):
@@ -602,7 +618,7 @@ def command_run(args):
         return 0
     ident = submit(argv, label)
     job = wait_for_jobs({ident}, args.timeout)[ident]
-    state, _, _, _ = summarize_job(ident, job, label)
+    state, *_ = summarize_job(ident, job, label)
     return 0 if state == "success" else 1
 
 

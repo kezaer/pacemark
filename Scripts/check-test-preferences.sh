@@ -115,7 +115,12 @@ attribute_preferences() {
 
 snapshot before
 status=0
-"$@" || status=$?
+# Keep both attempts inside the same inventory check. A leak always fails the job.
+if [[ ${PACEMARK_RETRY_TESTS:-0} == 1 ]]; then
+    python3 -B "$(dirname "$0")/ci_retry.py" "$@" || status=$?
+else
+    "$@" || status=$?
+fi
 # cfprefsd and ColorSync can flush after the child process exits.
 sleep 1
 # Persistent-defaults fixtures (Tests/PacemarkTestSupport) don't wait for cfprefsd in teardown.

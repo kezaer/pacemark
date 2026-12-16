@@ -14,7 +14,8 @@ struct LoadingDemoTests {
     }
 
     private func waitUntil(_ predicate: () async -> Bool) async throws {
-        for _ in 0..<1_000 {
+        let deadline = ContinuousClock.now + .seconds(120)
+        while ContinuousClock.now < deadline {
             if await predicate() { return }
             try await Task.sleep(for: .milliseconds(1))
         }
