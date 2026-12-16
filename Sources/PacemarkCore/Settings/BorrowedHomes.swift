@@ -59,15 +59,17 @@ public struct T3DiscoveryCache: @unchecked Sendable {
     static let storageKey = "t3CodexDiscovery.v1"
     private let defaults: UserDefaults
 
-    private let key: String
+    private let provider: ProviderID
+    private static let claudeStorageKey = "t3ClaudeDiscovery.v1"
 
     public init(defaults: UserDefaults, provider: ProviderID = .codex) {
         self.defaults = defaults
-        key = provider == .claude ? "t3ClaudeDiscovery.v1" : Self.storageKey
+        self.provider = provider
     }
 
     public func load() -> [T3Home] {
-        guard let data = defaults.data(forKey: key) else { return [] }
+        let data = provider == .claude ? defaults.data(forKey: Self.claudeStorageKey) : defaults.data(forKey: Self.storageKey)
+        guard let data else { return [] }
         return (try? JSONDecoder().decode([T3Home].self, from: data)) ?? []
     }
 
@@ -118,7 +120,11 @@ public struct T3DiscoveryCache: @unchecked Sendable {
         guard updated != previous,
               let data = try? JSONEncoder().encode(updated)
         else { return false }
-        defaults.set(data, forKey: key)
+        if provider == .claude {
+            defaults.set(data, forKey: Self.claudeStorageKey)
+        } else {
+            defaults.set(data, forKey: Self.storageKey)
+        }
         return true
     }
 }
@@ -142,6 +148,7 @@ public struct BorrowedHomeDecisions: Sendable, Equatable, Codable {
     var legacyDefaultWasTracked: Bool { tracksCLIDefaultAlongsideT3 == true }
 
     static let storageKey = "borrowedCodexHomes.v1"
+    static let claudeStorageKey = "borrowedClaudeHomes.v1"
 }
 
 public enum BorrowedHomeRoster {

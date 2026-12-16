@@ -421,16 +421,19 @@ struct PersistedAccount: Codable, Equatable {
 }
 
 extension AccountRegistry {
-    private func decisionsKey(_ provider: ProviderID) -> String {
-        provider == .claude ? "borrowedClaudeHomes.v1" : BorrowedHomeDecisions.storageKey
-    }
-
     private func borrowedDecisions(for provider: ProviderID = .codex) -> BorrowedHomeDecisions {
-        loadJSON(BorrowedHomeDecisions.self, key: decisionsKey(provider)) ?? .init()
+        if provider == .claude {
+            return loadJSON(BorrowedHomeDecisions.self, key: BorrowedHomeDecisions.claudeStorageKey) ?? .init()
+        }
+        return loadJSON(BorrowedHomeDecisions.self, key: BorrowedHomeDecisions.storageKey) ?? .init()
     }
 
     private func saveBorrowedDecisions(_ decisions: BorrowedHomeDecisions, for provider: ProviderID = .codex) {
-        saveJSON(decisions, key: decisionsKey(provider))
+        if provider == .claude {
+            saveJSON(decisions, key: BorrowedHomeDecisions.claudeStorageKey)
+        } else {
+            saveJSON(decisions, key: BorrowedHomeDecisions.storageKey)
+        }
     }
 
     private var claudeDiscoveryCache: T3DiscoveryCache { T3DiscoveryCache(defaults: defaults, provider: .claude) }

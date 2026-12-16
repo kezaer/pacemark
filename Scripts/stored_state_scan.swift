@@ -317,7 +317,7 @@ let binaryHistoryTypes: Set<String> = ["UsageHistoryState", "HistorySeries", "Hi
 // Entry types for stored bundles, including old schemas still read during upgrades.
 let bundleTypes: Set<String> = [
     "MenuBarMeterSelection", "PaceSettings", "ReminderRule", "WarmUpSettings", "WarmUpLedger",
-    "PersistedAccount", "BorrowedHomeDecisions", "T3CodexHome", "AntigravityStoppedClient",
+    "PersistedAccount", "BorrowedHomeDecisions", "T3Home", "AntigravityStoppedClient",
     "StoredEnvelope", "LegacyStoredSnapshot", "DefaultLoginRecordsCodec.EncodedEnvelope",
     "BankedResetAcknowledgements.Stored", "BankedResetNotificationBaseline.Stored",
     "UseItUpLedger.Stored", "StoredLedger", "SignOutRecord.Stored",
