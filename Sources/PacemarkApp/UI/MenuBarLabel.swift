@@ -81,12 +81,23 @@ struct MenuBarStatusArtwork {
             }
         }
         meters = displayed.meters
-        image = displayed.strip.image
+        image = Self.statusImage(displayed.strip.image)
         geometry = .init(width: image.size.width, meters: meters, ranges: displayed.strip.ranges)
 
         let description = meters.compactMap(\.accessibilityReading).joined(separator: ". ")
         let readings = description.isEmpty ? "Pacemark" : description
         accessibilityLabel = store.menuBarNeedsSignIn ? "\(readings). Account sign-in required" : readings
+    }
+
+    // A drawing-handler image runs CTLineDraw at the host's current transform.
+    // CoreGraphics keeps glyph bitmaps for each scale, including intermediate ones.
+    // Draw only the selected strip, at the two native display scales.
+    private static func statusImage(_ strip: NSImage) -> NSImage {
+        guard let standard = MenuBarGaugeRenderer.rasterize(strip, scale: 1),
+              let retina = MenuBarGaugeRenderer.rasterize(strip, scale: 2) else { return strip }
+        let image = NSImage(size: strip.size)
+        image.addRepresentations([standard, retina])
+        return image
     }
 }
 

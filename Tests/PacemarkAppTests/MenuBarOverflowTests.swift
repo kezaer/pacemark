@@ -533,6 +533,10 @@ struct MenuBarOverflowTests {
         let full = MenuBarStatusArtwork(store: store, renderer: renderer, presentation: .full)
         #expect(full.meters.map(\.sourceAccountKey) == [claude.key, grok.key])
         #expect(full.image.size == renderer.image(meters: full.meters).size)
+        let bitmaps = full.image.representations.compactMap { $0 as? NSBitmapImageRep }
+        #expect(bitmaps.count == full.image.representations.count)
+        #expect(bitmaps.map(\.pixelsWide).sorted() == [1, 2].map { $0 * Int(full.image.size.width) })
+        #expect(bitmaps.allSatisfy { $0.size == full.image.size })
         #expect(full.accessibilityLabel.contains("X Subscription, signed out"))
         #expect(full.accessibilityLabel.hasSuffix("Account sign-in required"))
 
