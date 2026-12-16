@@ -125,7 +125,7 @@ class RetryTests(unittest.TestCase):
                 with mock.patch.object(ci_retry.subprocess, "run", side_effect=execute), mock.patch("builtins.print") as log:
                     self.assertEqual(ci_retry.run(["swift", "test", "--parallel"], Path(folder)), expected)
                 self.assertEqual(len(commands), 2)
-                self.assertEqual(commands[1][-2:], ["--filter", r"^(Core\.Suite/check\(\))$"])
+                self.assertEqual(commands[1][-2:], ["--filter", r"^(Core\.Suite/check\(\))"])
                 self.assertEqual(mock.call("FLAKY: Core.Suite/check()") in log.call_args_list, expected == 0)
 
     def test_build_failure_without_test_results_stops(self):

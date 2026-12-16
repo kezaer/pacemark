@@ -66,7 +66,9 @@ def run(command, directory):
         return status
     print("Retrying once: " + ", ".join(failed), flush=True)
     if swift:
-        filters = ["--filter", "^(" + "|".join(map(re.escape, failed)) + ")$"]
+        # Swift Testing can append source locations after the signature. Match
+        # through the closing parenthesis and verify the executed names below.
+        filters = ["--filter", "^(" + "|".join(map(re.escape, failed)) + ")"]
     else:
         filters = ["-only-testing:PacemarkAppTests/" + name for name in failed]
     status, path = attempt("retry", filters)
