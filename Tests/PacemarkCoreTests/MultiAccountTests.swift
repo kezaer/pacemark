@@ -2044,10 +2044,12 @@ private enum SeededHomeOpenCodeScript {
     }
 
     private func waitUntil(_ condition: () async -> Bool) async {
-        for _ in 0..<500 {
+        let deadline = ContinuousClock.now + .seconds(120)
+        repeat {
             if await condition() { return }
             try? await Task.sleep(for: .milliseconds(5))
-        }
+        } while ContinuousClock.now < deadline
+        Issue.record("Held OpenCode capture never reached its checkpoint")
     }
 
     /// KTD8: removal drops the in-flight entry, so a later read for the home never joins
