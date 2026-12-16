@@ -50,7 +50,13 @@ def run(command, directory):
             # Replace the cold-host suite selector too. Xcode unions -only-testing arguments.
             args = [arg for arg in command if not filters or not arg.startswith("-only-testing:")]
             argv = [*args, "-resultBundlePath", str(path), *filters]
-        return subprocess.run(argv).returncode, path
+        status = subprocess.run(argv).returncode
+        if swift:
+            # SwiftPM reserves the requested path for XCTest, even for an empty run.
+            testing = directory / (label + "-swift-testing.xml")
+            if testing.exists():
+                path = testing
+        return status, path
 
     status, path = attempt("first", [])
     if status == 0 or not path.exists() or status != (1 if swift else 65):

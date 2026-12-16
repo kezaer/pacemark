@@ -117,7 +117,9 @@ class RetryTests(unittest.TestCase):
                 def execute(argv):
                     commands.append(argv)
                     xml = first if len(commands) == 1 else retry
-                    Path(argv[argv.index("--xunit-output") + 1]).write_text(f"<testsuite>{xml}</testsuite>")
+                    path = Path(argv[argv.index("--xunit-output") + 1])
+                    path.write_text("<testsuite/>")
+                    path.with_name(path.stem + "-swift-testing.xml").write_text(f"<testsuite>{xml}</testsuite>")
                     return subprocess.CompletedProcess(argv, 1 if len(commands) == 1 else status)
 
                 with mock.patch.object(ci_retry.subprocess, "run", side_effect=execute), mock.patch("builtins.print") as log:

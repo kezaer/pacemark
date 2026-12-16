@@ -10,3 +10,9 @@ GitHub requires `swift build + swift test` and `Mac app tests`. The former is pi
 Xiabo jobs use a separate locked workspace per job and worker under `~/Library/Caches/pacemark-ci/ws`. Each run checks out the exact commit and cleans generated files while preserving compatible SwiftPM and Xcode caches. The train temporarily publishes its tip to a branch under `ci/train/` so GitHub can accept statuses for it before the push to main.
 
 Run the QA package, rendered layout and display checks on demand with `Scripts/ci.sh run qa-live`. This needs ImageMagick, an unlocked GUI session, Accessibility and Screen Recording on `local`. Run a focused pass with `Scripts/ci.sh run dev-ui-pass` or the ad hoc form `Scripts/ci.sh run --qa -- Scripts/dev-run.sh ui-pass --pace-states`. All build and test jobs use committed code.
+
+## Failed tests
+
+The workflow retries failed Swift Testing functions once, including the cold-host Mac step. The runner reads SwiftPM’s Swift Testing XML or the Xcode result bundle and filters by function, so a parameterized function runs all its cases again. A build failure, missing results, an empty selection or a second failure keeps the job red. Both attempts run inside the same preference inventory check. Precheck and development runs still show the first failure.
+
+Each recovered function gets a `FLAKY:` line in the receipt and train summary. Commit statuses include the names that fit alongside the tested revision in GitHub’s 140 characters. Use the receipt for the complete list.
