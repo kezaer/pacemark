@@ -44,19 +44,19 @@ class JobMapping(unittest.TestCase):
 
     def test_the_package_job_stays_off_the_graphical_runner(self):
         pins = {k: (v.get("ci") or {}).get("pin") for k, v in RECIPES.items() if k in dict(JOBS)}
-        self.assertEqual(pins, {"swift-package": "air32", "mac-app-tests": "local"})
+        self.assertEqual(pins, {"swift-package": "air", "mac-app-tests": "local"})
         argv = ci.xiabo_submit_argv("/r", "abc", "qa-live", RECIPES["qa-live"])
         self.assertEqual(argv[argv.index("--worker") + 1], "local")
         argv = ci.xiabo_submit_argv("/r", "abc", "swift-package", RECIPES["swift-package"])
-        self.assertEqual(argv[argv.index("--worker") + 1], "air32")
-        self.assertEqual(ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"], "air32")[-2:], ["--worker", "air32"])
+        self.assertEqual(argv[argv.index("--worker") + 1], "air")
+        self.assertEqual(ci.xiabo_submit_argv("/r", "abc", "mac-app-tests", RECIPES["mac-app-tests"], "air")[-2:], ["--worker", "air"])
 
 
 class Statuses(unittest.TestCase):
     def test_description_round_trips(self):
-        text = ci.describe_status("success", job_id=12, runner="air32", tested="1" * 40, base="2" * 40, seconds=754)
+        text = ci.describe_status("success", job_id=12, runner="air", tested="1" * 40, base="2" * 40, seconds=754)
         self.assertLessEqual(len(text), 140)
-        self.assertEqual(ci.parse_status_description(text), {"job": 12, "runner": "air32", "merge": "1" * 40, "base": "2222222", "rev": None})
+        self.assertEqual(ci.parse_status_description(text), {"job": 12, "runner": "air", "merge": "1" * 40, "base": "2222222", "rev": None})
         rev = ci.describe_status("failure", job_id=3, runner="local", tested="a" * 40, base=None)
         self.assertEqual(ci.parse_status_description(rev)["rev"], "a" * 40)
         self.assertIsNone(ci.parse_status_description("Build succeeded"))

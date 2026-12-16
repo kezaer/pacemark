@@ -9,8 +9,8 @@
       "xcode=27"
     ],
     "ci": {
-      "pin": "air32",
-      "why": "Keeps the package job off `local`, which runs the Mac app tests: both on one Mac doubled the app tests to ~12 min and timed out real-process tests (train bd7b4c3, 2026-12-11). Override with `ci.sh train --worker` if air32 is offline."
+      "pin": "air",
+      "why": "Keeps the package job off `local`, which runs the Mac app tests and the owner's installed Pacemark: both jobs on one Mac doubled the app tests to ~12 min (train bd7b4c3, 2026-12-11), and AgentCLIClientTests.updateCheckAndPromptUseSeparateRequests reached the installed app's agent server on 127.0.0.1:47231 (2026-12-17). Override with `ci.sh train --worker` if air is offline."
     }
   },
   "mac-app-tests": {
@@ -24,7 +24,7 @@
     ],
     "ci": {
       "pin": "local",
-      "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air32, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
+      "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
     }
   },
   "qa-live": {
@@ -61,7 +61,7 @@
     ],
     "ci": {
       "pin": "local",
-      "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air32, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
+      "why": "The hosted app tests read window-server geometry (MenuBarOverflowTests.calloutFrames... returned no frames on air, a runner without a console GUI session). Only `local` is known to pass. See docs/ci.md to widen."
     }
   },
   "dev-ui-pass": {

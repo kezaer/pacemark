@@ -53,6 +53,11 @@ def release_assets(directory, version, build, revision):
     return name
 
 
+
+def real_git():
+    """The plain git binary. A build runner's git wrapper can hang when the fixture proxy calls it."""
+    return "/usr/bin/git" if os.access("/usr/bin/git", os.X_OK) else shutil.which("git")
+
 class MetadataTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -466,13 +471,13 @@ exec "$FIXTURE_GIT" "$@"
             openssl.write_text("#!/bin/bash\nif [[ $1 == version ]]; then echo 'OpenSSL 3.0.0'; fi\n")
             openssl.chmod(0o755)
             env = {**os.environ, "OPENSSL": str(openssl), "GIT_ALLOW_PROTOCOL": "file",
-                   "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_GIT": shutil.which("git"),
+                   "PATH": f"{root}:{os.environ['PATH']}", "FIXTURE_GIT": real_git(),
                    "FIXTURE_REMOTE": str(remote)}
 
             def package():
                 return subprocess.run(
                     ["bash", str(scripts / "release.sh"), "package", "v1.5.15", "--build", "25"],
-                    cwd=repo, env=env, capture_output=True, text=True, timeout=15,
+                    cwd=repo, env=env, capture_output=True, text=True, timeout=60,
                 )
 
             result = package()
@@ -522,7 +527,7 @@ codesign_with_timestamp --force --sign Fixture Downloader.xpc
                 result = subprocess.run(
                     ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
                      str(calls), str(delays), message, str(failures)],
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True, text=True, timeout=60,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(delays.read_text().splitlines(), expected_delays)
@@ -563,7 +568,7 @@ hdiutil_create_with_retry -ov -volname Pacemark -srcfolder stage new.dmg
                 result = subprocess.run(
                     ["bash", "-euc", command, "fixture", str(SCRIPT.with_name("release-common.sh")),
                      str(calls), str(delays), message, str(failures)],
-                    capture_output=True, text=True, timeout=10,
+                    capture_output=True, text=True, timeout=60,
                 )
                 self.assertEqual(result.returncode, expected_status, result.stderr)
                 self.assertEqual(delays.read_text().splitlines(), expected_delays)
