@@ -95,8 +95,7 @@ import Testing
     @Test func refusesAnEndpointIdentifyingAsAnotherMCPServer() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let endpoint = try #require(URL(string: "http://127.0.0.1:47231/mcp"))
-        try fixture.runtimeFile.write(url: endpoint, pid: getpid())
+        try fixture.publishStub()
         let output = await AgentCLIClient.run(
             arguments: ["--json"], runtimeFile: fixture.runtimeFile, clientVersion: "fixture"
         ) { request in
@@ -178,7 +177,7 @@ import Testing
     @Test func updateCheckAndPromptUseSeparateRequests() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        try fixture.runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:47231/mcp")), pid: getpid())
+        try fixture.publishStub()
         // Dispatch the serialized requests directly. A busy main actor must not race
         // the CLI's five-second network timeout when opening the prompt.
         let endpoint = UpdateEndpoint.messages()
@@ -251,6 +250,11 @@ import Testing
             try runtimeFile.write(url: url, pid: pid)
         }
 
+        func publishStub() throws {
+            // A valid record for the client parser only. Stub requests never open a socket.
+            try runtimeFile.write(url: #require(URL(string: "http://127.0.0.1:1/mcp")), pid: getpid())
+        }
+
         func run(_ arguments: [String] = ["--json"]) async -> AgentCLIClient.Output {
             await AgentCLIClient.run(arguments: arguments, runtimeFile: runtimeFile, clientVersion: "fixture")
         }
@@ -258,17 +262,13 @@ import Testing
         func update(
             _ arguments: [String], isolated: Bool = false, endpoint: MCPMessages? = nil
         ) async -> AgentCLIClient.Output {
-            let exchange: AgentCLIClient.Exchange?
-            if let endpoint {
-                exchange = { request in
-                    let data = try #require(request.httpBody)
-                    return try await AgentCLIClientTests.response(to: request, body: endpoint.response(to: data))
-                }
-            } else {
-                exchange = nil
+            await AgentCLIClient.run(command: .update, arguments: arguments, runtimeFile: runtimeFile,
+                                     clientVersion: "fixture", isolated: isolated) { request in
+                let endpoint = try #require(endpoint)
+                let data = try #require(request.httpBody)
+                let body = await endpoint.response(to: data)
+                return try AgentCLIClientTests.response(to: request, body: body)
             }
-            return await AgentCLIClient.run(command: .update, arguments: arguments, runtimeFile: runtimeFile,
-                                            clientVersion: "fixture", isolated: isolated, exchange: exchange)
         }
 
         func remove() {
@@ -287,7 +287,7 @@ import Testing
                 return MCPToolResult(structuredContent: Self.report, text: "")
             }
             return MCPMessages(tools: [tool], serverVersion: "test", instructions: "",
-                                       openUpdatePrompt: { true })
+                               openUpdatePrompt: { true })
         }
     }
 
