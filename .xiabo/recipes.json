@@ -9,8 +9,8 @@
       "xcode=27"
     ],
     "ci": {
-      "pin": "local",
-      "why": "Temporarily on `local`: on 2026-12-17 the recut packaging test hung on air past 60 s in three trains. Running both jobs on one Mac doubled the app tests to ~12 min once (train bd7b4c3, 2026-12-11); move it back to air once air runs Scripts/test-release-metadata.py cleanly."
+      "pin": "air",
+      "why": "Keeps the package job off `local`, which runs the Mac app tests and the owner's installed Pacemark: both jobs on one Mac doubled the app tests to ~12 min (train bd7b4c3, 2026-12-11), and AgentCLIClientTests.updateCheckAndPromptUseSeparateRequests reached the installed app's agent server on 127.0.0.1:47231 (2026-12-17). Override with `ci.sh train --worker` if air is offline."
     }
   },
   "mac-app-tests": {
